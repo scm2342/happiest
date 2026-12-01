@@ -11,7 +11,7 @@ the Happier daemon in the cluster, one gVisor pod for each session, the model th
 (ADR-0008, Proposed). kagent can become the runtime later; keep the seam of ADR-0009.
 
 **Status: Phase 0 (spikes).** Done: the adapter `claude-agent-acp` on the host (S0-1), and the life cycle of a
-session under gVisor with podman (S0-2, the local backend of ADR-0007). Next: K0-1 (the Happier daemon in a pod) and
+session under gVisor with podman (S0-2; the podman backend is deleted). Next: K0-1 (the Happier daemon in a pod) and
 K0-2 (the launcher and a VM test with k3s); questions 10 to 16 of plan 05 are open.
 
 ## Layout
@@ -23,9 +23,7 @@ K0-2 (the launcher and a VM test with k3s); questions 10 to 16 of plan 05 are op
 | `plans/spikes/` | The results of the spikes (template: `plans/spikes/template.md`). |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time (ADR-0006). |
-| `bin/` | `happier-claude-sandbox`: the podman local backend (ADR-0007, superseded; question 15). |
-| `image/` | The container image of the local backend (`Containerfile`) with the pinned adapter. |
-| `test/` | Test scripts: the ACP test client, the loopback MCP server, the wrapper test, the smoke and container tests. |
+| `test/` | Test tools: the ACP test client, the stub agent, the loopback MCP server, the host smoke test. |
 | `nix/` | Flake modules (packages, devshell, checks), VM tests (`nix/tests/`), the git hook. |
 | `README.md` | The entry point: what happiest is, the honest status, how to use it. |
 
@@ -86,8 +84,7 @@ K0-2 (the launcher and a VM test with k3s); questions 10 to 16 of plan 05 are op
   `check` (all checks, also the VM tests; the log in `.cache/check/`), `check-status` (the progress of the
   running or last check), `vm-test <name>` (one VM test), `install-adapter` (the pinned adapter into
   `.cache/adapter`), `smoke-host` (the adapter on the host with the login of the user; uses Claude turns),
-  `container-test` (the real container tests; the user runs it outside the sandbox), `install-hooks` (pre-push hook
-  that runs `check`).
+  `install-hooks` (pre-push hook that runs `check`).
 - Run the devshell commands through `nix develop -c <command>` in a shell that may be older than the flake (for
   example the shell of an agent session). Else an old version of a command runs.
 - Nix sees only the files that git tracks. Run `git add` on new files before `check`.
@@ -97,8 +94,7 @@ K0-2 (the launcher and a VM test with k3s); questions 10 to 16 of plan 05 are op
   `nix build -L .#checks.x86_64-linux.<test>` or `nix flake check -L`.
 - Print diagnostic data into the test log. The log is the only output of a VM test.
 - Write the tests that ran into the commit message (`Tested: …`). A bug fix includes a failing test first.
-- `smoke-host` and `container-test` use Claude turns of the user. Run `smoke-host` only when the adapter or the
-  ACP client changes. Agents do not run `container-test` (it needs podman outside the sandbox).
+- `smoke-host` uses Claude turns of the user. Run it only when the adapter or the ACP client changes.
 
 ### Git
 
@@ -114,8 +110,6 @@ K0-2 (the launcher and a VM test with k3s); questions 10 to 16 of plan 05 are op
 
 - Go for the software of happiest (ADR-0010): one module, static binaries without cgo. New test tools in Go too.
 - Upstream programs keep their language: `claude-agent-acp` and the Happier CLI (TypeScript, Node in the images).
-- The podman local backend is Bash (`bin/happier-claude-sandbox`); the Nix package runs shellcheck on it. The older
-  test tools are Node scripts without dependencies (`test/*.mjs`) until a step replaces them.
+- The older test tools are Node scripts without dependencies (`test/*.mjs`) until a step replaces them.
 - Nix flake with flake-parts and devshell (ADR-0003). Linux only.
-- The adapter version is pinned in `nix/devshells.nix` (`adapterVersion`) and `image/Containerfile`
-  (`ADAPTER_VERSION`). Change both together.
+- The adapter version is pinned in `nix/devshells.nix` (`adapterVersion`); the session image will pin it too.

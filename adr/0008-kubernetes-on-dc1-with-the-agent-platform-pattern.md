@@ -60,7 +60,7 @@ The details are in 02.
 - The MCP server of Happier listens on the loopback of the daemon pod. The launcher must make it reachable for
   the session pod (02, "MCP").
 - New unknowns: the Happier daemon in a pod (spike K0-1), ACP over the network into a gVisor pod (K0-2).
-- The podman wrapper (`bin/happier-claude-sandbox`) is no longer the target (question 15).
+- The podman wrapper (`bin/happier-claude-sandbox`) is deleted (question 15; last state in commit `e684daa`).
 
 ## Related ideas
 

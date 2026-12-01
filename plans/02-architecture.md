@@ -174,7 +174,7 @@ As agentbot:
 | Replay of a session after a reconnect | No |
 | Git push through the gateway with the credential of the user | Unknown (kagent has an EgressPolicy with header injection) |
 
-## Local backend (ADR-0007, superseded)
+## Local backend (ADR-0007, superseded, deleted)
 
-`bin/happier-claude-sandbox` starts one rootless podman container with `runsc` for each session on the host of the
-Happier daemon. The VM test `sandbox` tests it (spike `sandbox-vm`). It is deleted after this commit (question 15).
+The podman backend `bin/happier-claude-sandbox`, its image and its VM test `sandbox` were deleted on 2026-12-01
+(question 15). The last state is in git history, commit `e684daa`. The spike `sandbox-vm` keeps its results.

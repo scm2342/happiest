@@ -3,7 +3,7 @@
   perSystem =
     { pkgs, ... }:
     let
-      # The pinned version of claude-agent-acp (plan 02). Change it here and in image/Containerfile together.
+      # The pinned version of claude-agent-acp (plan 02).
       adapterVersion = "0.112.0";
 
       # nix flake check with a log file and a status file in .cache/check/ (nix/check-log.py, from magrathea):
@@ -27,7 +27,6 @@
         packages = with pkgs; [
           nodejs_22
           shellcheck
-          gvisor # runsc, for container-test outside the sandbox
           git
         ];
         # Caches in the project (.cache/, ignored by git). Thus, the tools also operate in a sandbox (for example,
@@ -91,13 +90,6 @@
               a="$PRJ_ROOT/.cache/adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
               [ -f "$a" ] || { echo "smoke-host: run install-adapter first"; exit 1; }
               exec "$PRJ_ROOT/test/smoke-host.sh" "$a"
-            '';
-          }
-          {
-            name = "container-test";
-            help = "the container tests with the real adapter and Claude (plan 03): run OUTSIDE the agent sandbox";
-            command = ''
-              exec "$PRJ_ROOT/test/container-test.sh" "$@"
             '';
           }
           {

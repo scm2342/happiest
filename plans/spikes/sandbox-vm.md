@@ -2,7 +2,8 @@
 
 - Date: 2026-12-01
 - Versions: nixpkgs nixos-26.05 (podman, gVisor 20251110.0 as packaged there), kernel of the VM 6.18.65
-- Test: `vm-test sandbox` (`nix/tests/sandbox.nix`), a part of `check`
+- Test: `vm-test sandbox` (`nix/tests/sandbox.nix`); deleted with the podman backend on 2026-12-01 (question 15),
+  last state in commit `e684daa`
 
 ## Question
 

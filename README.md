@@ -18,8 +18,7 @@ from podman on one host (ADR-0007) to Kubernetes (ADR-0008). The Kubernetes part
 | Part | Status |
 |------|--------|
 | Adapter `claude-agent-acp` 0.112.0 on the host: CLAUDE.md, skills, file writes, `session/load` in a new process, a loopback MCP server, subscription login | Tested 2026-11-25 (`plans/spikes/claude-agent-acp-host.md`) |
-| Wrapper: arguments, mounts, secret handling, SIGTERM, reap | Tested offline with a fake podman (`check`) |
-| Podman local backend: mounts, `keep-id`, loopback MCP, isolation, resume, cleanup under gVisor; with a stub agent | Tested in a NixOS VM (`check`, `plans/spikes/sandbox-vm.md`) |
+| Session life cycle under gVisor (mounts, isolation, loopback MCP, resume, cleanup), with podman and a stub agent | Tested 2026-12-01 in a NixOS VM (`plans/spikes/sandbox-vm.md`); the podman backend is deleted |
 | The Happier daemon in a pod; the launcher; session pods; the manifest | **Not built** (plan 04, K0-1 and K0-2) |
 | Claude through the agent gateway of dc1 | **Not tested** (K0-3) |
 | A real Happier session through the custom backend | **Not tested** |

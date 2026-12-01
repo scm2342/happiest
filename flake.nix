@@ -15,7 +15,6 @@
       systems = [ "x86_64-linux" ];
       imports = [
         inputs.devshell.flakeModule
-        ./nix/packages.nix
         ./nix/devshells.nix
         ./nix/checks.nix
       ];
