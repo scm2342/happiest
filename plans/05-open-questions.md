@@ -27,11 +27,10 @@ Phase 0 and 1 (refer to 04). Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10
    permits podman (`/etc/containers`, `/run/user/$UID`, `~/.local/share/containers`).
 9. **Design priorities?** Context: AGENTS.md "Design rules". Recommendation: an ADR as in magrathea: isolation and
    security first, then ease of use, then all other properties.
-10. ~~**Which credential does the agent gateway use for happiest, and who pays?**~~ **Decision (user, 2026-12-01):**
-    the Claude subscription of the user, a setup token; the launcher proxy injects it (ADR-0011, spike K0-3). Context: 02 "Session pod",
-    ADR-0008. The gateway of dc1 injects an API key (Secret `anthropic`). A personal subscription through the
-    gateway is not tested and is unclear under the Anthropic terms; kagent takes only an API key (ADR-0009).
-    Recommendation: an API key through the gateway, with its own key or budget for happiest.
+10. ~~**Which credential does the agent gateway use for happiest, and who pays?**~~
+    **Decision (user, 2026-12-01):** the Claude subscription of the user, a setup token; the launcher proxy injects
+    it (ADR-0011, spike K0-3). Context: 02 "Session pod", ADR-0008. The gateway of dc1 injects an API key (Secret
+    `anthropic`). kagent takes only an API key (ADR-0009).
 11. **The Happier daemon in the cluster, or on the host dc1?** Context: 02 "Happier daemon". In the cluster, it is
     an addon like the others and the launcher uses the k8s API with a service account. On the host, it needs a
     kubeconfig and is outside the delivery of the addons. Recommendation: in the cluster.
