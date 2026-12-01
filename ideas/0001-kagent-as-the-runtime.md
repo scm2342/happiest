@@ -3,7 +3,8 @@
 - Status: Parked
 - Date: 2026-12-01
 - Related ADRs: ADR-0007 (makes it less necessary), ADR-0008 (makes it easier: the sessions run on Kubernetes),
-  ADR-0009 (makes it easier: one seam in the launcher; the list "kagent fit" in 02)
+  ADR-0009 (makes it easier: one seam in the launcher; the list "kagent fit" in 02), ADR-0010 (makes it
+  easier: the kagent clients are in Go)
 
 ## Idea
 

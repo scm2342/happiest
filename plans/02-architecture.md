@@ -39,8 +39,8 @@ podman design of ADR-0007 is at the end ("Local backend").
 
 ## Launcher (`happiest-launch`)
 
-TypeScript on Node, without dependencies; the k8s API through `fetch` with the token of the service account, as
-`packages/agent-runtime/src/k8s.ts` in agentbot. Happier starts it as the ACP subprocess. For each start:
+Go (ADR-0010), a static binary; the k8s API with the token of the service account (the model of the calls:
+`packages/agent-runtime/src/k8s.ts` in agentbot). Happier starts it as the ACP subprocess. For each start:
 
 1. Read `HAPPIER_SESSION_ID` and the working directory. A start without a session ID (a capability probe) gets a
    short-lived pod without a configuration volume.
@@ -66,7 +66,7 @@ the current one, and pods older than the maximum age.
 | Service account | `happier-session`, `automountServiceAccountToken: false` | No token for the k8s API |
 | Gateway token | projected, audience `agent-gateway/<scope>`, short-lived | The model through the gateway (question 10) |
 | Model | `ANTHROPIC_BASE_URL=http://agent-gateway.agent-gateway.svc/anthropic`, a placeholder key | No key in the sandbox |
-| Process | `acp-bridge` (TCP :7000 to stdio) starts `claude-agent-acp` for one connection | The adapter speaks only stdio |
+| Process | `acp-bridge` (Go, TCP :7000 to stdio) starts `claude-agent-acp` for one connection | The adapter speaks only stdio |
 | Claude Code | `claude-code` from nixpkgs with the manifest of the pinned Agent SDK, `CLAUDE_CODE_EXECUTABLE` | As in agentbot |
 | Workspace | PVC `happiest-workspaces` at `/workspaces` | The same path as in the daemon (R2) |
 | Claude configuration | PVC `happiest-claude`, `subPath: <session ID>`, at `/claude` (`CLAUDE_CONFIG_DIR`) | Resume (R4) |

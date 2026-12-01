@@ -112,8 +112,10 @@ K0-2 (the launcher and a VM test with k3s); questions 10 to 16 of plan 05 are op
 
 ## Implementation
 
-- The wrapper is Bash (`bin/happier-claude-sandbox`); the Nix package `happier-claude-sandbox` runs shellcheck on
-  it. Test tools are Node scripts without dependencies (`test/*.mjs`).
+- Go for the software of happiest (ADR-0010): one module, static binaries without cgo. New test tools in Go too.
+- Upstream programs keep their language: `claude-agent-acp` and the Happier CLI (TypeScript, Node in the images).
+- The podman local backend is Bash (`bin/happier-claude-sandbox`); the Nix package runs shellcheck on it. The older
+  test tools are Node scripts without dependencies (`test/*.mjs`) until a step replaces them.
 - Nix flake with flake-parts and devshell (ADR-0003). Linux only.
 - The adapter version is pinned in `nix/devshells.nix` (`adapterVersion`) and `image/Containerfile`
   (`ADAPTER_VERSION`). Change both together.
