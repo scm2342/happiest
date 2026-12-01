@@ -28,7 +28,8 @@
         ];
         # The bridge tests start `cat` and `sh`.
         nativeCheckInputs = [ pkgs.bash ];
-        meta.mainProgram = "happiest-launch";
+        # `nix run .#happiest` is the CLI of the user (setup, status, login).
+        meta.mainProgram = "happiest";
       };
       packages.default = config.packages.happiest;
     };
