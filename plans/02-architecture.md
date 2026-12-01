@@ -36,6 +36,9 @@ ADR-0011 (the subscription). The answers of the user of 2026-12-01 are in 05.
   `links.webUrl`; the user approves the terminal in the Happier app (or with `happier auth approve` on a machine that
   is logged in); `happier auth wait --public-key … --json` in the pod writes the credential. The output of the
   request has the claim and pairing secrets: keep it private. Then the container starts `happier daemon start-sync`.
+- Before the start, the container deletes `daemon.state.json` of an earlier container. A new container has a new PID
+  namespace; the new daemon can get the PID that the file names, and Happier then refuses to start
+  (`DaemonStopIncompleteError`, found on dc1 on 2026-12-01 after a restart).
 - The daemon registers `happiest-launch` as a custom ACP backend, with "Supports session resume" on.
 - The daemon sees the workspaces at `/workspaces` (PVC `happiest-workspaces`): Happier reads files, diffs and the
   git state of a session directory.

@@ -35,6 +35,12 @@
             echo "  happier auth wait --public-key KEY --json   # KEY = publicKey of the request"
             sleep 30
           done
+          # The daemon writes its PID into daemon.state.json on the PVC. A new container has a new PID namespace, and
+          # the new daemon often gets the same PID (32 on dc1, 2026-12-01). Happier then sees "PID 32 is alive",
+          # cannot verify it, and stops with DaemonStopIncompleteError (process_identity_unverified). A daemon of an
+          # earlier container is always gone: remove its state and lock before the start.
+          rm -f "$HOME"/.happier/servers/*/daemon.state.json "$HOME"/.happier/servers/*/daemon.state.json.lock \
+            "$HOME"/.happier/daemon.state.json "$HOME"/.happier/daemon.state.json.lock
           exec happier daemon start-sync "$@"
         '';
       };
