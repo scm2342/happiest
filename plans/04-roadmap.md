@@ -13,12 +13,12 @@ The target changed on 2026-12-01 from podman on one host (ADR-0007) to k3s on dc
 | K0-3 | The session image from Nix (`claude-code` + `claude-agent-acp`) with a placeholder `CLAUDE_CODE_OAUTH_TOKEN` and `happiest-proxy` with the setup token: which endpoints Claude Code calls, model, resume (ADR-0011) | After K0-2; needs the setup token of the user |
 | S0-3 | `container-test` (podman, real Claude) | Dropped: the podman backend was deleted (question 15) |
 
-Exit: K0-1 to K0-3 pass. Then ADR-0008 can become Accepted. Then ADR-0008 can become Accepted.
+Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
 
 ## Phase 1 – happiest on dc1
 
 - `lib.mkK3sManifest` (users, `sessionEgress`, the Claude configuration list) and the images; the addon
-  `happiest.nix`, the role `happier-session` and the Secrets in `~/nixos-config`.
+  `happiest.nix` in `~/nixos-config`; the Secrets of the user (Happier, setup token, git).
 - Git through `happiest-proxy`: Gitea, GitLab and GitHub, the push filter for `happiest/…` (02, "Git"); a VM test
   with a local git server.
 - A real session from the phone and the laptop: a prompt, a permission request, an abort, a resume after a restart
@@ -30,7 +30,7 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 can become Accepted. Then ADR-0008 can be
 - `mirror-claude-config` (02, "Claude configuration").
 - A second user (02, "Users").
 - The restriction of egress, with web access through MCP (IDEA-0003, IDEA-0005), when the user wants it.
-- Limits and budgets (the gateway can count the tokens of a role).
+- Limits and budgets (`happiest-proxy` can count the model requests of each session).
 - An update procedure for Happier, the adapter and Claude Code.
 
 ## Phase 3 – kagent (when IDEA-0001 is promoted)
