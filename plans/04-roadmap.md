@@ -8,7 +8,7 @@ The target changed on 2026-12-01 from podman on one host (ADR-0007) to k3s on dc
 |------|---------|--------|
 | S0-1 | The adapter `claude-agent-acp` on the host: CLAUDE.md, skills, writes, resume, loopback MCP, stdin EOF | Done 2026-11-25 (`spikes/claude-agent-acp-host.md`) |
 | S0-2 | The life cycle of a session under gVisor (podman, stub agent): mounts, isolation, MCP, resume, cleanup | Done 2026-12-01 (`spikes/sandbox-vm.md`) |
-| K0-1 | The Happier daemon in a pod on dc1: Happier from `nixpackages`, interactive login onto the PVC, machine identity after a restart, `happiest-launch` as a custom ACP backend (still with the stub agent) | Next; needs the user (deploy, login, backend in the app) |
+| K0-1 | The Happier daemon in a pod on dc1: Happier from `nixpackages`, interactive login onto the PVC, machine identity after a restart, `happiest-launch` as a custom ACP backend (still with the stub agent) | In progress. 2026-12-01 on dc1: login through the app, the custom backend, a session from the phone reached the stub agent in a gVisor pod and its answer came back. Open: restart of the daemon pod (machine identity, resume) |
 | K0-2 | `happiest-launch`, `acp-bridge` and `happiest-proxy` (MCP route): a session pod under gVisor, ACP over TCP, cleanup, reap. VM test with k3s and a stub agent | Done 2026-12-01 (`spikes/k3s-vm.md`) |
 | K0-3 | The session image from Nix (`claude-code` + `claude-agent-acp`) with a placeholder `CLAUDE_CODE_OAUTH_TOKEN` and `happiest-proxy` with the setup token: which endpoints Claude Code calls, model, resume (ADR-0011) | After K0-2; needs the setup token of the user |
 | S0-3 | `container-test` (podman, real Claude) | Dropped: the podman backend was deleted (question 15) |
