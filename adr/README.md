@@ -1,0 +1,13 @@
+# Architecture Decision Records
+
+Each important decision has an ADR. Refer to ADR-0001 for the rules. Use `template.md` for new ADRs.
+
+| ADR | Title | Status |
+|-----|-------|--------|
+| [ADR-0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [ADR-0002](0002-asd-ste100-for-documentation.md) | ASD-STE100 for documentation | Accepted |
+| [ADR-0003](0003-nix-flake-with-flake-parts-and-devshell.md) | Nix flake with flake-parts and devshell | Accepted |
+| [ADR-0004](0004-container-tests-in-nixos-vms.md) | Container tests in NixOS VMs | Accepted |
+| [ADR-0005](0005-local-checks-and-no-push-by-agents.md) | Local checks, and no push by agents | Accepted |
+| [ADR-0006](0006-ideas-register.md) | Ideas register | Accepted |
+| [ADR-0007](0007-one-gvisor-container-for-each-session-as-a-custom-acp-backend.md) | One gVisor container for each session, as a custom ACP backend | Proposed |

@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# happier-claude-sandbox — run claude-agent-acp in a gVisor container, one per
+# Happier session, with ACP over stdin/stdout.
+#
+# Register it in Happier as a custom ACP backend:
+#   command: /path/to/happier-claude-sandbox     args: (none)
+#   "Supports session resume": on
+#
+# Happier starts it with cwd = session directory and HAPPIER_SESSION_ID set.
+# The container sees:
+#   - the session directory (and its git repo / worktree common dir) at the same path, read-write
+#   - a persistent per-session Claude config dir at /home/node/.claude (needed for resume)
+#   - selected items of your ~/.claude, read-only (CLAUDE.md, skills, agents, commands)
+#   - /nix/store read-only (so home-manager symlinks and nix-store MCP commands resolve)
+#   - nothing else from the host.
+#
+# The design is in plans/02-architecture.md.
+#
+# Other modes:
+#   happier-claude-sandbox --reap     remove containers whose wrapper process is gone
+#   happier-claude-sandbox --print    print the podman command instead of running it
+#
+# Settings (environment variables, all optional):
+#   HCS_IMAGE           image                           (localhost/happier-claude-acp:0.112.0)
+#   HCS_STATE_DIR       state: per-session config, auth (${XDG_STATE_HOME:-~/.local/state}/happier-claude-sandbox)
+#   HCS_RUNTIME         OCI runtime name or path        (runsc; "runc"/"crun" = no gVisor, for comparison)
+#   HCS_RUNSC_FLAGS     runsc flags, space separated    (ignore-cgroups network=host)
+#   HCS_NETWORK         podman --network value          (pasta:-T,auto  = container loopback ports -> host loopback)
+#   HCS_USERNS          podman --userns value           (keep-id)
+#   HCS_MEMORY HCS_CPUS HCS_PIDS                        (4g 2 2048)
+#   HCS_SEED            items of ~/.claude to mount ro  (CLAUDE.md skills agents commands)
+#   HCS_MOUNT_NIX_STORE 1/0                             (1)
+#   HCS_EXTRA_VOLUMES   extra "-v" specs, space separated
+#   HCS_PASS_ENV        extra env var names to forward
+#
+# Auth (first match wins), files must be mode 600:
+#   $HCS_STATE_DIR/oauth-token  -> CLAUDE_CODE_OAUTH_TOKEN  (from `claude setup-token`, subscription)
+#   $HCS_STATE_DIR/api-key      -> ANTHROPIC_API_KEY
+set -euo pipefail
+
+HCS_IMAGE=${HCS_IMAGE:-localhost/happier-claude-acp:0.112.0}
+HCS_STATE_DIR=${HCS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/happier-claude-sandbox}
+HCS_RUNTIME=${HCS_RUNTIME:-runsc}
+HCS_RUNSC_FLAGS=${HCS_RUNSC_FLAGS-ignore-cgroups network=host}
+HCS_NETWORK=${HCS_NETWORK:-pasta:-T,auto}
+HCS_USERNS=${HCS_USERNS:-keep-id}
+HCS_MEMORY=${HCS_MEMORY:-4g}
+HCS_CPUS=${HCS_CPUS:-2}
+HCS_PIDS=${HCS_PIDS:-2048}
+HCS_SEED=${HCS_SEED-CLAUDE.md skills agents commands}
+HCS_MOUNT_NIX_STORE=${HCS_MOUNT_NIX_STORE:-1}
+HCS_EXTRA_VOLUMES=${HCS_EXTRA_VOLUMES:-}
+HCS_PASS_ENV=${HCS_PASS_ENV:-}
+PODMAN=${PODMAN:-podman}
+LABEL=io.happier.claude-sandbox
+
+log() { printf '[happier-claude-sandbox] %s\n' "$*" >&2; }
+
+reap() {
+  local name pid
+  while read -r name pid; do
+    [[ -z $name ]] && continue
+    if [[ -z $pid ]] || ! kill -0 "$pid" 2>/dev/null; then
+      log "reaping $name (wrapper pid ${pid:-?} gone)"
+      "$PODMAN" rm -f -t 0 "$name" >/dev/null 2>&1 || true
+    fi
+  done < <("$PODMAN" ps -a --filter "label=$LABEL=1" --format "{{.Names}} {{index .Labels \"$LABEL.wrapper-pid\"}}")
+}
+
+mode=run
+case "${1:-}" in
+  --reap) reap; exit 0 ;;
+  --print) mode=print ;;
+  "") ;;
+  *) log "unknown argument: $1"; exit 2 ;;
+esac
+
+cwd=$(pwd -P)
+
+# --- Runtime -----------------------------------------------------------------
+runtime_args=(--runtime "$HCS_RUNTIME")
+if [[ $(basename "$HCS_RUNTIME") == runsc* ]]; then
+  for f in $HCS_RUNSC_FLAGS; do runtime_args+=("--runtime-flag=$f"); done
+fi
+
+# --- Session identity and per-session state ----------------------------------
+sid=${HAPPIER_SESSION_ID:-}
+if [[ -n $sid ]]; then
+  safe=${sid//[^A-Za-z0-9_.-]/_}
+  name="hcs-$safe"
+  cfg="$HCS_STATE_DIR/sessions/$safe/claude"
+  mkdir -p "$cfg"
+  ephemeral_cfg=
+else
+  # Capability probes and other session-less launches: throwaway config.
+  name="hcs-probe-$$"
+  mkdir -p "$HCS_STATE_DIR/tmp"
+  cfg=$(mktemp -d "$HCS_STATE_DIR/tmp/probe.XXXXXX")
+  ephemeral_cfg=$cfg
+fi
+chmod 700 "$cfg"
+
+# --- Auth ----------------------------------------------------------------------
+env_args=(-e HOME=/home/node -e CLAUDE_CONFIG_DIR=/home/node/.claude -e DISABLE_AUTOUPDATER=1)
+[[ -n $sid ]] && env_args+=(-e HAPPIER_SESSION_ID)
+if [[ -f $HCS_STATE_DIR/oauth-token ]]; then
+  CLAUDE_CODE_OAUTH_TOKEN=$(<"$HCS_STATE_DIR/oauth-token"); export CLAUDE_CODE_OAUTH_TOKEN
+  env_args+=(-e CLAUDE_CODE_OAUTH_TOKEN)     # value taken from env, not visible in ps
+elif [[ -f $HCS_STATE_DIR/api-key ]]; then
+  ANTHROPIC_API_KEY=$(<"$HCS_STATE_DIR/api-key"); export ANTHROPIC_API_KEY
+  env_args+=(-e ANTHROPIC_API_KEY)
+else
+  log "no credentials: create $HCS_STATE_DIR/oauth-token (claude setup-token) or $HCS_STATE_DIR/api-key"
+fi
+for v in $HCS_PASS_ENV; do env_args+=(-e "$v"); done
+
+# --- Mounts ----------------------------------------------------------------------
+vol_args=(-v "$cfg:/home/node/.claude:rw")
+add_rw() { local p; p=$(realpath -e "$1") || return 0; vol_args+=(-v "$p:$p:rw"); }
+add_rw "$cwd"
+if top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then
+  [[ $top != "$cwd" ]] && add_rw "$top"
+  common=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+  # Worktrees: the shared .git directory lives elsewhere.
+  if [[ -n $common && $common != "$top"/* ]]; then add_rw "$common"; fi
+fi
+# Directories are mounted entry by entry with symlinks resolved, because
+# entries are often (relative) symlinks into ~/.agents or a home-manager store path.
+for item in $HCS_SEED; do
+  src="$HOME/.claude/$item"
+  [[ -e $src ]] || continue
+  if [[ -d $src ]]; then
+    for entry in "$src"/*; do
+      real=$(realpath -e "$entry" 2>/dev/null) || continue
+      vol_args+=(-v "$real:/home/node/.claude/$item/$(basename "$entry"):ro")
+    done
+  else
+    vol_args+=(-v "$(realpath -e "$src"):/home/node/.claude/$item:ro")
+  fi
+done
+[[ $HCS_MOUNT_NIX_STORE == 1 && -d /nix/store ]] && vol_args+=(-v /nix/store:/nix/store:ro)
+for v in $HCS_EXTRA_VOLUMES; do vol_args+=(-v "$v"); done
+
+# The commas are part of the --tmpfs options, not array separators.
+# shellcheck disable=SC2054
+cmd=("$PODMAN" run --rm -i --init
+  --name "$name"
+  --label "$LABEL=1" --label "$LABEL.session=${sid:-probe}" --label "$LABEL.wrapper-pid=$$"
+  "${runtime_args[@]}"
+  --userns "$HCS_USERNS" --user "$(id -u):$(id -g)"
+  --network "$HCS_NETWORK"
+  --memory "$HCS_MEMORY" --cpus "$HCS_CPUS" --pids-limit "$HCS_PIDS"
+  --cap-drop=all --security-opt no-new-privileges
+  --read-only --tmpfs /tmp:rw,exec --tmpfs /home/node:rw,exec,mode=0755
+  --log-driver none
+  "${env_args[@]}" "${vol_args[@]}"
+  -w "$cwd"
+  "$HCS_IMAGE")
+
+if [[ $mode == print ]]; then printf '%q ' "${cmd[@]}"; echo; exit 0; fi
+
+# --- Run, with cleanup ------------------------------------------------------------
+# Happier stops a backend with SIGTERM and SIGKILLs it after ~1 s. A killed
+# `podman run` leaves its container behind, so we remove it ourselves:
+#   - on TERM/INT/HUP/exit via trap;
+#   - if this script is SIGKILLed, the adapter sees stdin EOF and exits, and
+#     `--rm` removes the container; `--reap` catches anything left over.
+# Called from the traps below.
+# shellcheck disable=SC2329
+cleanup() {
+  "$PODMAN" rm -f -t 0 "$name" >/dev/null 2>&1 || true
+  [[ -n $ephemeral_cfg ]] && rm -rf "$ephemeral_cfg"
+  return 0
+}
+"$PODMAN" rm -f -t 0 "$name" >/dev/null 2>&1 || true   # stale container from a killed run
+trap 'cleanup; exit 143' TERM INT HUP
+trap cleanup EXIT
+
+# Explicit <&0: a background job in a non-interactive shell would otherwise get /dev/null as stdin.
+"${cmd[@]}" <&0 &
+child=$!
+set +e
+wait "$child"
+rc=$?
+set -e
+exit "$rc"

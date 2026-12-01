@@ -1,0 +1,11 @@
+# Ideas
+
+This directory keeps ideas that we possibly examine at a later time. An idea is not a plan and not a decision
+(ADR-0006).
+
+| Idea | Title | Status | Related ADRs |
+|------|-------|--------|--------------|
+| [IDEA-0001](0001-kagent-as-the-runtime.md) | kagent as the runtime of the sessions | Parked | ADR-0007 |
+| [IDEA-0002](0002-rivet-sandbox-agent-for-remote-hosts.md) | Rivet Sandbox Agent for sessions on other hosts | Parked | ADR-0007 |
+| [IDEA-0003](0003-egress-allowlist.md) | Egress allowlist for the sessions | New | ADR-0007 |
+| [IDEA-0004](0004-image-from-nix.md) | The container image from Nix | New | ADR-0003, ADR-0004, ADR-0007 |
