@@ -126,6 +126,42 @@ The user runs it once on a laptop, in a normal shell (not in an agent sandbox):
 
 Run it again to renew the token (valid for one year). The evidence that this use is permitted: plan 05, question 10.
 
+## Onboarding: `happiest setup` and `happiest status`
+
+Before 2026-12-01 the onboarding of a user had many manual steps: `kubectl exec … happier auth request --json`,
+`jq` for the links, the approval in the app, `kubectl exec … happier auth wait --public-key …`, then
+`happiest login claude`, then the custom backend in the app. The tool on the laptop of the user does all steps
+(questions 18 to 20):
+
+```
+happiest setup  --user <user>   # does each step that is missing; safe to run again
+happiest status --user <user>   # shows each step: done or missing
+```
+
+`happiest setup` does these steps in sequence. It does a step only when `status` reports it as missing:
+
+1. **Happier login of the daemon pod.** The tool runs `happier auth request --json` in the container `daemon`
+   (`kubectl exec`) and reads the JSON itself. The approval:
+   - If the Happier CLI on the laptop is logged in (`happier auth status`), the tool runs
+     `happier auth approve --public-key <key> --json` on the laptop. The phone is not necessary.
+   - Else the tool prints the web link (and the mobile link) of the request. The user approves in the app.
+
+   Then the tool runs `happier auth wait --public-key <key> --json` in the pod, and waits until the daemon runs
+   (the entry script of the container starts it after the login). The secrets of the request stay in memory. The
+   tool does not print them and does not write them to a file.
+2. **Claude login.** The steps of `happiest login claude` (section "The setup token").
+3. **Custom backend.** Happier has no command for the ACP catalog (an account setting). The tool prints the values
+   (ID and name `happiest`, a title, the command `/bin/happiest-launch`) and the path in the app. The user enters
+   them once for each Happier account. `status` cannot see this setting; it shows a reminder.
+
+`happiest status` shows: the daemon pod (running, restarts), the Happier login (`happier auth status` in the pod),
+the daemon (`happier daemon status`), the Claude token (`happiest-proxy --status`, the age from the annotation
+`happiest.dev/created`, a warning 30 days before one year), and the number of session pods.
+
+Both commands use `kubectl` with the current KUBECONFIG, as `happiest login claude`. The single steps stay
+available: `happiest login happier --user <user>` and `happiest login claude --user <user>`. The tool must operate
+outside an agent sandbox (it starts a browser login and needs the kubeconfig of the user).
+
 ## MCP
 
 Happier gives each session an MCP server on `127.0.0.1:<port>` of the daemon pod. The session pod cannot reach the

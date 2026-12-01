@@ -19,6 +19,7 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
 
 - `lib.mkK3sManifest` (users, `sessionEgress`, the Claude configuration list) and the images; the addon
   `happiest.nix` in `~/nixos-config`; the Secrets of the user (Happier, setup token, git).
+- `happiest setup` and `happiest status`: the onboarding of a user with one command (02, "Onboarding").
 - Git through `happiest-proxy`: Gitea, GitLab and GitHub, the push filter for `happiest/…` (02, "Git"); a VM test
   with a local git server.
 - A real session from the phone and the laptop: a prompt, a permission request, an abort, a resume after a restart

@@ -59,3 +59,12 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
 17. ~~**Which git hosts must a session push to: only GitLab (company), or also GitHub and others?**~~
     **Decision (user, 2026-12-01):** at least Gitea (the private instance of the user), GitLab (company) and
     GitHub, on the level of the git protocol without code for a host (02, "Git").
+18. ~~**Onboarding: one command or single steps?**~~
+    **Decision (user, 2026-12-01):** `happiest setup --user <user>` does each missing step; `happiest status`
+    shows the state; the single steps stay as `happiest login happier|claude` (02, "Onboarding").
+19. ~~**How does the tool approve the Happier login of the daemon pod?**~~
+    **Decision (user, 2026-12-01):** with the Happier login on the laptop (`happier auth approve`) when there is
+    one; else the tool prints the web link for the approval in the app. No QR code (no Go dependency).
+20. ~~**Configure the custom backend `happiest` automatically?**~~
+    **Decision (user, 2026-12-01):** no. Happier has no command for it, and its internal code can change with each
+    update. The tool prints the values and the path in the app.
