@@ -33,6 +33,7 @@
           nodejs_22
           shellcheck
           git
+          kubectl
         ];
         # Caches in the project (.cache/, ignored by git). Thus, the tools also operate in a sandbox (for example,
         # nono) that does not permit writes to ~/.cache or ~/.npm.
@@ -78,6 +79,13 @@
           mkdir -p "$PRJ_ROOT/.cache/npm" "$PRJ_ROOT/.cache/tmp" "$PRJ_ROOT/.cache/go-build" "$PRJ_ROOT/.cache/go-mod" "$PRJ_ROOT/.cache/go-tmp"
         '';
         commands = [
+          {
+            name = "happiest";
+            help = "the CLI of the user from this checkout: happiest setup|status|login|logout|remove --user NAME (KUBECONFIG)";
+            command = ''
+              go build -C "$PRJ_ROOT" -o "$PRJ_ROOT/.cache/bin/happiest" ./cmd/happiest && exec "$PRJ_ROOT/.cache/bin/happiest" "$@"
+            '';
+          }
           {
             name = "check";
             help = "run all checks, also the VM tests (ADR-0004); check-status shows the progress";

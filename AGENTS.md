@@ -89,7 +89,7 @@ Next: `happiest setup`, `status`, `logout`, `remove` (built, not tested on dc1),
   `check` (all checks, also the VM tests; the log in `.cache/check/`), `check-status` (the progress of the
   running or last check), `vm-test <name>` (one VM test), `install-adapter` (the pinned adapter into
   `.cache/adapter`), `smoke-host` (the adapter on the host with the login of the user; uses Claude turns),
-  `install-hooks` (pre-push hook that runs `check`).
+  `install-hooks` (pre-push hook that runs `check`), `happiest` (the CLI of the user, built from the checkout).
 - Run the devshell commands through `nix develop -c <command>` in a shell that may be older than the flake (for
   example the shell of an agent session). Else an old version of a command runs.
 - Nix sees only the files that git tracks. Run `git add` on new files before `check`.
