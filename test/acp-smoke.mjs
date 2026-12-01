@@ -38,6 +38,7 @@ let currentReply = '';
 
 function send(msg) { child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n'); }
 function request(method, params) {
+  if (exited) return Promise.reject(new Error(`${method}: agent is gone`));
   const id = nextId++;
   send({ id, method, params });
   return new Promise((resolve, reject) => pending.set(id, { resolve, reject, method }));
@@ -72,12 +73,23 @@ createInterface({ input: child.stdout }).on('line', (line) => {
 });
 
 const timer = setTimeout(() => { summary.error = `timeout after ${opts.timeoutMs} ms`; finish(1); }, opts.timeoutMs);
-child.on('exit', (code, sig) => { summary.events.push({ t: ms(), childExit: code, signal: sig }); });
+// An agent that exits (or cannot start) fails the open requests at once, instead of a wait for the timeout.
+let exited = false;
+function agentGone(reason) {
+  exited = true;
+  for (const [id, p] of pending) { pending.delete(id); p.reject(new Error(`${p.method}: ${reason}`)); }
+}
+child.on('exit', (code, sig) => {
+  summary.events.push({ t: ms(), childExit: code, signal: sig });
+  agentGone(`agent exited (code ${code}, signal ${sig}) before the answer`);
+});
+child.on('error', (e) => { summary.events.push({ t: ms(), spawnError: e.message }); agentGone(`agent did not start: ${e.message}`); });
 
 function finish(code) {
   clearTimeout(timer);
   summary.totalMs = ms();
   console.log(JSON.stringify(summary, null, 2));
+  if (exited) process.exit(code);
   child.stdin.end();
   const killer = setTimeout(() => child.kill('SIGKILL'), 3000);
   child.on('exit', () => { clearTimeout(killer); process.exit(code); });

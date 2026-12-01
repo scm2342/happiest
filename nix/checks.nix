@@ -38,6 +38,12 @@
               bash ${src}/test/wrapper-test.sh ${lib.getExe config.packages.happier-claude-sandbox}
               touch $out
             '';
+
+        # Rootless podman with runc and runsc, the wrapper package, a stub agent (S0-2).
+        sandbox = import ./tests/sandbox.nix {
+          inherit pkgs;
+          wrapper = config.packages.happier-claude-sandbox;
+        };
       };
     };
 }
