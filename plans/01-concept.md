@@ -33,7 +33,7 @@ nono wrapper, refer to `~/nixos/home/happier.nix`). nono uses Landlock on the ke
 
 | # | Requirement | Source |
 |---|-------------|--------|
-| R1 | One sandbox for each Happier session; no shared writable state between sessions, except the workspace | Goal 1, question 1 |
+| R1 | One sandbox (pod) for each Happier session; no shared writable state between sessions, except the workspace | Goal 1, question 1 |
 | R2 | The workspace is at the same path in the sandbox as on the host (Happier and Claude Code use absolute paths) | 02 |
 | R3 | The Claude credentials are not on the command line, not in the image and not in the sandbox (R8) | Goal 2 |
 | R4 | `session/load` restores a conversation in a new container | Goal 4 |
@@ -43,3 +43,4 @@ nono wrapper, refer to `~/nixos/home/happier.nix`). nono uses Landlock on the ke
 | R8 | No long-lived secret in a session pod; the model only through the agent gateway | ADR-0008 |
 | R9 | Only the launcher knows the runtime (`k8s-pod`, later `kagent`) | ADR-0009 |
 | R10 | Claude Code with the subscription of the user (setup token) | ADR-0011 |
+| R11 | More users later: every name and Secret contains the user from the start | Question 5 |

@@ -11,21 +11,24 @@ The target changed on 2026-12-01 from podman on one host (ADR-0007) to k3s on dc
 | K0-1 | The Happier daemon in a pod: Nix package of the Happier CLI, credential from a Secret, machine identity after a restart, a custom ACP backend | Next |
 | K0-2 | `happiest-launch` and `acp-bridge`: a session pod under gVisor, ACP over TCP, the MCP proxy, cleanup, reap. VM test with k3s and a stub agent | Next (parallel to K0-1) |
 | K0-3 | The session image from Nix (`claude-code` + `claude-agent-acp`) with a placeholder `CLAUDE_CODE_OAUTH_TOKEN` and the launcher proxy with the setup token: which endpoints Claude Code calls, model, resume (ADR-0011) | After K0-2; needs the setup token of the user |
-| S0-3 | `container-test` (podman, real Claude) | Not necessary for ADR-0008 (question 15) |
+| S0-3 | `container-test` (podman, real Claude) | Dropped: the podman backend was deleted (question 15) |
 
-Exit: K0-1 to K0-3 pass, and questions 11 to 13 have answers. Then ADR-0008 can become Accepted.
+Exit: K0-1 to K0-3 pass. Then ADR-0008 can become Accepted. Then ADR-0008 can become Accepted.
 
 ## Phase 1 – happiest on dc1
 
-- `lib.mkK3sManifest` and the images; the addon `happiest.nix`, the role `happier-session` and the Secrets in
-  `~/nixos-config`.
+- `lib.mkK3sManifest` (users, `sessionEgress`, the Claude configuration list) and the images; the addon
+  `happiest.nix`, the role `happier-session` and the Secrets in `~/nixos-config`.
+- Git through the gateway: fetch of the repositories of the user, the push route for `happiest/…` (02, "Git").
 - A real session from the phone and the laptop: a prompt, a permission request, an abort, a resume after a restart
   of the daemon pod, the MCP tools of Happier.
 - The reaper CronJob; metrics and logs to the monitoring of dc1.
 
 ## Phase 2 – Daily use
 
-- Workspaces and git as decided in question 12.
+- `mirror-claude-config` (02, "Claude configuration").
+- A second user (02, "Users").
+- The restriction of egress, with web access through MCP (IDEA-0003, IDEA-0005), when the user wants it.
 - Limits and budgets (the gateway can count the tokens of a role).
 - An update procedure for Happier, the adapter and Claude Code.
 

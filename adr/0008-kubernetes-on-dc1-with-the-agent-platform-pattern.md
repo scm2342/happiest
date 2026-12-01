@@ -36,8 +36,10 @@ Run happiest as an addon of the k3s cluster on dc1, in the namespace `happiest`:
 - **Launcher** (`happiest-launch`): for each Happier session, it makes one session pod with
   `runtimeClassName: gvisor`, and connects the ACP stream of the pod to its own stdin and stdout. It removes the
   pod when Happier stops the backend.
-- **Session pod**: Claude Code and `claude-agent-acp` from a Nix image, no long-lived secret, the model only
-  through the agent gateway (a projected token of the role `happier-session`), Pod Security `restricted`.
+- **Session pod**: Claude Code and `claude-agent-acp` from a Nix image, no long-lived secret, Pod Security
+  `restricted`. The model through the launcher proxy (ADR-0011); git fetch and push through the agent gateway (a
+  projected token of the role `happier-session`). Egress is open for now (question 13).
+- **Users**: one Happier daemon for each user; Phase 1 has one user (question 5).
 - **Storage**: the workspaces and the Claude configuration of each session on PersistentVolumeClaims, at the same
   paths in the daemon and in the session pods.
 - **Delivery**: the flake exports `lib.mkK3sManifest` and the images. `~/nixos-config` gets the addon
@@ -51,7 +53,10 @@ The details are in 02.
   model credential.
 - No podman on a host, no Happier daemon outside the cluster.
 - The model credential: ADR-0011 (the subscription of the user through the launcher proxy).
-- The git route of the gateway gives fetch of one repository only. Interactive sessions need more (question 12).
+- The git route of the gateway gives fetch of one repository only. happiest needs fetch of more repositories and a
+  push route for `happiest/…` branches (question 12): changes in `~/nixos-config`.
+- With open egress (question 13), a session can send its workspace to any host. The manifest option
+  `sessionEgress` prepares the restriction.
 - The MCP server of Happier listens on the loopback of the daemon pod. The launcher must make it reachable for
   the session pod (02, "MCP").
 - New unknowns: the Happier daemon in a pod (spike K0-1), ACP over the network into a gVisor pod (K0-2).
@@ -62,5 +67,7 @@ The details are in 02.
 - IDEA-0001 (kagent as the runtime): makes it easier. The sessions already run on Kubernetes, behind the launcher
   (ADR-0009).
 - IDEA-0002 (Rivet Sandbox Agent): makes it less necessary. The launcher gives the network transport.
-- IDEA-0003 (egress allowlist): promoted. The gateway-only NetworkPolicy of the platform does it.
+- IDEA-0003 (egress allowlist): makes it easier (the gateway-only NetworkPolicy of the platform exists). Parked:
+  egress is open for now (question 13).
+- IDEA-0005 (web fetch through MCP): makes it easier. The option `sessionEgress = "restricted"` needs it.
 - IDEA-0004 (image from Nix): promoted. k3s on dc1 preloads images from Nix.

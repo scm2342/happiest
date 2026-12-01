@@ -1,8 +1,8 @@
 # IDEA-0003: Egress allowlist for the sessions
 
-- Status: Promoted to ADR-0008
+- Status: Parked (2026-12-01: egress is open for now, question 13)
 - Date: 2026-12-01
-- Related ADRs: ADR-0007 (makes it easier), ADR-0008 (promoted: gateway-only egress of the platform)
+- Related ADRs: ADR-0007 (makes it easier), ADR-0008 (makes it easier: the option `sessionEgress`)
 
 ## Idea
 

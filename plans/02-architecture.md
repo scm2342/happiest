@@ -1,7 +1,7 @@
 # 02 – Architecture
 
-The decisions are in ADR-0008 (Kubernetes on dc1, Proposed) and ADR-0009 (the way to kagent, Accepted). The
-podman design of ADR-0007 is at the end ("Local backend").
+The decisions are in ADR-0008 (Kubernetes on dc1, Proposed), ADR-0009 (the way to kagent), ADR-0010 (Go) and
+ADR-0011 (the subscription). The answers of the user of 2026-12-01 are in 05.
 
 ## Overview
 
@@ -11,15 +11,15 @@ podman design of ADR-0007 is at the end ("Local backend").
 │ happier-daemon (Deployment, runc, trusted)              Secret: Happier account credential     │
 │   happier daemon ──spawn (cwd, HAPPIER_SESSION_ID)──▶ happiest-launch (custom ACP backend)    │
 │        ▲                                                │ k8s API: create/delete session pod  │
-│        │ relay (Happier Cloud or self-hosted, Q2)       │ ACP over TCP :7000 ───────────────┐ │
+│        │ relay (Happier Cloud, question 14)             │ ACP over TCP :7000 ───────────────┐ │
 │        │                                                │ MCP proxy :7001 ◀──────────────┐  │ │
 │ session pod <id> (runsc, restricted, no secret)         │                                │  │ │
 │   acp-bridge :7000 ⇄ claude-agent-acp ⇄ claude ─────────┼── MCP of Happier ──────────────┘  │ │
 │   /workspaces (PVC)   /claude (PVC, subPath <id>)  ◀────┼───────────────────────────────────┘ │
 └───────────────────────────────┬──────────────────────────────────────────────────────────────┘
-                                │ only egress (NetworkPolicy): DNS, daemon :7001 (MCP and model proxy)
+                                │ egress: open for now (question 13); git push through the gateway
 ┌───────────────────────────────▼──────────────────────────────────────────────────────────────┐
-│ agent gateway (namespace agent-gateway): /anthropic (key injected), git, /packages           │
+│ agent gateway (namespace agent-gateway): git fetch and push (branches happiest/…), /packages  │
 │ identity: projected token of the service account happier-session (agent-roles.nix)          │
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -70,7 +70,7 @@ the current one, and pods older than the maximum age.
 | Claude Code | `claude-code` from nixpkgs with the manifest of the pinned Agent SDK, `CLAUDE_CODE_EXECUTABLE` | As in agentbot |
 | Workspace | PVC `happiest-workspaces` at `/workspaces` | The same path as in the daemon (R2) |
 | Claude configuration | PVC `happiest-claude`, `subPath: <session ID>`, at `/claude` (`CLAUDE_CONFIG_DIR`) | Resume (R4) |
-| Egress | NetworkPolicy: DNS, the gateway, the daemon :7001 | No other way out (question 13) |
+| Egress | open for now; the manifest option `sessionEgress` (section "Egress") | Question 13 |
 | Ingress | NetworkPolicy: only the daemon pod, port 7000 | Only the launcher talks ACP |
 | Limits | requests and limits for CPU and memory; `activeDeadlineSeconds` | Values in the manifest builder |
 
@@ -97,10 +97,57 @@ token and the port of its own session, to `127.0.0.1:<port>`. The NetworkPolicy 
 The cluster has one node. Thus, `local-path` volumes with `ReadWriteOnce` can be mounted by the daemon and by
 the session pods at the same time. With more nodes, this needs `ReadWriteMany` or one node for the namespace.
 
-- `happiest-workspaces`: one directory for each project, `/workspaces/<project>`. How a project gets there (clone,
-  credentials, push) is question 12.
+- `happiest-workspaces`: one directory for each project, `/workspaces/<project>`. Clone and push: section "Git".
 - `happiest-claude`: one directory for each session.
 - `happier-home`: the state of the daemon.
+
+## Git
+
+The user decided: a session may push from the start (question 12). The credentials stay out of the sandbox:
+
+- The session pod gets `url.<gateway>.insteadOf` rules for the git hosts, and a projected token of the role
+  `happier-session`. The agent gateway injects the credential of the user.
+- Fetch: the gateway route `git` (today one repository for each token audience). happiest needs an audience for
+  each project of the user, or a route that permits a list of repositories (a change in `~/nixos-config`).
+- Push: a new gateway route `git-push` that permits `git-receive-pack` only for refs `refs/heads/happiest/…`. The
+  gateway cannot read the ref names in the pack stream with a CEL rule only; a small push filter behind the gateway
+  can (to design in Phase 1). The protection of `main` on GitLab is the second barrier.
+- Commits have the name and e-mail of the user (from the manifest builder, not from a secret).
+- Which git hosts: question 17. GitLab first.
+
+## Egress
+
+The user decided: the open internet for now (question 13). Thus, Claude Code can use web search and web fetch, and
+the model proxy is not the only way out. The manifest builder has an option for the later restriction:
+
+- `sessionEgress = "open"` (default now): the NetworkPolicy permits all egress, except the k8s API and the node.
+- `sessionEgress = "restricted"`: DNS, the daemon :7001 (model and MCP proxy), the agent gateway. A fetch through
+  MCP can replace the web access (IDEA-0005).
+
+The rest of the sandbox stays: gVisor, no credential in the pod, no k8s API token, `restricted` Pod Security.
+
+## Users
+
+One user first, more users later (question 5). Each user gets an own Happier daemon, because the daemon holds
+the Happier account and the setup token of one user:
+
+- The manifest builder takes a list of users. Each user gets a Deployment `happier-daemon-<user>`, the PVCs
+  `happier-home-<user>`, `happiest-workspaces-<user>`, `happiest-claude-<user>`, and the Secrets
+  `happier-<user>` and `claude-oauth-<user>` (out of band).
+- Session pods carry the label of their user. The NetworkPolicy permits a session pod to reach only the daemon of
+  its user.
+- Phase 1 has one user, but all names contain the user from the start.
+
+## Claude configuration
+
+A session pod sees no home directory. Its Claude configuration (question 16):
+
+- A list in the manifest builder: skills, agents, commands and a `CLAUDE.md` as Nix paths. Nix makes a ConfigMap
+  of them; the session pod mounts it read-only into `/claude` (beside the session directory on the PVC).
+- Optional: a devshell command `mirror-claude-config` makes the same ConfigMap from `~/.claude` of the laptop
+  (skills, agents, commands, `CLAUDE.md`; symlinks resolved). `settings.json` is not mirrored: its hooks and MCP
+  servers refer to the laptop.
+- The `.claude/` directory and `CLAUDE.md` of the repository come with the workspace.
 
 ## Delivery
 
@@ -110,7 +157,8 @@ As agentbot:
   session image). All documents are JSON. No Secret objects, `imagePullPolicy: Never`.
 - `~/nixos-config`: `modules/nixos/k3s-addons/files/happiest.nix` (the input `happiest`), the `requires` entry
   `happiest = [ "gvisor" "agent-gateway" ]`, and the role `happier-session` in `k3s-addons/agent-roles.nix`.
-- Secrets out of band: the Happier credential in the namespace `happiest`.
+- Secrets out of band, for each user: the Happier credential and the setup token in the namespace `happiest`; the
+  git credential of the user in the namespace `agent-gateway`.
 
 ## kagent fit (ADR-0009)
 
@@ -124,11 +172,9 @@ As agentbot:
 | The MCP server of Happier through the launcher proxy | Unknown |
 | The approval of each tool call (ACP `session/request_permission`) | No: only MCP tools with `requireApproval` |
 | Replay of a session after a reconnect | No |
+| Git push through the gateway with the credential of the user | Unknown (kagent has an EgressPolicy with header injection) |
 
 ## Local backend (ADR-0007, superseded)
 
 `bin/happier-claude-sandbox` starts one rootless podman container with `runsc` for each session on the host of the
-Happier daemon. The VM test `sandbox` tests it (spike `sandbox-vm`). It stays as a local backend until question 15
-is answered. Its design: mounts at the same paths, a configuration directory for each session, auth from
-`$HCS_STATE_DIR`, cleanup on SIGTERM and `--reap`; the header of the script lists the settings. For NixOS:
-`virtualisation.podman.extraRuntimes = [ pkgs.runc pkgs.gvisor ];`.
+Happier daemon. The VM test `sandbox` tests it (spike `sandbox-vm`). It is deleted after this commit (question 15).
