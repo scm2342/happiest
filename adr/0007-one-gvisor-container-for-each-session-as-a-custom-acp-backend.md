@@ -1,6 +1,6 @@
 # ADR-0007: One gVisor container for each session, as a custom ACP backend
 
-- Status: Proposed
+- Status: Superseded by ADR-0008
 - Date: 2026-12-01
 
 ## Context

@@ -1,8 +1,9 @@
 # IDEA-0004: The container image from Nix
 
-- Status: New
+- Status: Promoted to ADR-0008
 - Date: 2026-12-01
-- Related ADRs: ADR-0003 (makes it easier), ADR-0004 (makes it easier), ADR-0007 (makes it easier)
+- Related ADRs: ADR-0003 (makes it easier), ADR-0004 (makes it easier), ADR-0007 (makes it easier), ADR-0008
+  (promoted: k3s on dc1 preloads images from Nix; agentbot builds `claude-code` with the pinned SDK manifest)
 
 ## Idea
 

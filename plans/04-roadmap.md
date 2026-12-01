@@ -1,30 +1,34 @@
 # 04 – Roadmap
 
+The target changed on 2026-12-01 from podman on one host (ADR-0007) to k3s on dc1 (ADR-0008).
+
 ## Phase 0 – Spikes
 
 | Step | Content | Status |
 |------|---------|--------|
 | S0-1 | The adapter `claude-agent-acp` on the host: CLAUDE.md, skills, writes, resume, loopback MCP, stdin EOF | Done 2026-11-25 (`spikes/claude-agent-acp-host.md`) |
-| S0-2 | VM test: rootless podman with `runsc`, `--userns keep-id`, the mounts, loopback MCP through pasta, isolation, cleanup after SIGTERM and SIGKILL; with a stub agent | Done 2026-12-01 (`spikes/sandbox-vm.md`) |
-| S0-3 | `container-test` with the real adapter and Claude, runc and runsc | Next. Needs the user (outside the sandbox) |
+| S0-2 | The life cycle of a session under gVisor (podman, stub agent): mounts, isolation, MCP, resume, cleanup | Done 2026-12-01 (`spikes/sandbox-vm.md`) |
+| K0-1 | The Happier daemon in a pod: Nix package of the Happier CLI, credential from a Secret, machine identity after a restart, a custom ACP backend | Next |
+| K0-2 | `happiest-launch` and `acp-bridge`: a session pod under gVisor, ACP over TCP, the MCP proxy, cleanup, reap. VM test with k3s and a stub agent | Next (parallel to K0-1) |
+| K0-3 | The session image from Nix (`claude-code` + `claude-agent-acp`) through the agent gateway of dc1: model, resume | After question 10 |
+| S0-3 | `container-test` (podman, real Claude) | Not necessary for ADR-0008 (question 15) |
 
-Exit: S0-2 and S0-3 pass, or the spike results change ADR-0007.
+Exit: K0-1 to K0-3 pass, and questions 10 to 13 have answers. Then ADR-0008 can become Accepted.
 
-## Phase 1 – Happier on this machine
+## Phase 1 – happiest on dc1
 
-- Register the wrapper as a custom ACP backend.
-- Do a real session: a prompt, a permission request, an abort, a resume after `happier daemon stop` and start.
-- Make sure that the MCP tools of Happier operate in the container.
-- A systemd user timer for `happier-claude-sandbox --reap`.
+- `lib.mkK3sManifest` and the images; the addon `happiest.nix`, the role `happier-session` and the Secrets in
+  `~/nixos-config`.
+- A real session from the phone and the laptop: a prompt, a permission request, an abort, a resume after a restart
+  of the daemon pod, the MCP tools of Happier.
+- The reaper CronJob; metrics and logs to the monitoring of dc1.
 
-## Phase 2 – The central host
+## Phase 2 – Daily use
 
-- A NixOS module: podman, gVisor, the image, the wrapper, the Happier daemon as a systemd user service with
-  lingering.
-- Install it on an always-on host (question 6).
+- Workspaces and git as decided in question 12.
+- Limits and budgets (the gateway can count the tokens of a role).
+- An update procedure for Happier, the adapter and Claude Code.
 
-## Phase 3 – Hardening
+## Phase 3 – kagent (when IDEA-0001 is promoted)
 
-- An egress allowlist (IDEA-0003).
-- The image from Nix instead of a `Containerfile` (IDEA-0004).
-- A procedure for adapter updates (a new pinned version, `smoke-host`, `container-test`).
+- The runtime `kagent` behind the launcher (ADR-0009), with the list "kagent fit" of 02.

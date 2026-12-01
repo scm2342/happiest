@@ -1,8 +1,8 @@
 # IDEA-0003: Egress allowlist for the sessions
 
-- Status: New
+- Status: Promoted to ADR-0008
 - Date: 2026-12-01
-- Related ADRs: ADR-0007 (makes it easier)
+- Related ADRs: ADR-0007 (makes it easier), ADR-0008 (promoted: gateway-only egress of the platform)
 
 ## Idea
 

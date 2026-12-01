@@ -6,7 +6,10 @@
 |-------|---------|-------|--------|
 | Static | `check` (`shellcheck`, `node-syntax`, `wrapper-package`) | Nix sandbox | The scripts parse; shellcheck at the warning level |
 | Unit | `check` (`wrapper-unit`, `test/wrapper-test.sh`) | Nix sandbox | The wrapper with a fake podman: arguments, mounts, secrets, SIGTERM, reap, probes |
-| VM | `check`, `vm-test sandbox` (`nix/tests/sandbox.nix`) | NixOS VM through the Nix daemon | Rootless podman with gVisor, mounts, loopback MCP, isolation, cleanup; with a stub agent, no Claude |
+| VM (local backend) | `check`, `vm-test sandbox` (`nix/tests/sandbox.nix`) | NixOS VM through the Nix daemon | Rootless podman with gVisor, mounts, loopback MCP, isolation, cleanup; with a stub agent, no Claude |
+| VM (k3s) | `check`, `vm-test k3s` (`nix/tests/k3s.nix`, plan 04 K0-2) | NixOS VM with k3s and the gVisor RuntimeClass | The manifest applies; the launcher makes a session pod under gVisor; ACP over TCP; the MCP proxy; the NetworkPolicies; cleanup and reap; with a stub agent and a stub gateway |
+| Manifest | `check` (`manifest`) | Nix sandbox | The kinds of the objects, no Secret, no token value, `imagePullPolicy: Never`, `runtimeClassName: gvisor` for session pods (as in agentbot) |
+| dc1 | manual (plan 04, Phase 1) | dc1 | The real gateway, Claude, the Happier relay |
 | Host smoke | `smoke-host` | Host, also in nono | The real adapter with the login of the user: CLAUDE.md, skills, writes, MCP, resume. Uses Claude turns |
 | Container | `container-test` | Host, outside the agent sandbox | The real adapter and Claude in real containers (runc and runsc). Uses Claude turns |
 | Happier | manual (plan 04, Phase 1) | Host with the Happier daemon | A real session: approvals, abort, resume after a daemon restart |

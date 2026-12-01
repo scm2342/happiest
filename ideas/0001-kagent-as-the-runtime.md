@@ -2,7 +2,8 @@
 
 - Status: Parked
 - Date: 2026-12-01
-- Related ADRs: ADR-0007 (makes it less necessary)
+- Related ADRs: ADR-0007 (makes it less necessary), ADR-0008 (makes it easier: the sessions run on Kubernetes),
+  ADR-0009 (makes it easier: one seam in the launcher; the list "kagent fit" in 02)
 
 ## Idea
 
@@ -20,4 +21,6 @@ kagent gives a sandbox for each session, a durable workspace, suspend to S3 and 
 - Effort: approximately 6 to 7 weeks. The bridge must implement the machine and the session protocol of Happier.
 - kagent 1.0.1: API key only, no replay, approvals only for MCP tools; open issues #3759, #3760, #3436.
 - `kagent acp` does not exist (giantswarm/kagent-upstream#120 and giantswarm/klausctl#362 closed "not planned").
+- With ADR-0009, the smaller way is a runtime `kagent` in `happiest-launch` (an ACP to A2A adapter), not the full
+  bridge of the plan.
 - Examine again when #3759 and #3436 are closed and kagent 1.1 is released without a break.

@@ -6,12 +6,13 @@ Instructions for AI agents (and humans) who work in this repository.
 
 happiest runs coding agents (first: Claude Code) in a central place. The user controls them through
 [Happier](https://happier.dev) from more than one device. The agents continue to work when the user is offline.
-Each session runs in its own sandbox: a gVisor container (ADR-0007, Proposed).
+The target is the k3s cluster on dc1 (`~/nixos-config`), in the pattern of agentbot (`agentbot`):
+the Happier daemon in the cluster, one gVisor pod for each session, the model through the agent gateway
+(ADR-0008, Proposed). kagent can become the runtime later; keep the seam of ADR-0009.
 
-**Status: Phase 0 (spikes).** The adapter `claude-agent-acp` passed the host smoke test (spike
-`claude-agent-acp-host`, S0-1). The wrapper `bin/happier-claude-sandbox` passed the VM test with rootless podman and
-gVisor and a stub agent (spike `sandbox-vm`, S0-2). Next: `container-test` with the real adapter and Claude (S0-3);
-the user runs it outside the sandbox.
+**Status: Phase 0 (spikes).** Done: the adapter `claude-agent-acp` on the host (S0-1), and the life cycle of a
+session under gVisor with podman (S0-2, the local backend of ADR-0007). Next: K0-1 (the Happier daemon in a pod) and
+K0-2 (the launcher and a VM test with k3s); questions 10 to 16 of plan 05 are open.
 
 ## Layout
 
@@ -22,8 +23,8 @@ the user runs it outside the sandbox.
 | `plans/spikes/` | The results of the spikes (template: `plans/spikes/template.md`). |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time (ADR-0006). |
-| `bin/` | `happier-claude-sandbox`: the wrapper that Happier starts as a custom ACP backend. |
-| `image/` | The container image (`Containerfile`) with the pinned adapter. |
+| `bin/` | `happier-claude-sandbox`: the podman local backend (ADR-0007, superseded; question 15). |
+| `image/` | The container image of the local backend (`Containerfile`) with the pinned adapter. |
 | `test/` | Test scripts: the ACP test client, the loopback MCP server, the wrapper test, the smoke and container tests. |
 | `nix/` | Flake modules (packages, devshell, checks), VM tests (`nix/tests/`), the git hook. |
 | `README.md` | The entry point: what happiest is, the honest status, how to use it. |
@@ -40,6 +41,11 @@ the user runs it outside the sandbox.
 - Isolation of the agent is the main reason for this project. Do not weaken the sandbox of a session for ease of
   use without the agreement of the user. Write each conflict down.
 - Use Happier as it is. Prefer its public extension points (custom ACP backends) to a fork or a patch.
+- Follow the patterns of the agent platform on dc1 (agentbot, `~/nixos-config`): no secret in a sandbox, the
+  gateway as the only way out, images from Nix, `lib.mkK3sManifest`, Secrets out of band. A change to
+  `~/nixos-config` (an addon, a role) is a separate commit there; tell the user.
+- Only the launcher knows the runtime (ADR-0009). When a step adds a dependency that kagent cannot give, add it to
+  the table "kagent fit" in 02.
 - Do not change core concepts or requirements without the agreement of the user.
 
 ## How we work

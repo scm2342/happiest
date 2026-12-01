@@ -7,7 +7,7 @@ from more than one device (laptop, phone). The agents must continue to work when
 
 Happier (happier.dev, MIT, TypeScript) gives most of this: a relay, a daemon ("machine") that starts sessions,
 clients for the web and for phones, and end-to-end encryption. But Happier starts each agent as a normal process
-of the user. It has no sandbox. Today the user puts the agent into nono (`HAPPIER_CLAUDE_PATH` points to a
+of the user. It has no sandbox. Until now the user puts the agent into nono (`HAPPIER_CLAUDE_PATH` points to a
 nono wrapper, refer to `~/nixos/home/happier.nix`). nono uses Landlock on the kernel of the host.
 
 ## Goals
@@ -18,11 +18,15 @@ nono wrapper, refer to `~/nixos/home/happier.nix`). nono uses Landlock on the ke
 3. Happier stays unchanged. happiest uses the public extension point of Happier: a custom ACP backend.
 4. The real Claude Code runs (through the Claude Agent SDK), with CLAUDE.md, skills, MCP and session resume.
 5. A session that stops, or a daemon that stops, leaves no container and no secret behind.
+6. The sessions run on the k3s cluster of dc1, with the platform parts that are there: the gVisor RuntimeClass,
+   the agent gateway, images from Nix (ADR-0008).
+7. kagent can become the runtime later without a change to the Happier integration (ADR-0009).
 
 ## Non-goals
 
 - A new frontend or a new relay. Happier gives them.
-- A cluster or Kubernetes. One host is sufficient (refer to IDEA-0001 for kagent).
+- A cluster of many nodes. dc1 has one node (02, "Storage").
+- kagent now. The design keeps the way open (ADR-0009, IDEA-0001).
 - Agents other than Claude Code in the first phases (question 4).
 
 ## Requirements
@@ -31,8 +35,10 @@ nono wrapper, refer to `~/nixos/home/happier.nix`). nono uses Landlock on the ke
 |---|-------------|--------|
 | R1 | One sandbox for each Happier session; no shared writable state between sessions, except the workspace | Goal 1, question 1 |
 | R2 | The workspace is at the same path in the sandbox as on the host (Happier and Claude Code use absolute paths) | 02 |
-| R3 | The Claude credentials are not on the command line and not in the image | Goal 2 |
+| R3 | The Claude credentials are not on the command line, not in the image and not in the sandbox (R8) | Goal 2 |
 | R4 | `session/load` restores a conversation in a new container | Goal 4 |
-| R5 | The MCP server of Happier (on the loopback interface of the host) is reachable from the sandbox | Goal 4 |
+| R5 | The MCP server of Happier (on the loopback interface of the daemon) is reachable from the sandbox | Goal 4 |
 | R6 | Happier stops a backend with SIGTERM, then SIGKILL after approximately 1 s. The container must go in both cases | Goal 5 |
 | R7 | The tests run from an agent sandbox without a weaker sandbox | ADR-0004 |
+| R8 | No long-lived secret in a session pod; the model only through the agent gateway | ADR-0008 |
+| R9 | Only the launcher knows the runtime (`k8s-pod`, later `kagent`) | ADR-0009 |

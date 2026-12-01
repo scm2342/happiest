@@ -1,27 +1,29 @@
 # happiest
 
-Sandboxed Claude Code sessions for [Happier](https://happier.dev): one gVisor container for each session, started
-by Happier as a custom ACP backend. You control the sessions from more than one device. The agent continues to
-work when you are offline.
+Sandboxed Claude Code sessions for [Happier](https://happier.dev) on the k3s cluster of dc1: the Happier daemon
+runs in the cluster, and each session runs in its own gVisor pod with no credential; the model is reached only
+through the agent gateway of the cluster. You control the sessions from more than one device. The agent continues
+to work when you are offline. kagent can become the runtime later.
 
 ```
-Happier daemon (host) ──spawn: cwd = session directory, HAPPIER_SESSION_ID──▶ bin/happier-claude-sandbox
-                                                                            └─ podman run -i --runtime runsc …
-                                                                                 └─ claude-agent-acp ─▶ Claude Code
+happier-daemon pod ──spawn──▶ happiest-launch ──k8s API──▶ session pod (runsc): acp-bridge ⇄ claude-agent-acp ⇄ claude
+                                     └──── ACP over TCP ─────────┘                         └──▶ agent gateway ──▶ Anthropic
 ```
 
 ## Status
 
-**Early. Not ready for use.** Phase 0 (spikes), refer to `plans/04-roadmap.md`.
+**Early. Not ready for use.** Phase 0 (spikes), refer to `plans/04-roadmap.md`. The design changed on 2026-12-01
+from podman on one host (ADR-0007) to Kubernetes (ADR-0008). The Kubernetes parts do not exist yet.
 
 | Part | Status |
 |------|--------|
 | Adapter `claude-agent-acp` 0.112.0 on the host: CLAUDE.md, skills, file writes, `session/load` in a new process, a loopback MCP server, subscription login | Tested 2026-11-25 (`plans/spikes/claude-agent-acp-host.md`) |
 | Wrapper: arguments, mounts, secret handling, SIGTERM, reap | Tested offline with a fake podman (`check`) |
-| Wrapper with rootless podman and gVisor: mounts, `keep-id`, loopback MCP, isolation, resume, cleanup; with a stub agent | Tested in a NixOS VM (`check`, `plans/spikes/sandbox-vm.md`) |
-| The real adapter and Claude in a gVisor container | **Not tested** (`container-test`, outside the sandbox) |
+| Podman local backend: mounts, `keep-id`, loopback MCP, isolation, resume, cleanup under gVisor; with a stub agent | Tested in a NixOS VM (`check`, `plans/spikes/sandbox-vm.md`) |
+| The Happier daemon in a pod; the launcher; session pods; the manifest | **Not built** (plan 04, K0-1 and K0-2) |
+| Claude through the agent gateway of dc1 | **Not tested** (K0-3) |
 | A real Happier session through the custom backend | **Not tested** |
-| Use of a Claude subscription through the Agent SDK | **Unclear** under the Anthropic terms (question 3) |
+| Which credential and budget the gateway uses for happiest | **Open** (question 10) |
 
 ## Use
 
@@ -30,12 +32,9 @@ The design is in `plans/02-architecture.md`. The open decisions are in `plans/05
 ```sh
 nix develop            # or: direnv allow
 check                  # all offline checks and VM tests
-container-test         # outside any agent sandbox: builds the image, real Claude turns
 ```
 
-To try it in Happier: Settings → AI & Agents → AI backends → Custom backends → **Add ACP backend**. Command: the
-path of `bin/happier-claude-sandbox`, no arguments. Turn on **Supports session resume** (development builds). The
-Happier daemon must be able to run podman.
+The deployment on dc1 (an addon in `~/nixos-config`) comes in Phase 1.
 
 ## Repository
 

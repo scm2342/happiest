@@ -10,4 +10,6 @@ Each important decision has an ADR. Refer to ADR-0001 for the rules. Use `templa
 | [ADR-0004](0004-container-tests-in-nixos-vms.md) | Container tests in NixOS VMs | Accepted |
 | [ADR-0005](0005-local-checks-and-no-push-by-agents.md) | Local checks, and no push by agents | Accepted |
 | [ADR-0006](0006-ideas-register.md) | Ideas register | Accepted |
-| [ADR-0007](0007-one-gvisor-container-for-each-session-as-a-custom-acp-backend.md) | One gVisor container for each session, as a custom ACP backend | Proposed |
+| [ADR-0007](0007-one-gvisor-container-for-each-session-as-a-custom-acp-backend.md) | One gVisor container for each session, as a custom ACP backend | Superseded by ADR-0008 |
+| [ADR-0008](0008-kubernetes-on-dc1-with-the-agent-platform-pattern.md) | Kubernetes on dc1, with the pattern of the agent platform | Proposed |
+| [ADR-0009](0009-keep-the-way-to-kagent-open.md) | Keep the way to kagent open | Accepted |

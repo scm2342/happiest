@@ -2,7 +2,7 @@
 
 - Status: Parked
 - Date: 2026-12-01
-- Related ADRs: ADR-0007 (no effect now)
+- Related ADRs: ADR-0007 (no effect now), ADR-0008 (makes it less necessary: `acp-bridge` gives ACP over TCP)
 
 ## Idea
 
