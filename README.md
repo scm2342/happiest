@@ -22,9 +22,8 @@ token handling are built and tested in a VM, but no real Claude session has run 
 | Session life cycle under gVisor (mounts, isolation, loopback MCP, resume, cleanup), with podman and a stub agent | Tested 2026-12-01 in a NixOS VM (`plans/spikes/sandbox-vm.md`); the podman backend is deleted |
 | Launcher, bridge, proxy (Go) and `lib.mkK3sManifest`: session pods under gVisor, ACP over TCP, MCP route, volumes, resume, NetworkPolicies, cleanup and reaper; with a stub agent | Tested 2026-12-01 in a NixOS VM with k3s (`check`, `plans/spikes/k3s-vm.md`) |
 | The Happier daemon in its pod on dc1: login, custom backend, a session from the phone (stub agent), restart | Tested 2026-12-01 on dc1 (`plans/spikes/happier-on-dc1.md`) |
-| Claude through the agent gateway of dc1 | **Not tested** (K0-3) |
-| A real Happier session through the custom backend | **Not tested** |
-| Claude Code with your subscription (setup token) through `happiest-proxy`; `happiest login claude` | Built; token swap tested in the VM with a fake upstream; **not tested with Claude** (K0-3) |
+| Claude Code with your subscription (setup token) through `happiest-proxy`, with the MCP tools of Happier | Works on dc1 (the user, web app, 2026-12-01); the proxy log is not checked yet (K0-3) |
+| `happiest setup` and `happiest status` (the onboarding of a user from the laptop) | Built, unit tests with a fake cluster; **not tested on dc1** |
 
 ## Use
 
@@ -35,7 +34,13 @@ nix develop            # or: direnv allow
 check                  # all offline checks and VM tests
 ```
 
-The deployment on dc1 (an addon in `~/nixos-config`) comes in Phase 1.
+On dc1 (the addon `happiest` in `~/nixos-config`), after the deploy, on your laptop, outside an agent sandbox:
+
+```sh
+export KUBECONFIG=~/nixos-config/dc1.yaml
+nix run ~/temp/happiest#happiest -- setup --user sven    # Happier login, Claude login, backend values
+nix run ~/temp/happiest#happiest -- status --user sven
+```
 
 ## Repository
 
