@@ -16,8 +16,9 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
    **Decision (user, 2026-12-01):** the k3s cluster on dc1 (ADR-0008).
 7. ~~**Restrict the egress of the sessions?**~~ **Replaced by question 13** (2026-12-01).
 8. ~~**The Happier daemon outside nono?**~~ **Obsolete (2026-12-01):** the daemon runs in the cluster (ADR-0008).
-9. **Design priorities?** Context: AGENTS.md "Design rules". Asked twice on 2026-12-01; no answer yet. Recommendation: an ADR as in magrathea: isolation and security first, then ease of
-   use, then all other properties. Until the answer: the design rules of AGENTS.md apply.
+9. **Design priorities?** Context: AGENTS.md "Design rules". Asked twice on 2026-12-01; no answer yet.
+   Recommendation: an ADR as in magrathea: isolation and security first, then ease of use, then all other
+   properties. Until the answer: the design rules of AGENTS.md apply.
 10. ~~**Which credential does the agent gateway use for happiest, and who pays?**~~
     **Decision (user, 2026-12-01):** the Claude subscription of the user, a setup token; `happiest-proxy` injects
     it (ADR-0011, ADR-0012, spike K0-3).
