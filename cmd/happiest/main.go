@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/scm2342/happiest/internal/login"
@@ -23,14 +24,14 @@ import (
 )
 
 const usageText = `usage:
-  happiest setup         --user NAME [flags]   do each missing step (Happier login, Claude login, backend values)
-  happiest status        --user NAME [flags]   show each step: done or missing
+  happiest setup         [--user NAME] [flags]   do each missing step (Happier login, Claude login, backend values)
+  happiest status        [--user NAME] [flags]   show each step: done or missing
   happiest login happier --user NAME [flags]   only the Happier login of the daemon pod
   happiest login claude  --user NAME [flags]   only the Claude login (renew the setup token)
   happiest logout [happier|claude] --user NAME   log out (both without an argument); the data stays
   happiest remove        --user NAME [--yes]   delete everything of the user, also the data (asks first)
 flags: --namespace happiest --kubectl kubectl --happier happier --claude claude --no-local-approve --no-verify
-KUBECONFIG selects the cluster.`
+KUBECONFIG selects the cluster. Without --user: the only user of the cluster (status: all users).`
 
 func usage() {
 	fmt.Fprintln(os.Stderr, usageText)
@@ -72,12 +73,58 @@ func main() {
 	noVerify := fs.Bool("no-verify", false, "login claude: do not wait for happiest-proxy")
 	yes := fs.Bool("yes", false, "remove: do not ask")
 	_ = fs.Parse(rest)
-	if *user == "" || fs.NArg() > 0 {
+	if fs.NArg() > 0 {
 		usage()
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+
+	// Without --user: the users of the cluster. One user is the default; status shows all. remove needs --user.
+	users := []string{*user}
+	if *user == "" {
+		if cmd == "remove" {
+			fmt.Fprintln(os.Stderr, "happiest remove: give --user NAME (remove deletes data; no default)")
+			os.Exit(2)
+		}
+		found, err := onboard.Users(ctx, nil, *kubectl, *ns)
+		switch {
+		case err != nil:
+			fmt.Fprintln(os.Stderr, "happiest: give --user NAME; cannot list the users:", err)
+			os.Exit(1)
+		case len(found) == 0:
+			fmt.Fprintf(os.Stderr, "happiest: no user in namespace %s (no Deployment happier-daemon-NAME); is KUBECONFIG right?\n", *ns)
+			os.Exit(1)
+		case len(found) > 1 && cmd != "status":
+			fmt.Fprintf(os.Stderr, "happiest: more than one user (%s): give --user NAME\n", strings.Join(found, ", "))
+			os.Exit(2)
+		}
+		users = found
+		if len(found) == 1 {
+			fmt.Printf("user: %s\n", found[0])
+		}
+	}
+	if cmd == "status" {
+		missing := false
+		for _, u := range users {
+			if len(users) > 1 {
+				fmt.Printf("== user %s\n", u)
+			}
+			t := &onboard.Tool{User: u, Namespace: *ns, Kubectl: *kubectl, Out: os.Stdout}
+			st, err := t.Status(ctx)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "happiest:", err)
+				os.Exit(1)
+			}
+			t.Print(st)
+			missing = missing || !st.Done()
+		}
+		if missing {
+			os.Exit(1)
+		}
+		return
+	}
+	*user = users[0]
 
 	claudeLogin := func(ctx context.Context) error {
 		return login.Claude(ctx, login.Options{User: *user, Namespace: *ns, Claude: *claude, Kubectl: *kubectl,
@@ -93,14 +140,6 @@ func main() {
 	switch cmd {
 	case "setup":
 		err = t.Setup(ctx)
-	case "status":
-		var st onboard.Status
-		if st, err = t.Status(ctx); err == nil {
-			t.Print(st)
-			if !st.Done() {
-				os.Exit(1)
-			}
-		}
 	case "login happier":
 		var st onboard.Status
 		if st, err = t.Status(ctx); err == nil {

@@ -38,7 +38,7 @@ On dc1 (the addon `happiest` in `~/nixos-config`), after the deploy, on your lap
 
 ```sh
 export KUBECONFIG=~/nixos-config/dc1.yaml
-# in the devshell of this checkout: happiest setup --user sven (the same CLI, kubectl included)
+# in the devshell of this checkout: happiest setup (the same CLI, kubectl included; --user only with more users)
 nix run ~/temp/happiest#happiest -- setup --user sven    # Happier login, Claude login, backend values
 nix run ~/temp/happiest#happiest -- status --user sven
 nix run ~/temp/happiest#happiest -- logout --user sven   # or: logout happier | logout claude; the data stays

@@ -111,3 +111,17 @@ func sleep(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
+
+// Users lists the users that have a daemon Deployment in the namespace (by the label happiest.dev/user).
+func Users(ctx context.Context, run Runner, kubectl, namespace string) ([]string, error) {
+	if run == nil {
+		run = Exec
+	}
+	out, err := run(ctx, kubectl, "-n", namespace, "get", "deployment",
+		"-l", "app.kubernetes.io/name=happiest,app.kubernetes.io/component=daemon",
+		"-o", `jsonpath={range .items[*]}{.metadata.labels.happiest\.dev/user}{"\n"}{end}`)
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(string(out)), nil
+}

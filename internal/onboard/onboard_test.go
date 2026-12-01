@@ -440,3 +440,17 @@ func TestRemoveNothing(t *testing.T) {
 		t.Fatalf("deletes %v, output:\n%s", deletes(f), out.String())
 	}
 }
+
+func TestUsers(t *testing.T) {
+	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
+		line := name + " " + strings.Join(args, " ")
+		if !strings.Contains(line, "-n happiest get deployment -l app.kubernetes.io/name=happiest,app.kubernetes.io/component=daemon") {
+			return nil, errors.New("unexpected: " + line)
+		}
+		return []byte("sven\nalice\n"), nil
+	}
+	got, err := Users(context.Background(), run, "kubectl", "happiest")
+	if err != nil || strings.Join(got, ",") != "sven,alice" {
+		t.Fatalf("%v %v", got, err)
+	}
+}
