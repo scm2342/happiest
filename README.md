@@ -21,7 +21,7 @@ yet: the session image has a stub agent until K0-3.
 | Adapter `claude-agent-acp` 0.112.0 on the host: CLAUDE.md, skills, file writes, `session/load` in a new process, a loopback MCP server, subscription login | Tested 2026-11-25 (`plans/spikes/claude-agent-acp-host.md`) |
 | Session life cycle under gVisor (mounts, isolation, loopback MCP, resume, cleanup), with podman and a stub agent | Tested 2026-12-01 in a NixOS VM (`plans/spikes/sandbox-vm.md`); the podman backend is deleted |
 | Launcher, bridge, proxy (Go) and `lib.mkK3sManifest`: session pods under gVisor, ACP over TCP, MCP route, volumes, resume, NetworkPolicies, cleanup and reaper; with a stub agent | Tested 2026-12-01 in a NixOS VM with k3s (`check`, `plans/spikes/k3s-vm.md`) |
-| The Happier daemon in its pod on dc1 (image and addon exist) | **Not tested** (K0-1: needs a deploy and a login) |
+| The Happier daemon in its pod on dc1: login, custom backend, a session from the phone (stub agent), restart | Tested 2026-12-01 on dc1 (`plans/spikes/happier-on-dc1.md`) |
 | Claude through the agent gateway of dc1 | **Not tested** (K0-3) |
 | A real Happier session through the custom backend | **Not tested** |
 | Claude Code with your subscription (setup token) through `happiest-proxy` | **Decided, not tested** (ADR-0011, K0-3) |

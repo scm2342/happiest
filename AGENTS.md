@@ -11,8 +11,10 @@ the Happier daemon in the cluster, one gVisor pod for each session, the model th
 (ADR-0008, Proposed). kagent can become the runtime later; keep the seam of ADR-0009.
 
 **Status: Phase 0 (spikes).** Done: S0-1 (the adapter on the host), S0-2 (podman, deleted), K0-2 (the launcher, the
-bridge and the proxy in Go, tested on k3s with gVisor in a VM). Next: K0-1 (Happier in the daemon pod on dc1; the
-addon is in `~/nixos-config`) and K0-3 (the session image with Claude Code). No question of plan 05 is open.
+bridge and the proxy in Go, tested on k3s with gVisor in a VM), K0-1 (Happier in the daemon pod on dc1, a session
+from the phone reaches the stub agent). Next: K0-3 (the session image with Claude Code). No question is open.
+- For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
+  `~/nixos-config` (the user).
 
 ## Layout
 
