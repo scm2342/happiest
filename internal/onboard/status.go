@@ -12,7 +12,14 @@ type Status struct {
 	Pod      PodState
 	Happier  HappierState
 	Claude   ClaudeState
+	Data     DataState
 	Sessions int
+}
+
+// DataState is the protection of the volumes of the user (reclaim policy Retain).
+type DataState struct {
+	Retained, All int
+	Err           error
 }
 
 // PodState is the daemon pod.
@@ -71,6 +78,7 @@ func (t *Tool) Status(ctx context.Context) (Status, error) {
 		st.Happier.Err = fmt.Errorf("the daemon pod does not run")
 		st.Claude.Err = st.Happier.Err
 	}
+	st.Data.Retained, st.Data.All, st.Data.Err = t.dataState(ctx)
 	out, err := t.kubectl(ctx, "get", "pods", "-l", t.label("session"), "-o", "name")
 	if err == nil {
 		st.Sessions = len(strings.Fields(string(out)))
@@ -190,7 +198,11 @@ const expiryWarning = 30 * 24 * time.Hour
 
 // Done reports whether nothing is missing (the custom backend cannot be checked).
 func (s Status) Done() bool {
-	return s.Pod.Ready && s.Happier.LoggedIn && s.Happier.DaemonRunning && s.Claude.Loaded
+	return s.Pod.Ready && s.Happier.LoggedIn && s.Happier.DaemonRunning && s.Claude.Loaded && s.Data.protected()
+}
+
+func (d DataState) protected() bool {
+	return d.Err == nil && d.All == len(Claims("")) && d.Retained == d.All
 }
 
 // Print writes the status for a human.
@@ -236,6 +248,15 @@ func (t *Tool) Print(s Status) {
 		default:
 			t.printf("%s Claude token: %s\n", mark(true), line)
 		}
+	}
+	switch {
+	case s.Data.Err != nil:
+		t.printf("%s data protection: unknown (%v)\n", mark(false), s.Data.Err)
+	case !s.Data.protected():
+		t.printf("%s data protection: %d of %d volumes (of %d) have the reclaim policy Retain (happiest setup --user %s)\n",
+			mark(false), s.Data.Retained, s.Data.All, len(Claims("")), t.User)
+	default:
+		t.printf("%s data protection: the %d volumes have the reclaim policy Retain\n", mark(true), s.Data.All)
 	}
 	t.printf("        session pods: %d\n", s.Sessions)
 	t.printf("        custom backend in the app: happiest cannot check it (happiest setup prints the values)\n")

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,12 +26,135 @@ type fake struct {
 	laptopApprove  error
 	approved       bool
 	calls          []string
+
+	pvs        []*fakePV
+	deployment bool
+	unpushed   string // output of the check of /workspaces; "ERR" fails it
+}
+
+type fakePV struct {
+	name, claim, reclaim string
+	claimExists, gone    bool
+}
+
+func (f *fake) pvJSON() []byte {
+	var items []string
+	for _, v := range f.pvs {
+		if v.gone {
+			continue
+		}
+		phase := "Bound"
+		if !v.claimExists {
+			phase = "Released"
+		}
+		items = append(items, `{"metadata":{"name":"`+v.name+`"},"spec":{"persistentVolumeReclaimPolicy":"`+v.reclaim+
+			`","claimRef":{"namespace":"happiest","name":"`+v.claim+`"}},"status":{"phase":"`+phase+`"}}`)
+	}
+	// A PV of another namespace with the same claim name must not count.
+	items = append(items, `{"metadata":{"name":"pv-other"},"spec":{"persistentVolumeReclaimPolicy":"Delete",`+
+		`"claimRef":{"namespace":"other","name":"happier-home-u"}},"status":{"phase":"Bound"}}`)
+	return []byte(`{"items":[` + strings.Join(items, ",") + `]}`)
+}
+
+// reclaim deletes PVs without a claim whose policy is Delete (the PV controller and the provisioner).
+func (f *fake) reclaim() {
+	for _, v := range f.pvs {
+		if !v.claimExists && v.reclaim == "Delete" {
+			v.gone = true
+		}
+	}
+}
+
+func (f *fake) pv(name string) *fakePV {
+	for _, v := range f.pvs {
+		if v.name == name {
+			return v
+		}
+	}
+	return nil
+}
+
+func volumesOf(reclaim string) []*fakePV {
+	var vs []*fakePV
+	for i, c := range Claims("u") {
+		vs = append(vs, &fakePV{name: "pv-" + strconv.Itoa(i), claim: c, reclaim: reclaim, claimExists: true})
+	}
+	return vs
 }
 
 func (f *fake) run(_ context.Context, name string, args ...string) ([]byte, error) {
 	line := name + " " + strings.Join(args, " ")
 	f.calls = append(f.calls, line)
 	switch {
+	case line == "kubectl get pv -o json":
+		return f.pvJSON(), nil
+	case strings.HasPrefix(line, "kubectl patch pv "):
+		v := f.pv(args[2])
+		if v == nil {
+			return nil, errors.New("no pv " + args[2])
+		}
+		v.reclaim = "Retain"
+		if strings.Contains(line, `"Delete"`) {
+			v.reclaim = "Delete"
+		}
+		f.reclaim()
+		return nil, nil
+	case strings.HasPrefix(line, "kubectl get pv pv-"):
+		if v := f.pv(args[2]); v != nil && !v.gone {
+			return []byte("persistentvolume/" + v.name), nil
+		}
+		return nil, nil
+	case strings.Contains(line, "get deployment happier-daemon-u --ignore-not-found"):
+		if f.deployment {
+			return []byte("deployment.apps/happier-daemon-u\n"), nil
+		}
+		return nil, nil
+	case strings.Contains(line, "get deployment,pod,serviceaccount,rolebinding,networkpolicy,secret,pvc -l happiest.dev/user=u"):
+		var objs []string
+		if f.deployment {
+			objs = append(objs, "deployment.apps/happier-daemon-u", "serviceaccount/happier-daemon-u")
+		}
+		if f.podRunning {
+			objs = append(objs, "pod/happier-daemon-u-1")
+		}
+		for _, v := range f.pvs {
+			if v.claimExists {
+				objs = append(objs, "persistentvolumeclaim/"+v.claim)
+			}
+		}
+		if f.claudeLoaded {
+			objs = append(objs, "secret/claude-oauth-u")
+		}
+		return []byte(strings.Join(objs, "\n")), nil
+	case strings.Contains(line, "delete deployment happier-daemon-u"):
+		f.deployment, f.podRunning = false, false
+		return nil, nil
+	case strings.Contains(line, "delete pod -l happiest.dev/user=u"):
+		return nil, nil
+	case strings.Contains(line, "get pod -o name -l happiest.dev/user=u"):
+		if f.podRunning {
+			return []byte("pod/happier-daemon-u-1"), nil
+		}
+		return nil, nil
+	case strings.Contains(line, "delete pvc --ignore-not-found --wait=false happiest-workspaces-u"):
+		for _, v := range f.pvs {
+			v.claimExists = false
+		}
+		f.reclaim()
+		return nil, nil
+	case strings.Contains(line, "delete serviceaccount,rolebinding,networkpolicy,secret,pvc -l happiest.dev/user=u"):
+		return nil, nil
+	case strings.Contains(line, "delete secret claude-oauth-u"):
+		f.claudeLoaded = false
+		return nil, nil
+	case strings.Contains(line, "-c daemon -- sh -c cd /workspaces"):
+		if f.unpushed == "ERR" {
+			return nil, errors.New("no git")
+		}
+		return []byte(f.unpushed), nil
+	case strings.Contains(line, "-c daemon -- sh -c printf 'y\\n' | happier auth logout"):
+		f.loggedIn = false
+		return nil, nil
 	case name == "happier" && strings.Contains(line, "auth status"):
 		if !f.laptopLoggedIn {
 			return []byte(`{"ok":false,"kind":"auth_status","error":{"code":"not_authenticated"}}`), nil
@@ -100,7 +224,7 @@ func noSecrets(t *testing.T, out string) {
 }
 
 func TestStatusAllDone(t *testing.T) {
-	f := &fake{podRunning: true, loggedIn: true, claudeLoaded: true}
+	f := &fake{podRunning: true, loggedIn: true, claudeLoaded: true, pvs: volumesOf("Retain")}
 	var out bytes.Buffer
 	tl := tool(f, &out)
 	st, err := tl.Status(context.Background())
@@ -121,7 +245,7 @@ func TestStatusAllDone(t *testing.T) {
 }
 
 func TestStatusWarnsBeforeExpiry(t *testing.T) {
-	f := &fake{podRunning: true, loggedIn: true, claudeLoaded: true}
+	f := &fake{podRunning: true, loggedIn: true, claudeLoaded: true, pvs: volumesOf("Retain")}
 	var out bytes.Buffer
 	tl := tool(f, &out)
 	tl.Now = func() time.Time { return time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC) }
@@ -133,13 +257,18 @@ func TestStatusWarnsBeforeExpiry(t *testing.T) {
 }
 
 func TestSetupApprovesWithLaptop(t *testing.T) {
-	f := &fake{podRunning: true, laptopLoggedIn: true, daemonAfter: 2}
+	f := &fake{podRunning: true, laptopLoggedIn: true, daemonAfter: 2, pvs: volumesOf("Delete")}
 	var out bytes.Buffer
 	if err := tool(f, &out).Setup(context.Background()); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	if !f.approved || !f.claudeLoaded {
 		t.Fatalf("approved %v, claude %v", f.approved, f.claudeLoaded)
+	}
+	for _, v := range f.pvs {
+		if v.reclaim != "Retain" {
+			t.Fatalf("volume %s not protected: %s", v.name, v.reclaim)
+		}
 	}
 	s := out.String()
 	noSecrets(t, s)
@@ -151,8 +280,9 @@ func TestSetupApprovesWithLaptop(t *testing.T) {
 
 func TestSetupFallsBackToLink(t *testing.T) {
 	for name, f := range map[string]*fake{
-		"laptop not logged in": {podRunning: true},
-		"approval fails":       {podRunning: true, laptopLoggedIn: true, laptopApprove: errors.New("account key")},
+		"laptop not logged in": {podRunning: true, pvs: volumesOf("Delete")},
+		"approval fails": {podRunning: true, laptopLoggedIn: true, laptopApprove: errors.New("account key"),
+			pvs: volumesOf("Delete")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
@@ -169,7 +299,7 @@ func TestSetupFallsBackToLink(t *testing.T) {
 }
 
 func TestSetupSkipsDoneSteps(t *testing.T) {
-	f := &fake{podRunning: true, loggedIn: true, claudeLoaded: true}
+	f := &fake{podRunning: true, loggedIn: true, claudeLoaded: true, pvs: volumesOf("Retain")}
 	var out bytes.Buffer
 	tl := tool(f, &out)
 	tl.ClaudeLogin = func(context.Context) error { t.Fatal("Claude login again"); return nil }
@@ -202,5 +332,111 @@ func TestSetupDaemonDoesNotStart(t *testing.T) {
 	err := tl.Setup(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "does not run") || time.Since(start) > 5*time.Second {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func TestLogoutBoth(t *testing.T) {
+	f := &fake{podRunning: true, loggedIn: true, claudeLoaded: true, pvs: volumesOf("Retain")}
+	var out bytes.Buffer
+	tl := tool(f, &out)
+	if err := tl.LogoutClaude(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tl.LogoutHappier(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if f.claudeLoaded || f.loggedIn {
+		t.Fatalf("claude %v, happier %v", f.claudeLoaded, f.loggedIn)
+	}
+	for _, v := range f.pvs {
+		if v.gone || !v.claimExists {
+			t.Fatal("logout touched the data")
+		}
+	}
+	s := out.String()
+	if !strings.Contains(s, "account me") || !strings.Contains(s, "remove it in the app") || !strings.Contains(s, "revoke") {
+		t.Fatalf("output:\n%s", s)
+	}
+}
+
+func deletes(f *fake) []string {
+	var d []string
+	for _, c := range f.calls {
+		if strings.Contains(c, " delete ") || strings.Contains(c, `"Delete"`) {
+			d = append(d, c)
+		}
+	}
+	return d
+}
+
+func TestRemoveNeedsTheUserName(t *testing.T) {
+	f := &fake{podRunning: true, deployment: true, loggedIn: true, claudeLoaded: true, pvs: volumesOf("Retain")}
+	var out bytes.Buffer
+	err := tool(f, &out).Remove(context.Background(), false, strings.NewReader("yes\n"))
+	if err == nil || len(deletes(f)) > 0 {
+		t.Fatalf("err %v, deletes %v", err, deletes(f))
+	}
+}
+
+func TestRemoveDeletesAll(t *testing.T) {
+	f := &fake{podRunning: true, deployment: true, loggedIn: true, claudeLoaded: true, pvs: volumesOf("Retain"),
+		unpushed: "proj: 2 changed files, 1 commits not pushed\n"}
+	var out bytes.Buffer
+	if err := tool(f, &out).Remove(context.Background(), false, strings.NewReader("u\n")); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	for _, v := range f.pvs {
+		if !v.gone {
+			t.Fatalf("volume %s not deleted", v.name)
+		}
+	}
+	if f.deployment || f.claudeLoaded {
+		t.Fatal("deployment or secret left")
+	}
+	// The daemon goes before the PVCs; the policy becomes Delete before the PVCs go.
+	order := strings.Join(deletes(f), "\n")
+	iDeploy, iPatch, iPVC := strings.Index(order, "delete deployment"), strings.Index(order, `"Delete"`), strings.Index(order, "delete pvc")
+	if iDeploy < 0 || iPatch < iDeploy || iPVC < iPatch {
+		t.Fatalf("order:\n%s", order)
+	}
+	if strings.Contains(order, "pv-other") {
+		t.Fatal("a volume of another namespace was touched")
+	}
+	s := out.String()
+	if !strings.Contains(s, "/workspaces/proj: 2 changed files, 1 commits not pushed") || !strings.Contains(s, "THE DATA IS DELETED") ||
+		!strings.Contains(s, `from "users"`) {
+		t.Fatalf("output:\n%s", s)
+	}
+}
+
+// The user went away from the Nix list first: k3s deleted the deployment and the PVCs; the volumes stay (Retain).
+func TestRemoveAfterTheNixRemoval(t *testing.T) {
+	vs := volumesOf("Retain")
+	for _, v := range vs {
+		v.claimExists = false
+	}
+	f := &fake{claudeLoaded: true, pvs: vs}
+	var out bytes.Buffer
+	if err := tool(f, &out).Remove(context.Background(), true, nil); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	for _, v := range f.pvs {
+		if !v.gone {
+			t.Fatalf("volume %s not deleted", v.name)
+		}
+	}
+	if f.claudeLoaded || !strings.Contains(out.String(), "cannot check /workspaces") {
+		t.Fatalf("secret %v, output:\n%s", f.claudeLoaded, out.String())
+	}
+}
+
+func TestRemoveNothing(t *testing.T) {
+	f := &fake{}
+	var out bytes.Buffer
+	if err := tool(f, &out).Remove(context.Background(), true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(deletes(f)) > 0 || !strings.Contains(out.String(), "Nothing of user u") {
+		t.Fatalf("deletes %v, output:\n%s", deletes(f), out.String())
 	}
 }

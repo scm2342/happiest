@@ -39,6 +39,9 @@
           touch $out
         '';
 
+        # What the auto-deploy of k3s does with objects that go away from a manifest (happiest remove, plan 02).
+        k3s-prune = import ./tests/k3s-prune.nix { inherit pkgs; };
+
         # k3s with gVisor: the launcher, the bridge, the proxy, session pods (plan 04, K0-2).
         k3s =
           let
@@ -63,6 +66,7 @@
           import ./tests/k3s.nix {
             inherit pkgs lib manifest;
             inherit (manifest) images;
+            happiest = config.packages.happiest;
           };
       };
     };

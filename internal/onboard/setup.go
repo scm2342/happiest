@@ -30,7 +30,7 @@ func (t *Tool) Setup(ctx context.Context) error {
 		return fmt.Errorf("the daemon pod of user %s does not run; deploy dc1 with this user first", t.User)
 	}
 
-	t.printf("== 1/3 Happier login of the daemon pod\n")
+	t.printf("== 1/4 Happier login of the daemon pod\n")
 	switch {
 	case st.Happier.Err != nil:
 		return fmt.Errorf("cannot read the Happier login: %w", st.Happier.Err)
@@ -42,7 +42,7 @@ func (t *Tool) Setup(ctx context.Context) error {
 		}
 	}
 
-	t.printf("\n== 2/3 Claude login (setup token)\n")
+	t.printf("\n== 2/4 Claude login (setup token)\n")
 	switch {
 	case st.Claude.Loaded:
 		t.printf("already done (happiest-proxy has the token; renew: happiest login claude --user %s)\n", t.User)
@@ -54,7 +54,18 @@ func (t *Tool) Setup(ctx context.Context) error {
 		}
 	}
 
-	t.printf("\n== 3/3 Custom backend in the Happier app (once for each Happier account)\n")
+	t.printf("\n== 3/4 Data protection (reclaim policy Retain: only happiest remove deletes the data)\n")
+	if st.Data.protected() {
+		t.printf("already done\n")
+	} else {
+		n, err := t.ProtectData(ctx)
+		if err != nil {
+			return fmt.Errorf("data protection: %w", err)
+		}
+		t.printf("%d volumes protected\n", n)
+	}
+
+	t.printf("\n== 4/4 Custom backend in the Happier app (once for each Happier account)\n")
 	t.PrintBackend()
 
 	st, err = t.Status(ctx)

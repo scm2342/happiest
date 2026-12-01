@@ -68,10 +68,11 @@ let
         inherit name;
         valueFrom.fieldRef.fieldPath = path;
       };
-      pvc = name: size: {
+      # The label of the user: `happiest remove` finds the objects of a user by it.
+      pvc = user: name: size: {
         apiVersion = "v1";
         kind = "PersistentVolumeClaim";
-        metadata = meta name "storage" { };
+        metadata = meta name "storage" { "happiest.dev/user" = user; };
         spec = {
           accessModes = [ "ReadWriteOnce" ];
           storageClassName = storageClass;
@@ -138,9 +139,9 @@ let
               }
             ];
           }
-          (pvc ws workspacesSize)
-          (pvc claude claudeSize)
-          (pvc home homeSize)
+          (pvc user ws workspacesSize)
+          (pvc user claude claudeSize)
+          (pvc user home homeSize)
           {
             apiVersion = "apps/v1";
             kind = "Deployment";

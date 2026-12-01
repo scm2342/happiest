@@ -7,6 +7,7 @@
   lib,
   manifest,
   images,
+  happiest,
 }:
 let
   ns = "happiest";
@@ -83,6 +84,7 @@ pkgs.testers.runNixOSTest {
     };
     environment.systemPackages = [
       pkgs.kubectl
+      happiest
       pkgs.jq
       pkgs.curl
     ];
@@ -270,6 +272,45 @@ pkgs.testers.runNixOSTest {
         left = pods("app.kubernetes.io/component=session")
         check(left == [], f"no session pods left: {[p['metadata']['name'] for p in left]}")
         print(machine.execute("kubectl -n ${ns} logs deploy/happier-daemon-${user} -c proxy")[1])
+
+    # happiest remove (plan 02, "Onboarding"): the volumes have Retain (happiest setup sets it); k3s deletes the PVC
+    # of a user that goes away from the Nix list (VM test k3s-prune). The data must stay until happiest remove.
+    with subtest("remove"):
+        def pvs():
+            out = json.loads(machine.succeed("kubectl get pv -o json"))["items"]
+            return {p["spec"]["claimRef"]["name"]: p for p in out
+                    if p["spec"].get("claimRef", {}).get("namespace") == "${ns}"}
+        before = pvs()
+        check(len(before) == 3, f"three volumes of the user: {sorted(before)}")
+        paths = {c: p["spec"].get("hostPath", {}).get("path") or p["spec"].get("local", {}).get("path")
+                 for c, p in before.items()}
+        print(f"volume paths: {paths}")
+        for p in before.values():
+            machine.succeed("kubectl patch pv " + p["metadata"]["name"]
+                            + " --type merge -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'")
+        machine.succeed("${daemon} sh -c 'echo keep > /claude-sessions/marker'")
+        # As k3s does it when the user goes away from the manifest: the PVCs and the Deployment are deleted.
+        machine.succeed("kubectl -n ${ns} delete deployment happier-daemon-${user} --wait=false")
+        machine.succeed("kubectl -n ${ns} delete pvc happiest-claude-${user} --wait=false")
+        machine.wait_until_succeeds(
+            "test -z \"$(kubectl -n ${ns} get pvc happiest-claude-${user} --ignore-not-found -o name)\"", timeout=120)
+        released = pvs().get("happiest-claude-${user}")
+        check(released is not None and released["status"]["phase"] == "Released",
+              "Retain: the volume stays after k3s deletes its PVC")
+        claude_path = paths.get("happiest-claude-${user}")
+        check(claude_path is not None and machine.execute(f"test -e {claude_path}/marker")[0] == 0,
+              f"Retain: the data stays on the host ({claude_path})")
+        out = machine.succeed("happiest remove --user ${user} --yes 2>&1")
+        print(out)
+        left = pvs()
+        check(left == {}, f"happiest remove deletes the volumes: {sorted(left)}")
+        for c, path in paths.items():
+            if path:
+                machine.wait_until_fails(f"test -e {path}", timeout=120)
+        check(True, "happiest remove deletes the data on the host")
+        rest = machine.succeed("kubectl -n ${ns} get all,pvc,secret,sa,rolebinding,networkpolicy "
+                               "-l happiest.dev/user=${user} -o name").strip()
+        check(rest == "", f"nothing of the user is left: {rest!r}")
 
     print("\n=== RESULTS ===\n" + "\n".join(results))
     failed = [r for r in results if r.startswith("FAIL")]

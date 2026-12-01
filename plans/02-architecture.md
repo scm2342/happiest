@@ -136,7 +136,7 @@ happiest setup  --user <user>   # does each step that is missing; safe to run ag
 happiest status --user <user>   # shows each step: done or missing
 ```
 
-`happiest setup` does these steps in sequence. It does a step only when `status` reports it as missing:
+`happiest setup` does these steps in sequence (step 3, "data protection", is below). It does a step only when `status` reports it as missing:
 
 1. **Happier login of the daemon pod.** The tool runs `happier auth request --json` in the container `daemon`
    (`kubectl exec`) and reads the JSON itself. The approval:
@@ -156,7 +156,31 @@ happiest status --user <user>   # shows each step: done or missing
 the daemon (`happier daemon status`), the Claude token (`happiest-proxy --status`, the age from the annotation
 `happiest.dev/created`, a warning 30 days before one year), and the number of session pods.
 
-Both commands use `kubectl` with the current KUBECONFIG, as `happiest login claude`. The single steps stay
+`happiest setup` also sets the reclaim policy of the three volumes of the user to `Retain` (step "data protection";
+`status` shows it). Reason: the auto-deploy of k3s deletes objects that go away from a manifest file, also PVCs
+(VM test `k3s-prune`). Without `Retain`, the removal of a user from the Nix list deletes the workspaces without a
+question. With `Retain`, the PV and the data stay; only `happiest remove` deletes them.
+
+The reverse (questions 21 and 22):
+
+```
+happiest logout [happier|claude] --user <user>   # both without an argument; the data stays
+happiest remove --user <user> [--yes]            # everything of the user, also the data
+```
+
+- `logout claude` deletes the Secret `claude-oauth-<user>` and waits until happiest-proxy has no token. The setup
+  token stays valid at Anthropic until it expires, unless the user revokes it in the Claude account.
+- `logout happier` runs `happier auth logout` in the pod. The daemon stops; the container restarts and waits for
+  `happiest setup`. The launchers end, and the reaper deletes the session pods. The machine stays in the Happier
+  account; the user removes it in the app.
+- `remove` shows what it deletes and warns about work in `/workspaces` that is not pushed (changed files, commits
+  that no remote has; only when the daemon pod runs). The user types the user name (or gives `--yes`). Then it
+  deletes the Deployment, the pods, sets the reclaim policy of the volumes to `Delete`, deletes the PVCs, the other
+  objects with the label `happiest.dev/user=<user>` and the Secrets. It finds the volumes by their `claimRef`, also
+  when k3s deleted the PVCs before. Thus the order of `happiest remove` and the removal from the Nix list does not
+  matter. It prints the reminders: the Nix list, the machine in the Happier app, the setup token.
+
+All commands use `kubectl` with the current KUBECONFIG, as `happiest login claude`. The single steps stay
 available: `happiest login happier --user <user>` and `happiest login claude --user <user>`. The tool must operate
 outside an agent sandbox (it starts a browser login and needs the kubeconfig of the user).
 

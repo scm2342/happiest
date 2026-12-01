@@ -6,6 +6,8 @@
 //	happiest status       --user NAME   show each step: done or missing
 //	happiest login happier --user NAME  only the Happier login of the daemon pod
 //	happiest login claude  --user NAME  only the Claude login (renews the setup token; valid for one year)
+//	happiest logout [happier|claude] --user NAME   log out (both without an argument); the data stays
+//	happiest remove       --user NAME [--yes]   delete everything of the user, also the data (asks first)
 package main
 
 import (
@@ -25,6 +27,8 @@ const usageText = `usage:
   happiest status        --user NAME [flags]   show each step: done or missing
   happiest login happier --user NAME [flags]   only the Happier login of the daemon pod
   happiest login claude  --user NAME [flags]   only the Claude login (renew the setup token)
+  happiest logout [happier|claude] --user NAME   log out (both without an argument); the data stays
+  happiest remove        --user NAME [--yes]   delete everything of the user, also the data (asks first)
 flags: --namespace happiest --kubectl kubectl --happier happier --claude claude --no-local-approve --no-verify
 KUBECONFIG selects the cluster.`
 
@@ -44,8 +48,12 @@ func main() {
 		}
 		cmd, rest = "login "+rest[0], rest[1:]
 	}
+	logoutWhat := "both"
+	if cmd == "logout" && len(rest) > 0 && (rest[0] == "happier" || rest[0] == "claude") {
+		logoutWhat, rest = rest[0], rest[1:]
+	}
 	switch cmd {
-	case "setup", "status", "login happier", "login claude":
+	case "setup", "status", "login happier", "login claude", "logout", "remove":
 	case "-h", "--help", "help":
 		fmt.Println(usageText)
 		return
@@ -62,6 +70,7 @@ func main() {
 	noLocal := fs.Bool("no-local-approve", false, "do not approve with the Happier login of this laptop; use the link")
 	claude := fs.String("claude", "claude", "the Claude Code command")
 	noVerify := fs.Bool("no-verify", false, "login claude: do not wait for happiest-proxy")
+	yes := fs.Bool("yes", false, "remove: do not ask")
 	_ = fs.Parse(rest)
 	if *user == "" || fs.NArg() > 0 {
 		usage()
@@ -103,6 +112,15 @@ func main() {
 		}
 	case "login claude":
 		err = claudeLogin(ctx)
+	case "logout":
+		if logoutWhat != "happier" {
+			err = t.LogoutClaude(ctx)
+		}
+		if err == nil && logoutWhat != "claude" {
+			err = t.LogoutHappier(ctx)
+		}
+	case "remove":
+		err = t.Remove(ctx, *yes, os.Stdin)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "happiest:", err)

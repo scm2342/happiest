@@ -13,7 +13,7 @@ the Happier daemon in the cluster, one gVisor pod for each session, the model, g
 **Status: Phase 0 (spikes).** Done: S0-1 (the adapter on the host), S0-2 (podman, deleted), K0-2 (the launcher, the
 bridge and the proxy in Go, tested on k3s with gVisor in a VM), K0-1 (Happier in the daemon pod on dc1, a session
 from the phone reaches the stub agent), K0-3 (a real Claude session on dc1 works, also the MCP tools of Happier).
-Next: `happiest setup` and `happiest status` (built, not tested on dc1), then Phase 1 (plan 04).
+Next: `happiest setup`, `status`, `logout`, `remove` (built, not tested on dc1), then Phase 1 (plan 04).
 - For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
   `~/nixos-config` (the user).
 
@@ -26,8 +26,8 @@ Next: `happiest setup` and `happiest status` (built, not tested on dc1), then Ph
 | `plans/spikes/` | The results of the spikes (template: `plans/spikes/template.md`). |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time (ADR-0006). |
-| `cmd/` | Go programs: `happiest-launch`, `happiest-proxy`, `acp-bridge`, `happiest` (the CLI of the user: `setup`, `status`, `login happier`, `login claude`); test tools `acp-smoke`, `stub-agent`, `mcp-test-server`, `fake-anthropic`. |
-| `internal/` | Go packages: `session` (names), `acp` (the MCP rewrite), `kube` (pods), `runtime` (the seam of ADR-0009) and `runtime/k8spod`, `proxy` (registry, `/mcp`, `/model`, reaper), `bridge`, `launch`, `login` (Claude), `onboard` (`setup`, `status`, Happier login). |
+| `cmd/` | Go programs: `happiest-launch`, `happiest-proxy`, `acp-bridge`, `happiest` (the CLI of the user: `setup`, `status`, `login`, `logout`, `remove`); test tools `acp-smoke`, `stub-agent`, `mcp-test-server`, `fake-anthropic`. |
+| `internal/` | Go packages: `session` (names), `acp` (the MCP rewrite), `kube` (pods), `runtime` (the seam of ADR-0009) and `runtime/k8spod`, `proxy` (registry, `/mcp`, `/model`, reaper), `bridge`, `launch`, `login` (Claude), `onboard` (`setup`, `status`, Happier login, `logout`, `remove`). |
 | `test/` | `smoke-host.sh` (the real adapter on the host). |
 | `nix/` | Flake modules: `nixpkgs.nix` (unfree: only claude-code), `package.nix` (the Go binaries), `adapter.nix` and `adapter/` (the pinned claude-agent-acp, the manifest of the Agent SDK), `images.nix`, `k8s.nix` (`lib.mkK3sManifest`), devshell, checks; VM tests (`nix/tests/`), the git hook. |
 | `README.md` | The entry point: what happiest is, the honest status, how to use it. |

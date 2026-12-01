@@ -68,3 +68,11 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
 20. ~~**Configure the custom backend `happiest` automatically?**~~
     **Decision (user, 2026-12-01):** no. Happier has no command for it, and its internal code can change with each
     update. The tool prints the values and the path in the app.
+21. ~~**What does `happiest remove` delete?**~~
+    **Decision (user, 2026-12-01):** everything of the user, also the three PVCs (workspaces, Claude sessions,
+    Happier home), after the user types the user name (or `--yes`). Before, a warning lists the work in
+    `/workspaces` that is not pushed (02, "Onboarding").
+22. ~~**The order of `happiest remove` and the removal of the user from the Nix list?**~~
+    **Decision (user, 2026-12-01):** the order must not matter. Consequence (agent): k3s deletes PVCs that go away
+    from the manifest (VM test `k3s-prune`); thus `happiest setup` sets the volumes to `Retain`, and `remove` finds
+    the volumes by their `claimRef` (02, "Onboarding").
