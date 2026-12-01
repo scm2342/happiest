@@ -21,6 +21,24 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
 10. ~~**Which credential does the agent gateway use for happiest, and who pays?**~~
     **Decision (user, 2026-12-01):** the Claude subscription of the user, a setup token; `happiest-proxy` injects
     it (ADR-0011, ADR-0012, spike K0-3).
+    Evidence (read 2026-12-01):
+    - code.claude.com/docs/en/authentication#generate-a-long-lived-token: "For CI pipelines, scripts, or other
+      environments where interactive browser login isn't available, generate a one-year OAuth token with
+      `claude setup-token` … This token authenticates with your Claude subscription and requires a Pro, Max, Ultra,
+      Team, or Enterprise plan."
+    - code.claude.com/docs/en/github-actions#manage-costs: "If you authenticate with an OAuth token, runs use your
+      Claude subscription instead of API billing." The GitHub Action of Anthropic runs Claude Code unattended, "is
+      built on the SDK", and takes `claude_code_oauth_token` from `claude setup-token`. Thus the note of the Agent
+      SDK against claude.ai login applies to products for other people, not to one user with an own token.
+    - code.claude.com/docs/en/github-actions#set-up-for-an-organization: a token "is tied to the subscription of the
+      person who ran `claude setup-token`"; for a secret of more people, use an API key. Thus: one token for each
+      user (question 5), never shared.
+    - support.claude.com/en/articles/11145838: "These limits are shared across Claude and Claude Code" (a limit for
+      five hours and a weekly limit).
+    - anthropic.com/legal/consumer-terms (8 Oct 2025), section 3: no automated access "except when you are accessing
+      our Services via an Anthropic API Key or where we otherwise explicitly permit it". The documentation above is
+      that permission for scripts and CI. Section 2: do not share the account or its credentials.
+    - Not documented: the change of the bearer token in a proxy (ADR-0012).
 11. ~~**The Happier daemon in the cluster, or on the host dc1?**~~
     **Decision (user, 2026-12-01):** in the cluster (ADR-0008).
 12. ~~**Workspaces and git: which repositories, and may a session push?**~~
