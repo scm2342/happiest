@@ -16,4 +16,6 @@ A reproducible image with pinned versions. The VM tests could use the real image
 ## Notes
 
 - The Agent SDK package has a native binary of approximately 400 MB for each platform.
+- The wrapper mounts the `/nix/store` of the host over the `/nix/store` of the image (spike `sandbox-vm`). Thus,
+  an image from Nix needs an other mount (only the closures that the session needs) or files outside the store.
 - The adapter has a new release almost each day. An update procedure must change the lock file and the hash.

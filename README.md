@@ -18,7 +18,8 @@ Happier daemon (host) ──spawn: cwd = session directory, HAPPIER_SESSION_ID�
 |------|--------|
 | Adapter `claude-agent-acp` 0.112.0 on the host: CLAUDE.md, skills, file writes, `session/load` in a new process, a loopback MCP server, subscription login | Tested 2026-11-25 (`plans/spikes/claude-agent-acp-host.md`) |
 | Wrapper: arguments, mounts, secret handling, SIGTERM, reap | Tested offline with a fake podman (`check`) |
-| Wrapper with real podman and gVisor (rootless, `--userns keep-id`, loopback MCP) | **Not tested** |
+| Wrapper with rootless podman and gVisor: mounts, `keep-id`, loopback MCP, isolation, resume, cleanup; with a stub agent | Tested in a NixOS VM (`check`, `plans/spikes/sandbox-vm.md`) |
+| The real adapter and Claude in a gVisor container | **Not tested** (`container-test`, outside the sandbox) |
 | A real Happier session through the custom backend | **Not tested** |
 | Use of a Claude subscription through the Agent SDK | **Unclear** under the Anthropic terms (question 3) |
 

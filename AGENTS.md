@@ -8,9 +8,10 @@ happiest runs coding agents (first: Claude Code) in a central place. The user co
 [Happier](https://happier.dev) from more than one device. The agents continue to work when the user is offline.
 Each session runs in its own sandbox: a gVisor container (ADR-0007, Proposed).
 
-**Status: Phase 0 (spikes).** The wrapper `bin/happier-claude-sandbox` exists and passes the offline checks. The
-adapter `claude-agent-acp` passed the host smoke test (spike `plans/spikes/claude-agent-acp-host.md`). The
-wrapper did not run in a real container yet. Next: the VM test with podman and gVisor (plan 04, S0-2).
+**Status: Phase 0 (spikes).** The adapter `claude-agent-acp` passed the host smoke test (spike
+`claude-agent-acp-host`, S0-1). The wrapper `bin/happier-claude-sandbox` passed the VM test with rootless podman and
+gVisor and a stub agent (spike `sandbox-vm`, S0-2). Next: `container-test` with the real adapter and Claude (S0-3);
+the user runs it outside the sandbox.
 
 ## Layout
 

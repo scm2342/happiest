@@ -78,6 +78,17 @@ directory. The wrapper deletes it at the end.
 - `happier-claude-sandbox --reap` removes each container whose wrapper process does not exist. The label
   `io.happier.claude-sandbox.wrapper-pid` has the PID.
 
+## NixOS configuration
+
+The host needs rootless podman with gVisor as a runtime (tested in the VM test `sandbox`):
+
+```nix
+virtualisation.podman.enable = true;
+virtualisation.podman.extraRuntimes = [ pkgs.runc pkgs.gvisor ];  # "--runtime runsc" by name
+```
+
+A normal user (`isNormalUser`) gets the subordinate UID and GID ranges for rootless podman.
+
 ## Settings
 
 All settings are environment variables. The header of `bin/happier-claude-sandbox` lists them. The defaults:
@@ -91,3 +102,5 @@ image `localhost/happier-claude-acp:0.112.0`, state `~/.local/state/happier-clau
   (question 8).
 - Happier marks custom ACP backends as experimental. "Supports session resume" is only in development builds.
 - The adapter has a new release almost each day. Change the pinned version on purpose.
+- The `/nix/store` mount hides the `/nix/store` of the image (spike `sandbox-vm`).
+- In the VM, SIGTERM took 256 to 377 ms. The grace of Happier is approximately 1 s.
