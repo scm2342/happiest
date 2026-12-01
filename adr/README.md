@@ -15,3 +15,4 @@ Each important decision has an ADR. Refer to ADR-0001 for the rules. Use `templa
 | [ADR-0009](0009-keep-the-way-to-kagent-open.md) | Keep the way to kagent open | Accepted |
 | [ADR-0010](0010-go-for-the-software-of-happiest.md) | Go for the software of happiest | Accepted |
 | [ADR-0011](0011-claude-code-with-the-subscription-of-the-user.md) | Claude Code with the subscription of the user | Accepted |
+| [ADR-0012](0012-one-happiest-proxy-for-each-user.md) | One happiest-proxy for each user | Proposed |

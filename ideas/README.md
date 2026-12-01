@@ -9,4 +9,5 @@ This directory keeps ideas that we possibly examine at a later time. An idea is 
 | [IDEA-0002](0002-rivet-sandbox-agent-for-remote-hosts.md) | Rivet Sandbox Agent for sessions on other hosts | Parked | ADR-0007, ADR-0008 |
 | [IDEA-0003](0003-egress-allowlist.md) | Egress allowlist for the sessions | Parked | ADR-0007, ADR-0008 |
 | [IDEA-0004](0004-image-from-nix.md) | The container image from Nix | Promoted to ADR-0008 | ADR-0003, ADR-0004, ADR-0007, ADR-0008 |
-| [IDEA-0005](0005-web-fetch-through-mcp.md) | Web search and web fetch through MCP | New | ADR-0008 |
+| [IDEA-0005](0005-web-fetch-through-mcp.md) | Web search and web fetch through MCP | New | ADR-0008, ADR-0012 |
+| [IDEA-0006](0006-merge-requests-through-the-proxy.md) | Merge requests and pull requests from a session | New | ADR-0008, ADR-0012 |

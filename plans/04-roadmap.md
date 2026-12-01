@@ -9,8 +9,8 @@ The target changed on 2026-12-01 from podman on one host (ADR-0007) to k3s on dc
 | S0-1 | The adapter `claude-agent-acp` on the host: CLAUDE.md, skills, writes, resume, loopback MCP, stdin EOF | Done 2026-11-25 (`spikes/claude-agent-acp-host.md`) |
 | S0-2 | The life cycle of a session under gVisor (podman, stub agent): mounts, isolation, MCP, resume, cleanup | Done 2026-12-01 (`spikes/sandbox-vm.md`) |
 | K0-1 | The Happier daemon in a pod: Nix package of the Happier CLI, credential from a Secret, machine identity after a restart, a custom ACP backend | Next |
-| K0-2 | `happiest-launch` and `acp-bridge`: a session pod under gVisor, ACP over TCP, the MCP proxy, cleanup, reap. VM test with k3s and a stub agent | Next (parallel to K0-1) |
-| K0-3 | The session image from Nix (`claude-code` + `claude-agent-acp`) with a placeholder `CLAUDE_CODE_OAUTH_TOKEN` and the launcher proxy with the setup token: which endpoints Claude Code calls, model, resume (ADR-0011) | After K0-2; needs the setup token of the user |
+| K0-2 | `happiest-launch`, `acp-bridge` and `happiest-proxy` (MCP route): a session pod under gVisor, ACP over TCP, cleanup, reap. VM test with k3s and a stub agent | Next (parallel to K0-1) |
+| K0-3 | The session image from Nix (`claude-code` + `claude-agent-acp`) with a placeholder `CLAUDE_CODE_OAUTH_TOKEN` and `happiest-proxy` with the setup token: which endpoints Claude Code calls, model, resume (ADR-0011) | After K0-2; needs the setup token of the user |
 | S0-3 | `container-test` (podman, real Claude) | Dropped: the podman backend was deleted (question 15) |
 
 Exit: K0-1 to K0-3 pass. Then ADR-0008 can become Accepted. Then ADR-0008 can become Accepted.
@@ -19,7 +19,8 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 can become Accepted. Then ADR-0008 can be
 
 - `lib.mkK3sManifest` (users, `sessionEgress`, the Claude configuration list) and the images; the addon
   `happiest.nix`, the role `happier-session` and the Secrets in `~/nixos-config`.
-- Git through the gateway: fetch of the repositories of the user, the push route for `happiest/…` (02, "Git").
+- Git through `happiest-proxy`: Gitea, GitLab and GitHub, the push filter for `happiest/…` (02, "Git"); a VM test
+  with a local git server.
 - A real session from the phone and the laptop: a prompt, a permission request, an abort, a resume after a restart
   of the daemon pod, the MCP tools of Happier.
 - The reaper CronJob; metrics and logs to the monitoring of dc1.

@@ -22,7 +22,7 @@ from podman on one host (ADR-0007) to Kubernetes (ADR-0008). The Kubernetes part
 | The Happier daemon in a pod; the launcher; session pods; the manifest | **Not built** (plan 04, K0-1 and K0-2) |
 | Claude through the agent gateway of dc1 | **Not tested** (K0-3) |
 | A real Happier session through the custom backend | **Not tested** |
-| Claude Code with your subscription (setup token) through the launcher proxy | **Decided, not tested** (ADR-0011, K0-3) |
+| Claude Code with your subscription (setup token) through `happiest-proxy` | **Decided, not tested** (ADR-0011, K0-3) |
 
 ## Use
 

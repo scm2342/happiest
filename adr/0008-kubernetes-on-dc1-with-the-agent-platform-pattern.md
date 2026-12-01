@@ -37,13 +37,16 @@ Run happiest as an addon of the k3s cluster on dc1, in the namespace `happiest`:
   `runtimeClassName: gvisor`, and connects the ACP stream of the pod to its own stdin and stdout. It removes the
   pod when Happier stops the backend.
 - **Session pod**: Claude Code and `claude-agent-acp` from a Nix image, no long-lived secret, Pod Security
-  `restricted`. The model through the launcher proxy (ADR-0011); git fetch and push through the agent gateway (a
-  projected token of the role `happier-session`). Egress is open for now (question 13).
+  `restricted`. The model, git (fetch and push of `happiest/…` branches, any host) and the MCP server of Happier
+  through `happiest-proxy`, one for each user in the daemon pod; it holds the credentials. Egress is open for now
+  (question 13).
 - **Users**: one Happier daemon for each user; Phase 1 has one user (question 5).
 - **Storage**: the workspaces and the Claude configuration of each session on PersistentVolumeClaims, at the same
   paths in the daemon and in the session pods.
 - **Delivery**: the flake exports `lib.mkK3sManifest` and the images. `~/nixos-config` gets the addon
-  `happiest.nix` and the role in `agent-roles.nix`.
+  `happiest.nix` (requires `gvisor`).
+- **Not the agent gateway of dc1**: the credentials are personal (ADR-0011, question 17), and the gateway cannot
+  filter the refs of a push. The gateway stays an option for company credentials.
 
 The details are in 02.
 
@@ -52,9 +55,9 @@ The details are in 02.
 - The isolation and the credential handling are the same as for the other agents on dc1. The sandbox holds no
   model credential.
 - No podman on a host, no Happier daemon outside the cluster.
-- The model credential: ADR-0011 (the subscription of the user through the launcher proxy).
-- The git route of the gateway gives fetch of one repository only. happiest needs fetch of more repositories and a
-  push route for `happiest/…` branches (question 12): changes in `~/nixos-config`.
+- The model credential: ADR-0011 (the subscription of the user through `happiest-proxy`, ADR-0012).
+- happiest has its own proxy (model, git, MCP) instead of the agent gateway: more code of ours, but no change to
+  the shared gateway and no personal credential in it.
 - With open egress (question 13), a session can send its workspace to any host. The manifest option
   `sessionEgress` prepares the restriction.
 - The MCP server of Happier listens on the loopback of the daemon pod. The launcher must make it reachable for

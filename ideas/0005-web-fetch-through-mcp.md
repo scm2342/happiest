@@ -2,7 +2,8 @@
 
 - Status: New
 - Date: 2026-12-01
-- Related ADRs: ADR-0008 (makes it easier: the option `sessionEgress = "restricted"`)
+- Related ADRs: ADR-0008 (makes it easier: the option `sessionEgress = "restricted"`), ADR-0012 (makes it easier:
+  the fetch can be a route of `happiest-proxy`)
 
 ## Idea
 
