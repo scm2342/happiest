@@ -1,0 +1,217 @@
+// Package proxy is happiest-proxy (ADR-0012): one process for each user in the daemon pod. It holds the
+// credentials of the user and gives session pods the routes /mcp (now), /model and /git (later steps).
+//
+// A launcher registers its session over a Unix socket and keeps the connection open while the session runs.
+// When the connection closes (also when the launcher gets SIGKILL), the session is unregistered: its token
+// stops to work, and the reaper deletes its pod.
+package proxy
+
+import (
+	"bufio"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"sync"
+)
+
+// Registration is the first line a launcher sends.
+type Registration struct {
+	Key string `json:"key"` // session.Session.Key()
+	ID  string `json:"id"`  // the Happier session ID ("" for a probe)
+	Pod string `json:"pod"` // the name of the session pod
+}
+
+// Entry is one registered session.
+type Entry struct {
+	Registration
+	Token string
+	ports map[int]bool
+}
+
+// Registry keeps the registered sessions.
+type Registry struct {
+	mu      sync.Mutex
+	byToken map[string]*Entry
+	byPod   map[string]*Entry
+	Log     *slog.Logger
+}
+
+func NewRegistry(log *slog.Logger) *Registry {
+	return &Registry{byToken: map[string]*Entry{}, byPod: map[string]*Entry{}, Log: log}
+}
+
+// Lookup gives the session of a token.
+func (r *Registry) Lookup(token string) (*Entry, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.byToken[token]
+	return e, ok
+}
+
+// Permits is true when the session of the token may use the loopback port.
+func (r *Registry) Permits(token, key string, port int) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.byToken[token]
+	return ok && e.Key == key && e.ports[port]
+}
+
+// HasPod is true while a launcher holds the registration of the pod.
+func (r *Registry) HasPod(pod string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, ok := r.byPod[pod]
+	return ok
+}
+
+func (r *Registry) add(reg Registration) (*Entry, error) {
+	tok := make([]byte, 32)
+	if _, err := rand.Read(tok); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.byPod[reg.Pod]; ok {
+		return nil, fmt.Errorf("pod %s is already registered", reg.Pod)
+	}
+	e := &Entry{Registration: reg, Token: hex.EncodeToString(tok), ports: map[int]bool{}}
+	r.byToken[e.Token] = e
+	r.byPod[reg.Pod] = e
+	return e, nil
+}
+
+func (r *Registry) remove(e *Entry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.byToken, e.Token)
+	if r.byPod[e.Pod] == e {
+		delete(r.byPod, e.Pod)
+	}
+}
+
+func (r *Registry) addPort(e *Entry, port int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e.ports[port] = true
+}
+
+// Serve accepts launcher connections until the listener closes.
+func (r *Registry) Serve(l net.Listener) error {
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			if errors.Is(err, net.ErrClosed) {
+				return nil
+			}
+			return err
+		}
+		go r.handle(c)
+	}
+}
+
+type request struct {
+	Registration
+	Port int `json:"port,omitempty"`
+}
+
+type reply struct {
+	Token string `json:"token,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+func (r *Registry) handle(c net.Conn) {
+	defer c.Close()
+	in := bufio.NewScanner(c)
+	enc := json.NewEncoder(c)
+	if !in.Scan() {
+		return
+	}
+	var reg request
+	if err := json.Unmarshal(in.Bytes(), &reg); err != nil || reg.Key == "" || reg.Pod == "" {
+		_ = enc.Encode(reply{Error: "bad registration"})
+		return
+	}
+	e, err := r.add(reg.Registration)
+	if err != nil {
+		_ = enc.Encode(reply{Error: err.Error()})
+		return
+	}
+	defer func() {
+		r.remove(e)
+		r.Log.Info("session unregistered", "pod", e.Pod, "session", e.ID)
+	}()
+	r.Log.Info("session registered", "pod", e.Pod, "session", e.ID)
+	if err := enc.Encode(reply{Token: e.Token}); err != nil {
+		return
+	}
+	for in.Scan() {
+		var req request
+		if err := json.Unmarshal(in.Bytes(), &req); err != nil || req.Port <= 0 || req.Port > 65535 {
+			_ = enc.Encode(reply{Error: "bad request"})
+			continue
+		}
+		r.addPort(e, req.Port)
+		if err := enc.Encode(reply{}); err != nil {
+			return
+		}
+	}
+}
+
+// Lease is the launcher side of a registration. Close ends it.
+type Lease struct {
+	Token string
+	conn  net.Conn
+	in    *bufio.Scanner
+	mu    sync.Mutex
+}
+
+// Register connects to the proxy socket and registers the session.
+func Register(socket string, reg Registration) (*Lease, error) {
+	c, err := net.Dial("unix", socket)
+	if err != nil {
+		return nil, fmt.Errorf("proxy: %w", err)
+	}
+	l := &Lease{conn: c, in: bufio.NewScanner(c)}
+	rep, err := l.call(request{Registration: reg})
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
+	l.Token = rep.Token
+	return l, nil
+}
+
+// TokenValue is the session token.
+func (l *Lease) TokenValue() string { return l.Token }
+
+// PermitPort lets the session use a loopback port of the daemon pod through /mcp.
+func (l *Lease) PermitPort(port int) error {
+	_, err := l.call(request{Port: port})
+	return err
+}
+
+func (l *Lease) call(req request) (reply, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := json.NewEncoder(l.conn).Encode(req); err != nil {
+		return reply{}, fmt.Errorf("proxy: %w", err)
+	}
+	if !l.in.Scan() {
+		return reply{}, errors.New("proxy: connection closed")
+	}
+	var rep reply
+	if err := json.Unmarshal(l.in.Bytes(), &rep); err != nil {
+		return reply{}, fmt.Errorf("proxy: %w", err)
+	}
+	if rep.Error != "" {
+		return reply{}, errors.New("proxy: " + rep.Error)
+	}
+	return rep, nil
+}
+
+// Close ends the registration.
+func (l *Lease) Close() error { return l.conn.Close() }

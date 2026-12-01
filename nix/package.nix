@@ -1,0 +1,35 @@
+{ lib, ... }:
+{
+  perSystem =
+    { pkgs, config, ... }:
+    let
+      # Only the files of the Go module, so that a change in the plans does not rebuild the binaries.
+      src = lib.fileset.toSource {
+        root = ../.;
+        fileset = lib.fileset.unions [
+          ../go.mod
+          ../.golangci.yml
+          ../cmd
+          ../internal
+        ];
+      };
+    in
+    {
+      # All binaries of happiest (ADR-0010): static, without cgo. No dependencies, thus no vendorHash.
+      packages.happiest = pkgs.buildGoModule {
+        pname = "happiest";
+        version = "0.0.0";
+        inherit src;
+        vendorHash = null;
+        env.CGO_ENABLED = 0;
+        ldflags = [
+          "-s"
+          "-w"
+        ];
+        # The bridge tests start `cat` and `sh`.
+        nativeCheckInputs = [ pkgs.bash ];
+        meta.mainProgram = "happiest-launch";
+      };
+      packages.default = config.packages.happiest;
+    };
+}

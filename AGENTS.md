@@ -10,9 +10,9 @@ The target is the k3s cluster on dc1 (`~/nixos-config`), in the pattern of agent
 the Happier daemon in the cluster, one gVisor pod for each session, the model through the agent gateway
 (ADR-0008, Proposed). kagent can become the runtime later; keep the seam of ADR-0009.
 
-**Status: Phase 0 (spikes).** Done: the adapter `claude-agent-acp` on the host (S0-1), and the life cycle of a
-session under gVisor with podman (S0-2; the podman backend is deleted). Next: K0-1 (the Happier daemon in a pod) and
-K0-2 (the launcher and a VM test with k3s); questions 10 to 16 of plan 05 are open.
+**Status: Phase 0 (spikes).** Done: S0-1 (the adapter on the host), S0-2 (podman, deleted), K0-2 (the launcher, the
+bridge and the proxy in Go, tested on k3s with gVisor in a VM). Next: K0-1 (Happier in the daemon pod on dc1; the
+addon is in `~/nixos-config`) and K0-3 (the session image with Claude Code). No question of plan 05 is open.
 
 ## Layout
 
@@ -23,8 +23,10 @@ K0-2 (the launcher and a VM test with k3s); questions 10 to 16 of plan 05 are op
 | `plans/spikes/` | The results of the spikes (template: `plans/spikes/template.md`). |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time (ADR-0006). |
-| `test/` | Test tools: the ACP test client, the stub agent, the loopback MCP server, the host smoke test. |
-| `nix/` | Flake modules (packages, devshell, checks), VM tests (`nix/tests/`), the git hook. |
+| `cmd/` | Go programs: `happiest-launch`, `happiest-proxy`, `acp-bridge`; test tools `acp-smoke`, `stub-agent`, `mcp-test-server`. |
+| `internal/` | Go packages: `session` (names), `acp` (the MCP rewrite), `kube` (pods), `runtime` (the seam of ADR-0009) and `runtime/k8spod`, `proxy`, `bridge`, `launch`. |
+| `test/` | `smoke-host.sh` (the real adapter on the host). |
+| `nix/` | Flake modules: `package.nix` (the Go binaries), `images.nix`, `k8s.nix` (`lib.mkK3sManifest`), devshell, checks; VM tests (`nix/tests/`), the git hook. |
 | `README.md` | The entry point: what happiest is, the honest status, how to use it. |
 
 ## Writing rules
@@ -110,6 +112,7 @@ K0-2 (the launcher and a VM test with k3s); questions 10 to 16 of plan 05 are op
 
 - Go for the software of happiest (ADR-0010): one module, static binaries without cgo. New test tools in Go too.
 - Upstream programs keep their language: `claude-agent-acp` and the Happier CLI (TypeScript, Node in the images).
-- The older test tools are Node scripts without dependencies (`test/*.mjs`) until a step replaces them.
+- Happier comes from `nixpackages` (flake input `mypackages`, the same as `~/nixos`). The input is fetched
+  over SSH; the lock uses the revision of `~/nixos`, which is in the local store.
 - Nix flake with flake-parts and devshell (ADR-0003). Linux only.
 - The adapter version is pinned in `nix/devshells.nix` (`adapterVersion`); the session image will pin it too.

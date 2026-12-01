@@ -1,0 +1,124 @@
+// happiest-launch is the custom ACP backend that the Happier daemon starts for each session (plan 02, "Launcher").
+// It speaks ACP on stdin and stdout; all settings come from the environment of the daemon pod.
+//
+//	HAPPIER_SESSION_ID          set by Happier; empty for a capability probe
+//	HAPPIEST_USER               the user of the daemon (plan 02, "Users")
+//	HAPPIEST_POD_IP, _POD_UID   the daemon pod (downward API)
+//	HAPPIEST_NAMESPACE          default: the namespace of the service account
+//	HAPPIEST_PROXY_SOCKET       default /run/happiest/proxy.sock
+//	HAPPIEST_PROXY_URL          default http://$HAPPIEST_POD_IP:7001
+//	HAPPIEST_SESSION_IMAGE      the image of the session pod
+//	HAPPIEST_RUNTIME_CLASS      default gvisor ("" for the default runtime)
+//	HAPPIEST_WORKSPACES_CLAIM, HAPPIEST_WORKSPACES_PATH (default /workspaces), HAPPIEST_CLAUDE_CLAIM
+//	HAPPIEST_CLAUDE_ROOT        where the daemon pod mounts the HAPPIEST_CLAUDE_CLAIM volume
+//	HAPPIEST_SESSION_ENV        JSON object: more environment for the session pod
+//	HAPPIEST_SESSION_RESOURCES  JSON object: the "resources" of the session container
+//	HAPPIEST_READY_TIMEOUT      default 120s
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/scm2342/happiest/internal/kube"
+	"github.com/scm2342/happiest/internal/launch"
+	"github.com/scm2342/happiest/internal/proxy"
+	"github.com/scm2342/happiest/internal/runtime/k8spod"
+	"github.com/scm2342/happiest/internal/session"
+)
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil)).With("component", "happiest-launch")
+	code, err := run(log)
+	if err != nil {
+		log.Error("launch failed", "err", err)
+		fmt.Fprintln(os.Stderr, "happiest-launch:", err)
+	}
+	os.Exit(code)
+}
+
+func env(name, def string) string {
+	if v, ok := os.LookupEnv(name); ok {
+		return v
+	}
+	return def
+}
+
+func run(log *slog.Logger) (int, error) {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	defer stop()
+
+	id := os.Getenv("HAPPIER_SESSION_ID")
+	s := session.Session{ID: id, User: env("HAPPIEST_USER", "user"), Probe: id == ""}
+	if s.Probe {
+		s.ID = strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	ns := os.Getenv("HAPPIEST_NAMESPACE")
+	if ns == "" {
+		var err error
+		if ns, err = kube.Namespace(); err != nil {
+			return 1, fmt.Errorf("namespace: %w", err)
+		}
+	}
+	readyTimeout, err := time.ParseDuration(env("HAPPIEST_READY_TIMEOUT", "120s"))
+	if err != nil {
+		return 1, fmt.Errorf("HAPPIEST_READY_TIMEOUT: %w", err)
+	}
+	var sessionEnv map[string]string
+	if v := os.Getenv("HAPPIEST_SESSION_ENV"); v != "" {
+		if err := json.Unmarshal([]byte(v), &sessionEnv); err != nil {
+			return 1, fmt.Errorf("HAPPIEST_SESSION_ENV: %w", err)
+		}
+	}
+	var resources map[string]any
+	if v := os.Getenv("HAPPIEST_SESSION_RESOURCES"); v != "" {
+		if err := json.Unmarshal([]byte(v), &resources); err != nil {
+			return 1, fmt.Errorf("HAPPIEST_SESSION_RESOURCES: %w", err)
+		}
+	}
+	image := os.Getenv("HAPPIEST_SESSION_IMAGE")
+	if image == "" {
+		return 1, fmt.Errorf("HAPPIEST_SESSION_IMAGE is not set")
+	}
+	podIP := os.Getenv("HAPPIEST_POD_IP")
+	proxyURL := env("HAPPIEST_PROXY_URL", "http://"+podIP+":7001")
+
+	api, err := kube.InCluster()
+	if err != nil {
+		return 1, err
+	}
+	rt := &k8spod.Runtime{API: api, Config: k8spod.Config{
+		Namespace:       ns,
+		Image:           image,
+		PullPolicy:      env("HAPPIEST_PULL_POLICY", "Never"),
+		RuntimeClass:    env("HAPPIEST_RUNTIME_CLASS", "gvisor"),
+		DaemonUID:       os.Getenv("HAPPIEST_POD_UID"),
+		WorkspacesClaim: os.Getenv("HAPPIEST_WORKSPACES_CLAIM"),
+		WorkspacesPath:  env("HAPPIEST_WORKSPACES_PATH", "/workspaces"),
+		ConfigClaim:     os.Getenv("HAPPIEST_CLAUDE_CLAIM"),
+		ConfigRootLocal: os.Getenv("HAPPIEST_CLAUDE_ROOT"),
+		ReadyTimeout:    readyTimeout,
+		Resources:       resources,
+		Env:             sessionEnv,
+	}}
+	cwd, _ := os.Getwd()
+	socket := env("HAPPIEST_PROXY_SOCKET", "/run/happiest/proxy.sock")
+	log = log.With("session", id, "pod", s.PodName())
+	log.Info("start", "cwd", cwd, "probe", s.Probe)
+
+	return launch.Run(ctx, launch.Options{
+		Runtime:  rt,
+		Register: func(r proxy.Registration) (launch.Lease, error) { return proxy.Register(socket, r) },
+		Session:  s,
+		Cwd:      cwd,
+		ProxyURL: proxyURL,
+		Log:      log,
+	}, os.Stdin, os.Stdout)
+}

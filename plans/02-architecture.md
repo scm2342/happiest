@@ -23,16 +23,23 @@ ADR-0011 (the subscription). The answers of the user of 2026-12-01 are in 05.
 ```
 ## Happier daemon
 
-- A Deployment with one replica and the strategy `Recreate`: two daemons with the same machine identity must not
-  run at the same time.
-- The image comes from Nix: the Happier CLI (pinned), Node, git, and `happiest-launch`.
-- `HOME` is on a PVC (`happier-home`): the machine identity and the daemon state stay across restarts. The account
-  credential (`access.key`) comes from a Secret, made out of band. The manifest never contains a secret.
+- A Deployment `happier-daemon-<user>` with one replica and the strategy `Recreate`: two daemons with the same
+  machine identity must not run at the same time.
+- Two containers, one image (`image-daemon`): `daemon` runs Happier, `proxy` runs `happiest-proxy`. They share the
+  network namespace (the MCP servers of Happier on `127.0.0.1`) and an `emptyDir` at `/run/happiest` (the socket of
+  the proxy).
+- The image comes from Nix: Happier from `nixpackages` (flake input `mypackages`, the same input as
+  `~/nixos`), the binaries of happiest, git, bash.
+- `HOME` is on the PVC `happier-home-<user>`: the credential and the machine identity of Happier stay across
+  restarts. The login is interactive and happens once (no Secret): the container `daemon` waits until Happier is
+  logged in and prints the steps (`happier auth request --json` in the pod, `happier auth approve --public-key …` on
+  a machine that is logged in, `happier auth wait …` in the pod). Then it starts `happier daemon start-sync`.
 - The daemon registers `happiest-launch` as a custom ACP backend, with "Supports session resume" on.
 - The daemon sees the workspaces at `/workspaces` (PVC `happiest-workspaces`): Happier reads files, diffs and the
   git state of a session directory.
-- Spike K0-1 must show that the daemon runs in a pod without a terminal, starts after a restart, and keeps its
-  machine identity.
+- Spike K0-1 must show that the daemon runs in the pod, starts after a restart, keeps its machine identity, and
+  starts `happiest-launch` as a custom ACP backend (the backend is in the account settings of Happier: Settings →
+  AI backends → Add ACP backend, command `/bin/happiest-launch`).
 
 ## Launcher (`happiest-launch`)
 
@@ -69,10 +76,11 @@ the current one, and pods older than the maximum age.
 | Model | `ANTHROPIC_BASE_URL=http://<daemon pod IP>:7001/model` (`happiest-proxy`) | No key in the sandbox |
 | Process | `acp-bridge` (Go, TCP :7000 to stdio) starts `claude-agent-acp` for one connection | The adapter speaks only stdio |
 | Claude Code | `claude-code` from nixpkgs with the manifest of the pinned Agent SDK, `CLAUDE_CODE_EXECUTABLE` | As in agentbot |
-| Workspace | PVC `happiest-workspaces` at `/workspaces` | The same path as in the daemon (R2) |
-| Claude configuration | PVC `happiest-claude`, `subPath: <session ID>`, at `/claude` (`CLAUDE_CONFIG_DIR`) | Resume (R4) |
+| Workspace | PVC `happiest-workspaces-<user>` at `/workspaces` | The same path as in the daemon (R2) |
+| Claude configuration | PVC `happiest-claude-<user>`, `subPath: <session key>`, at `/claude` (`CLAUDE_CONFIG_DIR`). The launcher makes the directory first (else the kubelet makes it as root) | Resume (R4) |
 | Egress | open for now; the manifest option `sessionEgress` (section "Egress") | Question 13 |
-| Ingress | NetworkPolicy: only the daemon pod, port 7000 | Only the launcher talks ACP |
+| Ingress | NetworkPolicy: only the daemon pod of the user, port 7000 | Only the launcher talks ACP |
+| Readiness | `acp-bridge` serves `GET /ready` on :7002; ready when `happiest-proxy` answered once | A TCP probe on :7000 would use the one connection; the NetworkPolicy admits a new pod only after some time (spike `k3s-vm`) |
 | Limits | requests and limits for CPU and memory; `activeDeadlineSeconds` | Values in the manifest builder |
 
 `acp-bridge` accepts one connection, starts the adapter, and stops when the connection closes. When the adapter

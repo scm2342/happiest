@@ -1,0 +1,268 @@
+// stub-agent is an ACP agent for the VM tests (plan 03). It has no model: each prompt is a command, and the reply
+// is the result. Thus, a test can examine the sandbox from the inside without network access and without Claude.
+//
+//	echo TEXT         TEXT
+//	read PATH         the content of the file, or ERR:<error>
+//	write PATH TEXT   OK, or ERR:<error>
+//	ls PATH           the names, or ERR:<error>
+//	kernel            the content of /proc/version
+//	id                <uid>:<gid>
+//	env NAME          the value, or UNSET
+//	connect HOST:PORT OK if a TCP connection opens in 3 s, else ERR:<error>
+//	mcp NAME          the result of the tool get_host_word of the MCP server NAME (HTTP), or ERR:<error>
+//	history           the earlier prompts of this session, separated by " | "
+//
+// The sessions are kept in $CLAUDE_CONFIG_DIR/stub-sessions/<id>.json, as Claude Code keeps its sessions in its
+// configuration directory: session/load in a new pod works only with the same configuration directory.
+// The agent stops when stdin closes, as claude-agent-acp does.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+type mcpServer struct {
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Headers []struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"headers"`
+}
+
+type state struct {
+	mcp     []mcpServer
+	History []string `json:"history"`
+}
+
+var (
+	sessions = map[string]*state{}
+	out      = json.NewEncoder(os.Stdout)
+	dir      = filepath.Join(envOr("CLAUDE_CONFIG_DIR", os.TempDir()), "stub-sessions")
+)
+
+func envOr(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}
+
+func send(m map[string]any) {
+	m["jsonrpc"] = "2.0"
+	_ = out.Encode(m)
+}
+
+func save(id string) {
+	_ = os.MkdirAll(dir, 0o700)
+	b, _ := json.Marshal(sessions[id])
+	_ = os.WriteFile(filepath.Join(dir, id+".json"), b, 0o600)
+}
+
+func errText(err error) string { return "ERR:" + err.Error() }
+
+func callMCP(s mcpServer) (string, error) {
+	post := func(id int, method string, params any) (map[string]any, error) {
+		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+		req, _ := http.NewRequest("POST", s.URL, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		for _, h := range s.Headers {
+			req.Header.Set(h.Name, h.Value)
+		}
+		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		var r map[string]any
+		return r, json.NewDecoder(resp.Body).Decode(&r)
+	}
+	if _, err := post(1, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "stub", "version": "1"}}); err != nil {
+		return "", err
+	}
+	r, err := post(2, "tools/call", map[string]any{"name": "get_host_word", "arguments": map[string]any{}})
+	if err != nil {
+		return "", err
+	}
+	res, _ := r["result"].(map[string]any)
+	content, _ := res["content"].([]any)
+	if len(content) == 0 {
+		return "", errors.New("no content")
+	}
+	first, _ := content[0].(map[string]any)
+	text, _ := first["text"].(string)
+	return text, nil
+}
+
+func run(st *state, text string) string {
+	cmd, arg, _ := strings.Cut(strings.TrimSpace(text), " ")
+	switch cmd {
+	case "echo":
+		return arg
+	case "read":
+		b, err := os.ReadFile(arg)
+		if err != nil {
+			return errText(err)
+		}
+		return strings.TrimSpace(string(b))
+	case "write":
+		p, content, _ := strings.Cut(arg, " ")
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			return errText(err)
+		}
+		return "OK"
+	case "ls":
+		es, err := os.ReadDir(arg)
+		if err != nil {
+			return errText(err)
+		}
+		var names []string
+		for _, e := range es {
+			names = append(names, e.Name())
+		}
+		sort.Strings(names)
+		return strings.Join(names, " ")
+	case "kernel":
+		b, err := os.ReadFile("/proc/version")
+		if err != nil {
+			return errText(err)
+		}
+		return strings.TrimSpace(string(b))
+	case "id":
+		return fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
+	case "env":
+		if v, ok := os.LookupEnv(arg); ok {
+			return v
+		}
+		return "UNSET"
+	case "connect":
+		c, err := net.DialTimeout("tcp", arg, 3*time.Second)
+		if err != nil {
+			return errText(err)
+		}
+		c.Close()
+		return "OK"
+	case "history":
+		h := st.History
+		if len(h) > 0 {
+			h = h[:len(h)-1]
+		}
+		return strings.Join(h, " | ")
+	case "mcp":
+		for _, s := range st.mcp {
+			if s.Name == arg {
+				r, err := callMCP(s)
+				if err != nil {
+					return errText(err)
+				}
+				return r
+			}
+		}
+		return "ERR:no such server"
+	}
+	return "ERR:unknown command " + cmd
+}
+
+func handle(line []byte) {
+	var msg struct {
+		ID     any             `json:"id"`
+		Method string          `json:"method"`
+		Params json.RawMessage `json:"params"`
+	}
+	if err := json.Unmarshal(line, &msg); err != nil {
+		return
+	}
+	var p struct {
+		SessionID  string      `json:"sessionId"`
+		MCPServers []mcpServer `json:"mcpServers"`
+		Prompt     []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"prompt"`
+	}
+	_ = json.Unmarshal(msg.Params, &p)
+	switch msg.Method {
+	case "initialize":
+		send(map[string]any{"id": msg.ID, "result": map[string]any{"protocolVersion": 1,
+			"agentInfo":         map[string]any{"name": "stub-agent", "version": "1"},
+			"agentCapabilities": map[string]any{"loadSession": true, "mcpCapabilities": map[string]any{"http": true}},
+			"authMethods":       []any{}}})
+	case "session/new":
+		b := make([]byte, 8)
+		_, _ = rand.Read(b)
+		id := hex.EncodeToString(b)
+		sessions[id] = &state{mcp: p.MCPServers}
+		save(id)
+		send(map[string]any{"id": msg.ID, "result": map[string]any{"sessionId": id}})
+	case "session/load":
+		b, err := os.ReadFile(filepath.Join(dir, p.SessionID+".json"))
+		st := &state{}
+		if err == nil {
+			err = json.Unmarshal(b, st)
+		}
+		if err != nil {
+			send(map[string]any{"id": msg.ID, "error": map[string]any{"code": -32002, "message": "session not found: " + err.Error()}})
+			return
+		}
+		st.mcp = p.MCPServers
+		sessions[p.SessionID] = st
+		send(map[string]any{"id": msg.ID, "result": map[string]any{}})
+	case "session/prompt":
+		st, ok := sessions[p.SessionID]
+		if !ok {
+			send(map[string]any{"id": msg.ID, "error": map[string]any{"code": -32002, "message": "unknown session"}})
+			return
+		}
+		var text strings.Builder
+		for _, part := range p.Prompt {
+			if part.Type == "text" {
+				text.WriteString(part.Text)
+			}
+		}
+		st.History = append(st.History, text.String())
+		save(p.SessionID)
+		reply := run(st, text.String())
+		send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID,
+			"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": reply}}}})
+		send(map[string]any{"id": msg.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	default:
+		if msg.ID != nil {
+			send(map[string]any{"id": msg.ID, "error": map[string]any{"code": -32601, "message": "unknown method " + msg.Method}})
+		}
+	}
+}
+
+func main() {
+	in := bufio.NewReaderSize(os.Stdin, 1<<20)
+	for {
+		line, err := in.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			handle(line)
+		}
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				fmt.Fprintln(os.Stderr, "stub-agent:", err)
+			}
+			return
+		}
+	}
+}

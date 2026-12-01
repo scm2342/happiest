@@ -1,23 +1,64 @@
-{ ... }:
+{ self, lib, ... }:
 {
   perSystem =
-    { pkgs, ... }:
+    { pkgs, config, ... }:
     let
       src = ../.;
+      goSrc = config.packages.happiest.src;
     in
     {
       # The test levels are in plans/03-testing.md. VM tests need Linux and KVM; the Nix daemon runs them (ADR-0004).
       checks = {
+        # go vet and go test run in the check phase of the package.
+        go-test = config.packages.happiest;
+
+        gofmt = pkgs.runCommand "gofmt" { nativeBuildInputs = [ pkgs.go ]; } ''
+          out_files=$(gofmt -l ${goSrc})
+          if [ -n "$out_files" ]; then echo "not formatted: $out_files"; exit 1; fi
+          touch $out
+        '';
+
+        golangci-lint =
+          pkgs.runCommand "golangci-lint"
+            {
+              nativeBuildInputs = [
+                pkgs.go
+                pkgs.golangci-lint
+              ];
+            }
+            ''
+              cp -r ${goSrc} src && chmod -R u+w src && cd src
+              export HOME=$TMPDIR GOCACHE=$TMPDIR/go-build GOLANGCI_LINT_CACHE=$TMPDIR/lint CGO_ENABLED=0 GOFLAGS=-mod=mod
+              golangci-lint run ./...
+              touch $out
+            '';
+
         shellcheck = pkgs.runCommand "shellcheck" { nativeBuildInputs = [ pkgs.shellcheck ]; } ''
           cd ${src}
           shellcheck -S warning test/*.sh nix/git-hooks/pre-push
           touch $out
         '';
 
-        node-syntax = pkgs.runCommand "node-syntax" { nativeBuildInputs = [ pkgs.nodejs_22 ]; } ''
-          for f in ${src}/test/*.mjs; do node --check "$f"; done
-          touch $out
-        '';
+        # k3s with gVisor: the launcher, the bridge, the proxy, session pods (plan 04, K0-2).
+        k3s =
+          let
+            daemonImage = config.packages.image-test-daemon;
+            sessionImage = config.packages.image-test-session;
+            manifest = self.lib.mkK3sManifest {
+              inherit pkgs daemonImage sessionImage;
+              reapInterval = "2s";
+              reapGrace = "5s";
+              daemonCommand = [
+                "/bin/sh"
+                "-c"
+                "exec sleep 2147483647"
+              ];
+            };
+          in
+          import ./tests/k3s.nix {
+            inherit pkgs lib manifest;
+            inherit (manifest) images;
+          };
       };
     };
 }

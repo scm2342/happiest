@@ -6,3 +6,4 @@ A spike answers one question with a small test. Use `template.md`. Pinned versio
 |-------|----------|--------|
 | [claude-agent-acp-host](claude-agent-acp-host.md) | Does `claude-agent-acp` give the functions that ADR-0007 needs, on the host? | Yes, all six |
 | [sandbox-vm](sandbox-vm.md) | Does the wrapper operate with rootless podman and gVisor? | Yes, 32 of 32 assertions |
+| [k3s-vm](k3s-vm.md) | Do the launcher, the bridge and the proxy operate on k3s with gVisor? | Yes, 24 of 24 assertions |

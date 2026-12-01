@@ -1,0 +1,259 @@
+# VM test with k3s and gVisor (plan 03, level "VM (k3s)"; plan 04, K0-2). It applies the real manifest
+# (lib.mkK3sManifest) with test images: the daemon container idles (no network for Happier), the test starts
+# happiest-launch in it, as the Happier daemon will. Each launch makes a session pod under gVisor with acp-bridge and
+# the stub agent. No network, no Claude, no Happier (K0-1, K0-3).
+{
+  pkgs,
+  lib,
+  manifest,
+  images,
+}:
+let
+  ns = "happiest";
+  user = "sven";
+  daemon = "kubectl -n ${ns} exec deploy/happier-daemon-${user} -c daemon --";
+
+  # gVisor as a containerd runtime of k3s, as ~/nixos-config modules/nixos/gvisor.nix does it on dc1.
+  runscConfig = pkgs.writeText "runsc.toml" ''
+    [runsc_config]
+      systemd-cgroup = "true"
+  '';
+  containerdTemplate = pkgs.writeText "config-v3.toml.tmpl" ''
+    {{ template "base" . }}
+
+    [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]
+      runtime_type = "io.containerd.runsc.v1"
+
+    [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc.options]
+      TypeUrl = "io.containerd.runsc.v1.options"
+      ConfigPath = "${runscConfig}"
+  '';
+  # The RuntimeClass of the gvisor addon on dc1.
+  runtimeClass = pkgs.writeText "runtimeclass.json" (
+    builtins.toJSON {
+      apiVersion = "node.k8s.io/v1";
+      kind = "RuntimeClass";
+      metadata.name = "gvisor";
+      handler = "runsc";
+    }
+  );
+  # A pod without the labels of happiest, for the NetworkPolicy checks.
+  intruder = pkgs.writeText "intruder.json" (
+    builtins.toJSON {
+      apiVersion = "v1";
+      kind = "Pod";
+      metadata = {
+        name = "intruder";
+        namespace = ns;
+      };
+      spec = {
+        securityContext = {
+          runAsNonRoot = true;
+          runAsUser = 1000;
+          seccompProfile.type = "RuntimeDefault";
+        };
+        containers = [
+          {
+            name = "intruder";
+            image = "docker.io/library/${(lib.head images).imageName}:${(lib.head images).imageTag}";
+            imagePullPolicy = "Never";
+            command = [
+              "/bin/sh"
+              "-c"
+              "exec sleep 2147483647"
+            ];
+            securityContext = {
+              allowPrivilegeEscalation = false;
+              capabilities.drop = [ "ALL" ];
+            };
+          }
+        ];
+      };
+    }
+  );
+in
+pkgs.testers.runNixOSTest {
+  name = "k3s";
+
+  nodes.machine = {
+    virtualisation = {
+      memorySize = 4096;
+      diskSize = 8192;
+      cores = 4;
+    };
+    environment.systemPackages = [
+      pkgs.kubectl
+      pkgs.jq
+      pkgs.curl
+    ];
+    environment.sessionVariables.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+    services.k3s = {
+      enable = true;
+      role = "server";
+      # As dc1 (no Traefik), and less load in the VM. CoreDNS and local-path stay: the manifest uses them.
+      disable = [
+        "metrics-server"
+        "servicelb"
+        "traefik"
+      ];
+      # No network in the VM: the images of k3s (pause, CoreDNS, local-path) and of happiest are preloaded.
+      images = [ pkgs.k3s.airgap-images ] ++ images;
+    };
+    systemd.services.k3s.path = [ pkgs.gvisor ];
+    systemd.tmpfiles.rules = [
+      "d /var/lib/rancher/k3s/agent/etc/containerd 0755 root root - -"
+      "L+ /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl - - - - ${containerdTemplate}"
+    ];
+  };
+
+  testScript = ''
+    import json, shlex, time
+
+    results = []
+    def check(ok, text):
+        results.append(("PASS" if ok else "FAIL") + "  " + text)
+        print(results[-1])
+
+    def pods(selector):
+        out = machine.succeed(f"kubectl -n ${ns} get pods -l {shlex.quote(selector)} -o json")
+        return json.loads(out)["items"]
+
+    def gone(selector, seconds):
+        for _ in range(seconds * 2):
+            if not pods(selector):
+                return True
+            time.sleep(0.5)
+        return False
+
+    def launch(session_id, prompts, extra=""):
+        args = " ".join("--prompt " + shlex.quote(p) for p in prompts)
+        envs = f"HAPPIER_SESSION_ID={shlex.quote(session_id)} " if session_id else ""
+        cmd = (f"cd /workspaces/p1 && {envs}acp-smoke --cwd /workspaces/p1 --timeout 5m {extra} {args}"
+               f" -- happiest-launch 2>/tmp/launch.log")
+        rc, out = machine.execute(f"${daemon} sh -c {shlex.quote(cmd)}", timeout=600)
+        print(machine.execute("${daemon} cat /tmp/launch.log")[1])
+        try:
+            return json.loads(out)
+        except Exception:
+            print(f"no JSON (rc {rc}): {out}")
+            return {"error": "no JSON", "replies": []}
+
+    def start_held(session_id):
+        # stdin stays open (sleep), as Happier keeps the pipe open while a session runs. All output away from
+        # kubectl exec, else it waits for the background processes.
+        cmd = (f"cd /workspaces/p1 && (sleep 3600 </dev/null 2>/dev/null | HAPPIER_SESSION_ID={session_id}"
+               f" happiest-launch >/dev/null 2>/tmp/{session_id}.log & echo $! > /tmp/{session_id}.pid)"
+               " </dev/null >/dev/null 2>&1")
+        machine.succeed(f"${daemon} sh -c {shlex.quote(cmd)}")
+        machine.wait_until_succeeds(
+            f"kubectl -n ${ns} wait --for=condition=Ready pod -l happiest.dev/session={session_id} --timeout=10s",
+            timeout=300)
+        return pods(f"happiest.dev/session={session_id}")[0]["status"]["podIP"]
+
+    machine.wait_for_unit("k3s")
+    machine.wait_until_succeeds("kubectl get serviceaccount default", timeout=300)
+    machine.succeed("kubectl apply -f ${runtimeClass}")
+    machine.succeed("kubectl apply -f ${manifest}")
+    machine.wait_until_succeeds(
+        "kubectl -n ${ns} rollout status deploy/happier-daemon-${user} --timeout=10s", timeout=400)
+    daemon_ip = pods("app.kubernetes.io/component=daemon")[0]["status"]["podIP"]
+
+    with subtest("manifest"):
+        pvcs = json.loads(machine.succeed("kubectl -n ${ns} get pvc -o json"))["items"]
+        check(all(p["status"]["phase"] == "Bound" for p in pvcs) and len(pvcs) == 3,
+              f"three PVCs bound through local-path: {[p['metadata']['name'] for p in pvcs]}")
+
+    with subtest("prepare"):
+        machine.succeed("${daemon} mkdir -p /workspaces/p1")
+        machine.succeed("${daemon} sh -c 'nohup mcp-test-server --listen 127.0.0.1:47999 >/tmp/mcp.url 2>/tmp/mcp.log &'")
+        machine.wait_until_succeeds("${daemon} test -s /tmp/mcp.url")
+
+    with subtest("a session"):
+        prompts = [
+            "echo hello",
+            "kernel",
+            "write /workspaces/p1/out.txt from-the-session-pod",
+            "id",
+            "env HAPPIEST_SESSION_TOKEN",
+            "env HAPPIER_SESSION_ID",
+            "read /var/run/secrets/kubernetes.io/serviceaccount/token",
+            "mcp hostmcp",
+            "ls /claude",
+            "connect " + daemon_ip + ":7001",
+        ]
+        s = launch("Sess_A", prompts, "--mcp-http hostmcp=http://127.0.0.1:47999/mcp")
+        print(json.dumps(s, indent=1))
+        rep = s.get("replies", []) + [""] * len(prompts)
+        echo, kernel, write, ident, token, sid, satoken, mcp, ls, proxy = rep[:10]
+        check(not s.get("error"), f"session ran: {s.get('error', 'ok')}")
+        check(echo == "hello", "ACP through happiest-launch and acp-bridge")
+        host_kernel = machine.succeed("cat /proc/version").strip()
+        print(f"kernel in the session pod: {kernel}")
+        check(kernel not in ("", host_kernel), "the session pod runs under gVisor")
+        check(write == "OK", f"write into the workspace: {write}")
+        seen = machine.succeed("${daemon} cat /workspaces/p1/out.txt").strip()
+        check(seen == "from-the-session-pod", f"the daemon pod sees the file at the same path: {seen!r}")
+        check(ident == "1000:1000", f"uid and gid of the session: {ident}")
+        check(len(token) == 64, "the session pod has a session token")
+        check(sid == "Sess_A", f"HAPPIER_SESSION_ID in the pod: {sid}")
+        check(satoken.startswith("ERR"), f"no service account token in the session pod: {satoken[:40]}")
+        check(mcp == "HOSTWORD-99", f"MCP server on the loopback of the daemon through happiest-proxy: {mcp}")
+        check(ls == "stub-sessions", f"Claude configuration directory of the session: {ls!r}")
+        check(proxy == "OK", f"NetworkPolicy: the session reaches the proxy of its user: {proxy}")
+        check(gone("happiest.dev/session", 30), "the session pod is gone after the session")
+
+    with subtest("resume in a new pod"):
+        s2 = launch("Sess_A", ["history"], f"--load {s.get('sessionId', 'none')}")
+        hist = (s2.get("replies") or [""])[0]
+        check(hist.startswith("echo hello | kernel"), f"session/load in a new pod: {hist[:50]}")
+
+    with subtest("a capability probe"):
+        p = launch("", ["echo probe"])
+        check((p.get("replies") or [""])[0] == "probe", f"probe without a session ID: {p.get('error', 'ok')}")
+        check(gone("happiest.dev/session", 30), "the probe pod is gone")
+
+    with subtest("NetworkPolicy"):
+        session_ip = start_held("held")
+        machine.succeed("kubectl apply -f ${intruder}")
+        machine.wait_until_succeeds("kubectl -n ${ns} wait --for=condition=Ready pod/intruder --timeout=10s", timeout=300)
+        # Port 7000 accepts only one connection (the launcher holds it), so the check uses the readiness port
+        # 7002 of the same pod: it always listens, and the NetworkPolicy permits only 7000 from the daemon.
+        rc, _ = machine.execute(f"kubectl -n ${ns} exec intruder -- nc -z -w 3 {session_ip} 7002")
+        check(rc != 0, "an other pod cannot reach a session pod")
+        rc, _ = machine.execute(f"curl -sf -m 3 http://{session_ip}:7002/ready")
+        check(rc == 0, "the port listens (control: the node reaches it)")
+        rc, _ = machine.execute(f"kubectl -n ${ns} exec intruder -- nc -z -w 3 {daemon_ip} 7001")
+        check(rc != 0, "an other pod cannot reach happiest-proxy")
+        machine.succeed("kubectl -n ${ns} delete pod intruder --wait=false")
+
+    with subtest("SIGTERM"):
+        t0 = time.time()
+        machine.succeed("${daemon} sh -c 'kill -TERM $(cat /tmp/held.pid)'")
+        ok = gone("happiest.dev/session=held", 10)
+        took = time.time() - t0
+        print(machine.execute("${daemon} cat /tmp/held.log")[1])
+        check(ok, f"SIGTERM: the session pod is gone after {took:.1f} s")
+
+    with subtest("SIGKILL"):
+        start_held("kill")
+        machine.succeed("${daemon} sh -c 'kill -KILL $(cat /tmp/kill.pid)'")
+        ok = gone("happiest.dev/session=kill", 40)
+        check(ok, "SIGKILL: the reaper removes the session pod")
+
+    with subtest("a new daemon pod"):
+        start_held("old")
+        machine.succeed("kubectl -n ${ns} rollout restart deploy/happier-daemon-${user}")
+        machine.wait_until_succeeds(
+            "kubectl -n ${ns} rollout status deploy/happier-daemon-${user} --timeout=10s", timeout=300)
+        check(gone("happiest.dev/session=old", 60), "the reaper of the new daemon pod removes the pods of the old one")
+
+    with subtest("leftovers"):
+        left = pods("app.kubernetes.io/component=session")
+        check(left == [], f"no session pods left: {[p['metadata']['name'] for p in left]}")
+        print(machine.execute("kubectl -n ${ns} logs deploy/happier-daemon-${user} -c proxy")[1])
+
+    print("\n=== RESULTS ===\n" + "\n".join(results))
+    failed = [r for r in results if r.startswith("FAIL")]
+    assert not failed, f"{len(failed)} failed:\n" + "\n".join(failed)
+  '';
+}

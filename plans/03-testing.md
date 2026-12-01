@@ -4,9 +4,9 @@
 
 | Level | Command | Where | Proves |
 |-------|---------|-------|--------|
-| Static | `check` (`shellcheck`, `node-syntax`) | Nix sandbox | The scripts parse; shellcheck at the warning level |
-| Unit | `check` (`go test`, planned with the Go code, ADR-0010) | Nix sandbox | The launcher and the bridge without a cluster |
-| VM (k3s) | `check`, `vm-test k3s` (`nix/tests/k3s.nix`, plan 04 K0-2) | NixOS VM with k3s and the gVisor RuntimeClass | The manifest applies; the launcher makes a session pod under gVisor; ACP over TCP; the MCP proxy; the NetworkPolicies; cleanup and reap; with a stub agent and a stub gateway |
+| Static | `check` (`gofmt`, `golangci-lint`, `shellcheck`) | Nix sandbox | Format and lint (configuration `.golangci.yml`, as magrathea) |
+| Unit | `check` (`go-test`: `go vet` and `go test` in the package) | Nix sandbox | Session names, the ACP rewrite, the k8s runtime with a fake API, the proxy (registry, MCP route, reaper), the bridge, the launcher |
+| VM (k3s) | `check`, `vm-test k3s` (`nix/tests/k3s.nix`, plan 04 K0-2) | NixOS VM with k3s, its airgap images (CoreDNS, local-path) and the gVisor RuntimeClass | The real manifest (`lib.mkK3sManifest`, test images, the daemon container idles); session pods under gVisor; ACP over TCP; the MCP route; the NetworkPolicies; resume; probes; cleanup on SIGTERM; reap after SIGKILL and after a new daemon pod |
 | Manifest | `check` (`manifest`) | Nix sandbox | The kinds of the objects, no Secret, no token value, `imagePullPolicy: Never`, `runtimeClassName: gvisor` for session pods (as in agentbot) |
 | dc1 | manual (plan 04, Phase 1) | dc1 | The real gateway, Claude, the Happier relay |
 | Host smoke | `smoke-host` | Host, also in nono | The real adapter with the login of the user: CLAUDE.md, skills, writes, MCP, resume. Uses Claude turns |
@@ -22,16 +22,18 @@ A VM test cannot reach the internet. Thus, it uses a stub ACP agent, not Claude.
 
 ## Test tools
 
-- `test/acp-smoke.mjs`: a minimal ACP client. It sends `initialize`, `session/new` or `session/load`, and the
-  prompts. It answers permission requests (`--allow`) and prints one JSON summary.
-- `test/mcp-loopback-server.mjs`: an MCP server (HTTP, JSON responses) on `127.0.0.1` with one tool
-  `get_host_word`. It is a stand-in for the MCP server of Happier.
-- `test/stub-agent.mjs`: a stub ACP agent for the VM test. Each prompt is a command (`read`, `write`, `ls`,
-  `kernel`, `id`, `env`, `mcp`, `history`); the reply is the result. It keeps its sessions in
+Go programs in `cmd/` (ADR-0010), in the test images and in `.cache/bin` (`smoke-host` builds them):
+
+- `acp-smoke`: a minimal ACP client. It sends `initialize`, `session/new` or `session/load`, and the prompts. It
+  answers permission requests (`--allow`) and prints one JSON summary. It stops at once when the agent exits.
+- `stub-agent`: an ACP agent without a model. Each prompt is a command (`echo`, `read`, `write`, `ls`, `kernel`,
+  `id`, `env`, `connect`, `mcp`, `history`); the reply is the result. It keeps its sessions in
   `$CLAUDE_CONFIG_DIR`, as Claude Code does.
-- `test/smoke-host.sh`: the host smoke test.
-- Deleted with the podman backend (question 15): `test/wrapper-test.sh`, `test/container-test.sh`,
-  `nix/tests/sandbox.nix` (git history, commit `e684daa`).
+- `mcp-test-server`: an MCP server (HTTP, JSON responses) with one tool `get_host_word`. It is a stand-in for the
+  MCP server of Happier.
+- `test/smoke-host.sh`: the host smoke test with the real adapter.
+
+The Node versions of the first three were deleted on 2026-12-01 (ADR-0010).
 
 ## Commit messages
 

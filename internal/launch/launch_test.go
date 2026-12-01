@@ -1,0 +1,163 @@
+package launch
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"log/slog"
+	"net"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/scm2342/happiest/internal/proxy"
+	"github.com/scm2342/happiest/internal/runtime"
+	"github.com/scm2342/happiest/internal/session"
+)
+
+// fakeRuntime gives a TCP stream to an in-test "agent" and records Stop.
+type fakeRuntime struct {
+	agent   func(c net.Conn)
+	mu      sync.Mutex
+	stopped bool
+	req     runtime.Request
+}
+
+func (f *fakeRuntime) Start(_ context.Context, req runtime.Request) (runtime.Sandbox, error) {
+	f.req = req
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	go func() {
+		c, err := l.Accept()
+		l.Close()
+		if err == nil {
+			f.agent(c)
+		}
+	}()
+	c, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		return nil, err
+	}
+	return &fakeSandbox{f: f, c: c.(*net.TCPConn)}, nil
+}
+
+func (f *fakeRuntime) wasStopped() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.stopped
+}
+
+type fakeSandbox struct {
+	f *fakeRuntime
+	c *net.TCPConn
+}
+
+func (s *fakeSandbox) Stream() runtime.Stream { return s.c }
+func (s *fakeSandbox) Stop(context.Context) error {
+	s.f.mu.Lock()
+	s.f.stopped = true
+	s.f.mu.Unlock()
+	return s.c.Close()
+}
+
+func realProxy(t *testing.T) (*proxy.Registry, Registrar) {
+	t.Helper()
+	reg := proxy.NewRegistry(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	sock := filepath.Join(t.TempDir(), "p.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() { _ = reg.Serve(l) }()
+	return reg, func(r proxy.Registration) (Lease, error) { return proxy.Register(sock, r) }
+}
+
+func opts(rt runtime.Runtime, r Registrar) Options {
+	return Options{Runtime: rt, Register: r, Session: session.Session{ID: "S1", User: "u"}, Cwd: "/workspaces/p",
+		ProxyURL: "http://10.0.0.5:7001", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+}
+
+func TestSessionRoundTrip(t *testing.T) {
+	reg, register := realProxy(t)
+	var got []string
+	rt := &fakeRuntime{agent: func(c net.Conn) { // reads until EOF, answers each line, then closes
+		in := bufio.NewScanner(c)
+		for in.Scan() {
+			got = append(got, in.Text())
+			_, _ = c.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}` + "\n"))
+		}
+		c.Close()
+	}}
+	stdin := strings.NewReader(
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}` + "\n" +
+			`{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/workspaces/p","mcpServers":[{"type":"http","name":"h","url":"http://127.0.0.1:4242/mcp","headers":[]}]}}` + "\n")
+	var stdout strings.Builder
+	code, err := Run(context.Background(), opts(rt, register), stdin, &stdout)
+	if err != nil || code != 0 {
+		t.Fatalf("Run = %d %v", code, err)
+	}
+	if len(got) != 2 || !strings.Contains(got[1], `"url":"http://10.0.0.5:7001/mcp/S1-`) &&
+		!strings.Contains(got[1], `"url":"http://10.0.0.5:7001/mcp/`+session.Session{ID: "S1"}.Key()+`/4242/mcp"`) {
+		t.Fatalf("agent got %v", got)
+	}
+	if !strings.Contains(got[1], proxy.SessionHeader) {
+		t.Fatalf("no session header: %s", got[1])
+	}
+	if strings.Count(stdout.String(), "\n") != 2 {
+		t.Fatalf("stdout %q", stdout.String())
+	}
+	if !rt.wasStopped() {
+		t.Fatal("sandbox not stopped")
+	}
+	tok := rt.req.Env["HAPPIEST_SESSION_TOKEN"]
+	if tok == "" || rt.req.Env["HAPPIEST_PROXY_URL"] != "http://10.0.0.5:7001" {
+		t.Fatalf("env %v", rt.req.Env)
+	}
+	// The lease ended with the session: the token no longer works.
+	for i := 0; i < 100 && reg.HasPod(rt.req.Session.PodName()); i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, ok := reg.Lookup(tok); ok {
+		t.Fatal("token still registered after the session")
+	}
+}
+
+func TestSignalStopsAtOnce(t *testing.T) {
+	_, register := realProxy(t)
+	rt := &fakeRuntime{agent: func(c net.Conn) { _, _ = io.Copy(io.Discard, c) }}
+	ctx, cancel := context.WithCancel(context.Background())
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	res := make(chan int, 1)
+	go func() {
+		code, _ := Run(ctx, opts(rt, register), pr, io.Discard)
+		res <- code
+	}()
+	time.Sleep(50 * time.Millisecond)
+	start := time.Now()
+	cancel()
+	select {
+	case code := <-res:
+		if code != ExitSignal || !rt.wasStopped() || time.Since(start) > 500*time.Millisecond {
+			t.Fatalf("code %d stopped %v after %s", code, rt.wasStopped(), time.Since(start))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not stop")
+	}
+}
+
+func TestNoProxyNoStart(t *testing.T) {
+	rt := &fakeRuntime{agent: func(c net.Conn) {}}
+	o := opts(rt, func(proxy.Registration) (Lease, error) {
+		return proxy.Register("/nonexistent.sock", proxy.Registration{})
+	})
+	code, err := Run(context.Background(), o, strings.NewReader(""), io.Discard)
+	if code != 1 || err == nil || rt.req.Session.ID != "" {
+		t.Fatalf("code %d err %v started %v", code, err, rt.req.Session.ID != "")
+	}
+}

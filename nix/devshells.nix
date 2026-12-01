@@ -25,6 +25,11 @@
       devshells.default = {
         name = "happiest-dev";
         packages = with pkgs; [
+          go
+          gopls
+          gotools
+          golangci-lint
+          jq
           nodejs_22
           shellcheck
           git
@@ -41,12 +46,36 @@
             eval = "$PRJ_ROOT/.cache/tmp";
           }
           {
+            name = "CGO_ENABLED";
+            value = "0";
+          }
+          {
+            name = "GOTOOLCHAIN";
+            value = "local";
+          }
+          {
+            name = "GOCACHE";
+            eval = "$PRJ_ROOT/.cache/go-build";
+          }
+          {
+            name = "GOPATH";
+            eval = "$PRJ_ROOT/.cache/go";
+          }
+          {
+            name = "GOMODCACHE";
+            eval = "$PRJ_ROOT/.cache/go-mod";
+          }
+          {
+            name = "GOTMPDIR";
+            eval = "$PRJ_ROOT/.cache/go-tmp";
+          }
+          {
             name = "HCS_ADAPTER_VERSION";
             value = adapterVersion;
           }
         ];
         devshell.startup.cache-dirs.text = ''
-          mkdir -p "$PRJ_ROOT/.cache/npm" "$PRJ_ROOT/.cache/tmp"
+          mkdir -p "$PRJ_ROOT/.cache/npm" "$PRJ_ROOT/.cache/tmp" "$PRJ_ROOT/.cache/go-build" "$PRJ_ROOT/.cache/go-mod" "$PRJ_ROOT/.cache/go-tmp"
         '';
         commands = [
           {
@@ -89,6 +118,7 @@
               set -euo pipefail
               a="$PRJ_ROOT/.cache/adapter/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js"
               [ -f "$a" ] || { echo "smoke-host: run install-adapter first"; exit 1; }
+              go build -C "$PRJ_ROOT" -o "$PRJ_ROOT/.cache/bin/" ./cmd/acp-smoke ./cmd/mcp-test-server
               exec "$PRJ_ROOT/test/smoke-host.sh" "$a"
             '';
           }

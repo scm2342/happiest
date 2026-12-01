@@ -1,0 +1,131 @@
+package proxy
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/scm2342/happiest/internal/kube"
+	"github.com/scm2342/happiest/internal/session"
+)
+
+// SessionHeader carries the session token on /mcp requests. Not "Authorization": the MCP server of Happier can
+// have its own headers, and they must pass unchanged.
+const SessionHeader = "X-Happiest-Session"
+
+// Handler serves the routes for session pods.
+func Handler(reg *Registry, log *slog.Logger) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	mux.HandleFunc("/mcp/{key}/{port}/", func(w http.ResponseWriter, r *http.Request) {
+		mcp(reg, log, w, r)
+	})
+	return mux
+}
+
+// mcp forwards /mcp/<key>/<port>/<rest> to http://127.0.0.1:<port>/<rest> (plan 02, "MCP").
+func mcp(reg *Registry, log *slog.Logger, w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	port, err := strconv.Atoi(r.PathValue("port"))
+	token := r.Header.Get(SessionHeader)
+	if err != nil || token == "" || !reg.Permits(token, key, port) {
+		log.Warn("mcp refused", "key", key, "port", r.PathValue("port"), "token", token != "")
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	prefix := "/mcp/" + key + "/" + strconv.Itoa(port)
+	target := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(port)}
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
+			pr.Out.URL.RawPath = ""
+			if pr.Out.URL.Path == "" {
+				pr.Out.URL.Path = "/"
+			}
+			pr.Out.Host = target.Host
+			pr.Out.Header.Del(SessionHeader)
+		},
+		FlushInterval: -1, // MCP over SSE
+	}
+	rp.ServeHTTP(w, r)
+}
+
+// PodAPI is the part of the kube client that the reaper uses.
+type PodAPI interface {
+	ListPods(ctx context.Context, ns, selector string) ([]kube.Pod, error)
+	DeletePod(ctx context.Context, ns, name string, graceSeconds int) error
+}
+
+// Reaper deletes session pods of its user that no launcher holds: pods of an earlier daemon pod, and pods whose
+// launcher is gone (plan 02, "Launcher").
+type Reaper struct {
+	API       PodAPI
+	Registry  *Registry
+	Namespace string
+	User      string
+	DaemonUID string
+	// Grace protects a pod between its creation and the registration (the launcher registers first, so this
+	// only covers clock skew and slow API calls).
+	Grace    time.Duration
+	Interval time.Duration
+	Log      *slog.Logger
+	Now      func() time.Time
+}
+
+// Once runs one pass and returns the names of the deleted pods.
+func (rp *Reaper) Once(ctx context.Context) ([]string, error) {
+	sel := session.LabelApp + "=" + session.AppName + "," + session.LabelComponent + "=" + session.ComponentPod +
+		"," + session.LabelUser + "=" + rp.User
+	pods, err := rp.API.ListPods(ctx, rp.Namespace, sel)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now
+	if rp.Now != nil {
+		now = rp.Now
+	}
+	var deleted []string
+	for _, p := range pods {
+		name := p.Metadata.Name
+		var why string
+		switch {
+		case p.Metadata.DeletionTimestamp != nil:
+			continue
+		case p.Metadata.Labels[session.LabelDaemonUID] != rp.DaemonUID:
+			why = "pod of an earlier daemon"
+		case !rp.Registry.HasPod(name) && now().Sub(p.Metadata.CreationTimestamp) > rp.Grace:
+			why = "no launcher holds it"
+		default:
+			continue
+		}
+		if err := rp.API.DeletePod(ctx, rp.Namespace, name, 0); err != nil {
+			rp.Log.Warn("reap failed", "pod", name, "err", err)
+			continue
+		}
+		rp.Log.Info("reaped", "pod", name, "reason", why)
+		deleted = append(deleted, name)
+	}
+	return deleted, nil
+}
+
+// Run repeats Once until ctx ends.
+func (rp *Reaper) Run(ctx context.Context) {
+	t := time.NewTicker(rp.Interval)
+	defer t.Stop()
+	for {
+		if _, err := rp.Once(ctx); err != nil && ctx.Err() == nil {
+			rp.Log.Warn("reaper", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
