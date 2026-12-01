@@ -85,7 +85,7 @@ func TestMCPRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lease.Close()
-	front := httptest.NewServer(Handler(reg, quiet()))
+	front := httptest.NewServer(Handler(reg, nil, quiet()))
 	defer front.Close()
 
 	call := func(token, key string, port int) (int, string) {

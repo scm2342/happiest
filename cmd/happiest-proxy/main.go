@@ -6,12 +6,16 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -24,19 +28,39 @@ func main() {
 	socket := flag.String("socket", "/run/happiest/proxy.sock", "Unix socket for launcher registrations")
 	reapEvery := flag.Duration("reap-interval", 30*time.Second, "interval of the reaper; 0 switches it off")
 	reapGrace := flag.Duration("reap-grace", 60*time.Second, "age before an unregistered session pod is reaped")
+	tokenFile := flag.String("claude-token-file", "/var/run/happiest/claude/token", "file with the Claude setup token (Secret claude-oauth-<user>)")
+	upstream := flag.String("model-upstream", "https://api.anthropic.com", "the Anthropic API")
+	var extra pathList
+	flag.Var(&extra, "model-allow-path", "an upstream path that /model also permits (repeat)")
+	status := flag.Bool("status", false, "print GET /status of the running proxy (for `happiest login`) and exit")
 	flag.Parse()
+	if *status {
+		os.Exit(printStatus(*listen))
+	}
+	u, err := url.Parse(*upstream)
+	if err != nil || u.Host == "" {
+		fmt.Fprintln(os.Stderr, "happiest-proxy: bad --model-upstream")
+		os.Exit(2)
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil)).With("component", "happiest-proxy")
-	if err := run(log, *listen, *socket, *reapEvery, *reapGrace); err != nil {
+	model := &proxy.Model{TokenFile: *tokenFile, Upstream: u, Paths: append(append([]string{}, proxy.DefaultModelPaths...), extra...), Log: log}
+	if err := run(log, model, *listen, *socket, *reapEvery, *reapGrace); err != nil {
 		log.Error("proxy failed", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, listen, socket string, reapEvery, reapGrace time.Duration) error {
+type pathList []string
+
+func (p *pathList) String() string     { return strings.Join(*p, ",") }
+func (p *pathList) Set(v string) error { *p = append(*p, v); return nil }
+
+func run(log *slog.Logger, model *proxy.Model, listen, socket string, reapEvery, reapGrace time.Duration) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
 	reg := proxy.NewRegistry(log)
+	model.Registry = reg
 	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
 		return err
 	}
@@ -73,7 +97,7 @@ func run(log *slog.Logger, listen, socket string, reapEvery, reapGrace time.Dura
 		go rp.Run(ctx)
 	}
 
-	srv := &http.Server{Addr: listen, Handler: proxy.Handler(reg, log), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: listen, Handler: proxy.Handler(reg, model, log), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -86,4 +110,17 @@ func run(log *slog.Logger, listen, socket string, reapEvery, reapGrace time.Dura
 		return err
 	}
 	return nil
+}
+
+// printStatus asks the running proxy in the same pod (kubectl exec) whether it has the Claude token.
+func printStatus(listen string) int {
+	_, port, _ := net.SplitHostPort(listen)
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Get("http://127.0.0.1:" + port + "/status")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "happiest-proxy:", err)
+		return 1
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(os.Stdout, resp.Body)
+	return 0
 }

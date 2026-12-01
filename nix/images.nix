@@ -75,6 +75,48 @@
           ];
         };
       };
+      # The session pod (plan 02, "Session pod"; K0-3): acp-bridge starts claude-agent-acp, which drives the Claude
+      # Code of nix/adapter.nix. The tools that Claude Code uses: a shell, git, ripgrep and the usual commands.
+      # No credential: the launcher gives the session token and the address of happiest-proxy.
+      packages.image-session = pkgs.dockerTools.buildLayeredImage {
+        name = "happiest-session";
+        contents = [
+          happiest
+          config.packages.claude-agent-acp
+          nss
+          pkgs.cacert
+          pkgs.bashInteractive
+          pkgs.coreutils
+          pkgs.findutils
+          pkgs.diffutils
+          pkgs.gnugrep
+          pkgs.gnused
+          pkgs.gawk
+          pkgs.gnutar
+          pkgs.gzip
+          pkgs.which
+          pkgs.procps
+          pkgs.git
+          pkgs.ripgrep
+          pkgs.curl
+          pkgs.jq
+        ];
+        extraCommands = "mkdir -p tmp claude workspaces";
+        config = {
+          Entrypoint = [
+            "/bin/acp-bridge"
+            "--"
+            "/bin/claude-agent-acp"
+          ];
+          User = "1000:1000";
+          Env = [
+            "HOME=/tmp"
+            "PATH=/bin"
+            "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+            "DISABLE_AUTOUPDATER=1"
+          ];
+        };
+      };
       # Images for the VM test k3s (plan 03): no Claude, no network. The real images come with K0-1 and K0-3.
       packages.image-test-session = pkgs.dockerTools.buildLayeredImage {
         name = "happiest-test-session";

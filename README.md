@@ -13,8 +13,8 @@ daemon pod: happier ──spawn──▶ happiest-launch ──k8s API──▶ 
 
 ## Status
 
-**Early. Not ready for use.** Phase 0 (spikes), refer to `plans/04-roadmap.md`. Sessions do not run Claude Code
-yet: the session image has a stub agent until K0-3.
+**Early. Not ready for use.** Phase 0 (spikes), refer to `plans/04-roadmap.md`. The Claude Code image and the
+token handling are built and tested in a VM, but no real Claude session has run on dc1 yet.
 
 | Part | Status |
 |------|--------|
@@ -24,7 +24,7 @@ yet: the session image has a stub agent until K0-3.
 | The Happier daemon in its pod on dc1: login, custom backend, a session from the phone (stub agent), restart | Tested 2026-12-01 on dc1 (`plans/spikes/happier-on-dc1.md`) |
 | Claude through the agent gateway of dc1 | **Not tested** (K0-3) |
 | A real Happier session through the custom backend | **Not tested** |
-| Claude Code with your subscription (setup token) through `happiest-proxy` | **Decided, not tested** (ADR-0011, K0-3) |
+| Claude Code with your subscription (setup token) through `happiest-proxy`; `happiest login claude` | Built; token swap tested in the VM with a fake upstream; **not tested with Claude** (K0-3) |
 
 ## Use
 

@@ -1,0 +1,9 @@
+{
+  "name": "happiest-adapter",
+  "version": "0.112.0",
+  "private": true,
+  "description": "The pinned claude-agent-acp of the session image (plan 02). Change the version here, run npm install --package-lock-only, copy the manifest of the Agent SDK.",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.112.0"
+  }
+}

@@ -80,7 +80,8 @@ the current one, and pods older than the maximum age.
 | Model credential | `CLAUDE_CODE_OAUTH_TOKEN` = the session token; the proxy puts in the setup token | ADR-0011 (R8) |
 | Model | `ANTHROPIC_BASE_URL=http://<daemon pod IP>:7001/model` (`happiest-proxy`) | No key in the sandbox |
 | Process | `acp-bridge` (Go, TCP :7000 to stdio) starts `claude-agent-acp` for one connection | The adapter speaks only stdio |
-| Claude Code | `claude-code` from nixpkgs with the manifest of the pinned Agent SDK, `CLAUDE_CODE_EXECUTABLE` | As in agentbot |
+| Image | `image-session`: `acp-bridge`, `claude-agent-acp` 0.112.0 (`nix/adapter`, lock file), bash, coreutils, git, ripgrep, curl, jq | `nix/images.nix` |
+| Claude Code | `claude-code` from nixpkgs with the manifest of the pinned Agent SDK (2.1.331), `CLAUDE_CODE_EXECUTABLE`; npm installs the SDK without its unpatched binary | As in agentbot (`nix/adapter.nix`) |
 | Workspace | PVC `happiest-workspaces-<user>` at `/workspaces` | The same path as in the daemon (R2) |
 | Claude configuration | PVC `happiest-claude-<user>`, `subPath: <session key>`, at `/claude` (`CLAUDE_CONFIG_DIR`). The launcher makes the directory first (else the kubelet makes it as root) | Resume (R4) |
 | Egress | open for now; the manifest option `sessionEgress` (section "Egress") | Question 13 |
@@ -98,15 +99,32 @@ One process for each user, in the daemon pod (Go, ADR-0010). It holds all creden
 Happier credential. Each request of a session pod carries the session token (as the bearer token, or in the git
 credential); the proxy refuses a token of a session that is not registered. Routes:
 
-- `/model/…` (ADR-0011): to `https://api.anthropic.com`. The proxy replaces the session token with the setup token
-  (Secret `claude-oauth-<user>`). It permits only the paths that spike K0-3 finds necessary (at least
-  `POST /v1/messages`).
+- `/model/…` (ADR-0011): to `https://api.anthropic.com`. Claude Code in the session pod has
+  `ANTHROPIC_BASE_URL=http://<daemon pod IP>:7001/model` and its session token as `CLAUDE_CODE_OAUTH_TOKEN`. The proxy
+  checks the session token, replaces it with the setup token, and removes `x-api-key`. It reads the setup token from
+  the file of the Secret `claude-oauth-<user>` (mounted only into the container `proxy`, mode 0440 for the group
+  1000) and reads the file again when it changes: a new token needs no restart. It permits only `POST /v1/messages`
+  and `POST /v1/messages/count_tokens` (`--model-allow-path` adds more) and logs each refused path, so that the first
+  real sessions show what else Claude Code needs. `GET /status` says whether a token is loaded, without the token.
 - `/git/<host>/…` (section "Git"): git smart HTTP to the host, with the credential of the host.
 - `/mcp/<session>/<port>/…` (section "MCP"): to `127.0.0.1:<port>` of the daemon pod, only for the session of the
   token.
 
 Before 2026-12-01 the plan had a listener in each launcher process. Two sessions at the same time would use the
 same port; thus, one proxy for each user.
+
+## The setup token: `happiest login claude`
+
+The user runs it once on a laptop, in a normal shell (not in an agent sandbox):
+`nix shell ~/temp/happiest#happiest -c happiest login claude --user <user>`. It:
+
+1. runs the official `claude setup-token` in a pseudo-terminal: the browser login of Anthropic as usual; the tool
+   masks the token in the output and keeps it (if it finds none, it asks for it without echo);
+2. writes the Secret `claude-oauth-<user>` with `kubectl apply -f -` (the token only on stdin; the annotation
+   `happiest.dev/created` for an expiry warning later);
+3. waits until `happiest-proxy --status` (through `kubectl exec`) reports the token.
+
+Run it again to renew the token (valid for one year). The evidence that this use is permitted: plan 05, question 10.
 
 ## MCP
 

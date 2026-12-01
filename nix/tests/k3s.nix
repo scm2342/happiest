@@ -153,6 +153,9 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("k3s")
     machine.wait_until_succeeds("kubectl get serviceaccount default", timeout=300)
     machine.succeed("kubectl apply -f ${runtimeClass}")
+    # The setup token as `happiest login claude` writes it, before the daemon pod starts.
+    machine.succeed("kubectl create namespace ${ns}")
+    machine.succeed("kubectl -n ${ns} create secret generic claude-oauth-${user} --from-literal=token=sk-ant-oat01-vmtest")
     machine.succeed("kubectl apply -f ${manifest}")
     machine.wait_until_succeeds(
         "kubectl -n ${ns} rollout status deploy/happier-daemon-${user} --timeout=10s", timeout=400)
@@ -166,6 +169,7 @@ pkgs.testers.runNixOSTest {
     with subtest("prepare"):
         machine.succeed("${daemon} mkdir -p /workspaces/p1")
         machine.succeed("${daemon} sh -c 'nohup mcp-test-server --listen 127.0.0.1:47999 >/tmp/mcp.url 2>/tmp/mcp.log &'")
+        machine.succeed("${daemon} sh -c 'nohup fake-anthropic --listen 127.0.0.1:48000 --expect-token sk-ant-oat01-vmtest >/dev/null 2>/tmp/fake.log &'")
         machine.wait_until_succeeds("${daemon} test -s /tmp/mcp.url")
 
     with subtest("a session"):
@@ -180,11 +184,17 @@ pkgs.testers.runNixOSTest {
             "mcp hostmcp",
             "ls /claude",
             "connect " + daemon_ip + ":7001",
+            "model",
+            "model /v1/files",
+            "env CLAUDE_CODE_OAUTH_TOKEN",
+            "env ANTHROPIC_BASE_URL",
+            "read /var/run/happiest/claude/token",
         ]
         s = launch("Sess_A", prompts, "--mcp-http hostmcp=http://127.0.0.1:47999/mcp")
         print(json.dumps(s, indent=1))
         rep = s.get("replies", []) + [""] * len(prompts)
         echo, kernel, write, ident, token, sid, satoken, mcp, ls, proxy = rep[:10]
+        model, refused, oauth, baseurl, setup = rep[10:15]
         check(not s.get("error"), f"session ran: {s.get('error', 'ok')}")
         check(echo == "hello", "ACP through happiest-launch and acp-bridge")
         host_kernel = machine.succeed("cat /proc/version").strip()
@@ -200,6 +210,15 @@ pkgs.testers.runNixOSTest {
         check(mcp == "HOSTWORD-99", f"MCP server on the loopback of the daemon through happiest-proxy: {mcp}")
         check(ls == "stub-sessions", f"Claude configuration directory of the session: {ls!r}")
         check(proxy == "OK", f"NetworkPolicy: the session reaches the proxy of its user: {proxy}")
+        check(model.startswith("HTTP 200") and "setup-token-ok" in model,
+              f"/model: the proxy sends the setup token upstream: {model[:80]}")
+        check(refused.startswith("HTTP 403"), f"/model: a path that is not permitted is refused: {refused[:60]}")
+        check(oauth == token and "vmtest" not in oauth, "the session has only its session token, not the setup token")
+        check(baseurl == f"http://{daemon_ip}:7001/model", f"ANTHROPIC_BASE_URL is the proxy: {baseurl}")
+        check(setup.startswith("ERR"), f"the token file is not in the session pod: {setup[:40]}")
+        status = machine.succeed("${daemon} wget -qO- http://127.0.0.1:7001/status")
+        check('"claudeToken":true' in status and "vmtest" not in status, f"/status: token loaded, not shown: {status.strip()}")
+        print(machine.execute("${daemon} cat /tmp/fake.log")[1])
         check(gone("happiest.dev/session", 30), "the session pod is gone after the session")
 
     with subtest("resume in a new pod"):

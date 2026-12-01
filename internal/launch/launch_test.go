@@ -115,7 +115,8 @@ func TestSessionRoundTrip(t *testing.T) {
 		t.Fatal("sandbox not stopped")
 	}
 	tok := rt.req.Env["HAPPIEST_SESSION_TOKEN"]
-	if tok == "" || rt.req.Env["HAPPIEST_PROXY_URL"] != "http://10.0.0.5:7001" {
+	if tok == "" || rt.req.Env["HAPPIEST_PROXY_URL"] != "http://10.0.0.5:7001" ||
+		rt.req.Env["ANTHROPIC_BASE_URL"] != "http://10.0.0.5:7001/model" || rt.req.Env["CLAUDE_CODE_OAUTH_TOKEN"] != tok {
 		t.Fatalf("env %v", rt.req.Env)
 	}
 	// The lease ended with the session: the token no longer works.

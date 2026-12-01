@@ -20,7 +20,9 @@
       systems = [ "x86_64-linux" ];
       imports = [
         inputs.devshell.flakeModule
+        ./nix/nixpkgs.nix
         ./nix/package.nix
+        ./nix/adapter.nix
         ./nix/images.nix
         ./nix/k8s.nix
         ./nix/devshells.nix

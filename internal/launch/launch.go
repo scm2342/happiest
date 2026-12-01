@@ -66,6 +66,10 @@ func Run(ctx context.Context, o Options, stdin io.Reader, stdout io.Writer) (int
 	}
 	env["HAPPIEST_SESSION_TOKEN"] = token
 	env["HAPPIEST_PROXY_URL"] = o.ProxyURL
+	// Claude Code sends the model requests to happiest-proxy with the session token as its "OAuth token"; the
+	// proxy puts in the setup token of the user (ADR-0011, ADR-0012). The sandbox never sees the setup token.
+	env["ANTHROPIC_BASE_URL"] = o.ProxyURL + "/model"
+	env["CLAUDE_CODE_OAUTH_TOKEN"] = token
 
 	sb, err := o.Runtime.Start(ctx, runtime.Request{Session: s, Cwd: o.Cwd, Env: env})
 	if err != nil {

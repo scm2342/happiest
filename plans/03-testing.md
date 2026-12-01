@@ -31,6 +31,8 @@ Go programs in `cmd/` (ADR-0010), in the test images and in `.cache/bin` (`smoke
   `$CLAUDE_CONFIG_DIR`, as Claude Code does.
 - `mcp-test-server`: an MCP server (HTTP, JSON responses) with one tool `get_host_word`. It is a stand-in for the
   MCP server of Happier.
+- `fake-anthropic`: a stand-in for `api.anthropic.com` in the VM test. It answers 200 only for the expected setup
+  token. The stub agent has the command `model [PATH]`, which calls `$ANTHROPIC_BASE_URL` as Claude Code does.
 - `test/smoke-host.sh`: the host smoke test with the real adapter.
 
 The Node versions of the first three were deleted on 2026-12-01 (ADR-0010).

@@ -10,6 +10,8 @@
 //	env NAME          the value, or UNSET
 //	connect HOST:PORT OK if a TCP connection opens in 3 s, else ERR:<error>
 //	mcp NAME          the result of the tool get_host_word of the MCP server NAME (HTTP), or ERR:<error>
+//	model [PATH]      POST $ANTHROPIC_BASE_URL<PATH> (default /v1/messages) with the token that Claude Code would
+//	                  send (CLAUDE_CODE_OAUTH_TOKEN): "HTTP <status> <body>"
 //	history           the earlier prompts of this session, separated by " | "
 //
 // The sessions are kept in $CLAUDE_CONFIG_DIR/stub-sessions/<id>.json, as Claude Code keeps its sessions in its
@@ -173,6 +175,21 @@ func run(st *state, text string) string {
 		}
 		c.Close()
 		return "OK"
+	case "model":
+		path := arg
+		if path == "" {
+			path = "/v1/messages"
+		}
+		req, _ := http.NewRequest("POST", os.Getenv("ANTHROPIC_BASE_URL")+path, strings.NewReader(`{"model":"stub"}`))
+		req.Header.Set("Authorization", "Bearer "+os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+		if err != nil {
+			return errText(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		return fmt.Sprintf("HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(b)))
 	case "history":
 		h := st.History
 		if len(h) > 0 {

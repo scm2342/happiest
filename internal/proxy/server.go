@@ -18,10 +18,14 @@ import (
 // have its own headers, and they must pass unchanged.
 const SessionHeader = "X-Happiest-Session"
 
-// Handler serves the routes for session pods.
-func Handler(reg *Registry, log *slog.Logger) http.Handler {
+// Handler serves the routes for session pods. model can be nil (no /model route).
+func Handler(reg *Registry, model *Model, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
+	if model != nil {
+		mux.Handle("/model/", model)
+		mux.HandleFunc("GET /status", model.Status)
+	}
 	mux.HandleFunc("/mcp/{key}/{port}/", func(w http.ResponseWriter, r *http.Request) {
 		mcp(reg, log, w, r)
 	})

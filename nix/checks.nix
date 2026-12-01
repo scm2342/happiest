@@ -48,6 +48,11 @@
               inherit pkgs daemonImage sessionImage;
               reapInterval = "2s";
               reapGrace = "5s";
+              # The VM has no network: fake-anthropic (in the same pod) takes the place of api.anthropic.com.
+              proxyArgs = [
+                "--model-upstream"
+                "http://127.0.0.1:48000"
+              ];
               daemonCommand = [
                 "/bin/sh"
                 "-c"

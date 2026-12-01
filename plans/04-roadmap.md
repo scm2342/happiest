@@ -10,7 +10,7 @@ The target changed on 2026-12-01 from podman on one host (ADR-0007) to k3s on dc
 | S0-2 | The life cycle of a session under gVisor (podman, stub agent): mounts, isolation, MCP, resume, cleanup | Done 2026-12-01 (`spikes/sandbox-vm.md`) |
 | K0-1 | The Happier daemon in a pod on dc1: Happier from `nixpackages`, interactive login onto the PVC, machine identity after a restart, `happiest-launch` as a custom ACP backend (with the stub agent) | Done 2026-12-01 (`spikes/happier-on-dc1.md`) |
 | K0-2 | `happiest-launch`, `acp-bridge` and `happiest-proxy` (MCP route): a session pod under gVisor, ACP over TCP, cleanup, reap. VM test with k3s and a stub agent | Done 2026-12-01 (`spikes/k3s-vm.md`) |
-| K0-3 | The session image from Nix (`claude-code` + `claude-agent-acp`) with a placeholder `CLAUDE_CODE_OAUTH_TOKEN` and `happiest-proxy` with the setup token: which endpoints Claude Code calls, model, resume (ADR-0011) | Next; its test needs the setup token of the user |
+| K0-3 | The session image from Nix (`claude-code` + `claude-agent-acp`) with the session token as `CLAUDE_CODE_OAUTH_TOKEN` and `happiest-proxy` with the setup token (`happiest login claude`); which paths Claude Code calls; model, resume (ADR-0011) | Built and tested in the VM test with a fake upstream (2026-12-01). Open: a real session on dc1 (needs the deploy and `happiest login claude`) |
 | S0-3 | `container-test` (podman, real Claude) | Dropped: the podman backend was deleted (question 15) |
 
 Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.

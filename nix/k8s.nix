@@ -33,10 +33,12 @@ let
       },
       # Extra environment for each session pod.
       sessionEnv ? { },
-      # Images. The session image is the stub of the tests until K0-3 brings the image with Claude Code.
+      # Images: the daemon (Happier, happiest) and the session (Claude Code, claude-agent-acp).
       system ? pkgs.stdenv.hostPlatform.system,
       daemonImage ? self.packages.${system}.image-daemon,
-      sessionImage ? self.packages.${system}.image-test-session,
+      sessionImage ? self.packages.${system}.image-session,
+      # More arguments of happiest-proxy, for example [ "--model-allow-path" "/v1/…" ] (or a test upstream).
+      proxyArgs ? [ ],
       # Proxy timing (the VM test makes the reaper fast).
       reapInterval ? "30s",
       reapGrace ? "60s",
@@ -221,7 +223,10 @@ let
                           reapInterval
                           "--reap-grace"
                           reapGrace
-                        ];
+                          "--claude-token-file"
+                          "/var/run/happiest/claude/token"
+                        ]
+                        ++ proxyArgs;
                         env = common;
                         ports = [
                           {
@@ -230,7 +235,16 @@ let
                           }
                         ];
                         securityContext = restricted;
-                        volumeMounts = [ run ];
+                        volumeMounts = [
+                          run
+                          # The setup token (ADR-0011): only this container has it. `happiest login claude` writes the
+                          # Secret; the kubelet updates the file, and the proxy reads it again.
+                          {
+                            name = "claude-token";
+                            mountPath = "/var/run/happiest/claude";
+                            readOnly = true;
+                          }
+                        ];
                       }
                     ];
                   volumes = [
@@ -253,6 +267,15 @@ let
                     {
                       name = "run";
                       emptyDir = { };
+                    }
+                    {
+                      name = "claude-token";
+                      secret = {
+                        secretName = "claude-oauth-${user}";
+                        optional = true;
+                        # 0440: the files belong to root and to the group fsGroup (1000), the user of the proxy.
+                        defaultMode = 288;
+                      };
                     }
                   ];
                 };
