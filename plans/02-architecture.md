@@ -132,6 +132,10 @@ Happier gives each session an MCP server on `127.0.0.1:<port>` of the daemon pod
 loopback of an other pod. The launcher changes the MCP URLs to the route `/mcp/<session>/<port>` of the proxy. The
 NetworkPolicy permits session pods to reach `:7001` of the daemon pod of their user.
 
+Happier gives its own MCP server as a stdio command: `node …/happyMcpStdioBridge.mjs --url http://127.0.0.1:<port>`.
+This command is in the daemon image only. Thus the launcher replaces this server with an HTTP server with the URL of
+the proxy route. Other stdio MCP servers stay as they are and run in the session pod.
+
 ## Storage
 
 The cluster has one node. Thus, `local-path` volumes with `ReadWriteOnce` can be mounted by the daemon and by

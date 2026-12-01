@@ -103,3 +103,46 @@ func TestOnPortError(t *testing.T) {
 		t.Fatal("no error")
 	}
 }
+
+// Happier gives its own MCP server as a stdio command: a Node bridge in the daemon image that forwards to an HTTP
+// server on a loopback port of the daemon pod. The command does not exist in the session pod, so the launcher
+// replaces it with the HTTP server behind the proxy.
+func TestHappierStdioBridgeBecomesHTTP(t *testing.T) {
+	in := `{"jsonrpc":"2.0","id":3,"method":"session/new","params":{"cwd":"/workspaces/p","mcpServers":[` +
+		`{"name":"happier","command":"/nix/store/x-nodejs/bin/node","args":["/nix/store/y-happier/lib/node_modules/` +
+		`@happier-dev/cli/dist/backends/codex/happyMcpStdioBridge.mjs","--url","http://127.0.0.1:39001"],` +
+		`"env":[{"name":"HAPPIER_X","value":"1"}]},` +
+		`{"name":"other","command":"/bin/tool","args":["--url","http://127.0.0.1:5000/"],"env":[]}]}}` + "\n"
+	var ports []int
+	out, err := rewriter(&ports).Line([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := servers(t, out)
+	if len(s) != 2 {
+		t.Fatalf("servers: %v", s)
+	}
+	h := s[0]
+	if h["type"] != "http" || h["name"] != "happier" || h["url"] != "http://10.0.0.5:7001/mcp/s1/39001/" {
+		t.Fatalf("happier: %v", h)
+	}
+	if _, ok := h["command"]; ok {
+		t.Fatalf("command not removed: %v", h)
+	}
+	if _, ok := h["args"]; ok {
+		t.Fatalf("args not removed: %v", h)
+	}
+	hs, _ := h["headers"].([]any)
+	if len(hs) != 1 || hs[0].(map[string]any)["value"] != "tok" {
+		t.Fatalf("headers: %v", hs)
+	}
+	if s[1]["command"] != "/bin/tool" || s[1]["url"] != nil {
+		t.Fatalf("other stdio server changed: %v", s[1])
+	}
+	if len(ports) != 1 || ports[0] != 39001 {
+		t.Fatalf("ports: %v", ports)
+	}
+	if !strings.HasSuffix(string(out), "\n") {
+		t.Fatal("newline lost")
+	}
+}

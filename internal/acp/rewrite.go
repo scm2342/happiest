@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"net"
 	"net/url"
+	"path"
 	"strconv"
+	"strings"
 )
 
 // MCPRewrite changes the MCP servers of session/new, session/load and session/resume (plan 02, "MCP").
@@ -49,7 +51,14 @@ func (r MCPRewrite) Line(line []byte) ([]byte, error) {
 	for _, s := range servers {
 		raw, ok := s["url"].(string)
 		if !ok {
-			continue // a stdio server: it runs in the session pod
+			if raw, ok = happierBridgeURL(s); !ok {
+				continue // a stdio server: it runs in the session pod
+			}
+			// The bridge of Happier is a command of the daemon image; the session pod gets its target directly.
+			delete(s, "command")
+			delete(s, "args")
+			delete(s, "env")
+			s["type"] = "http"
 		}
 		u, perr := url.Parse(raw)
 		if perr != nil || !isLoopback(u.Hostname()) {
@@ -64,7 +73,11 @@ func (r MCPRewrite) Line(line []byte) ([]byte, error) {
 				return nil, err
 			}
 		}
-		target := r.Route(port) + u.EscapedPath()
+		p := u.EscapedPath()
+		if p == "" {
+			p = "/" // as an HTTP client sends it; the proxy route also needs the slash
+		}
+		target := r.Route(port) + p
 		if u.RawQuery != "" {
 			target += "?" + u.RawQuery
 		}
@@ -90,6 +103,24 @@ func (r MCPRewrite) Line(line []byte) ([]byte, error) {
 		out = append(out, '\n')
 	}
 	return out, nil
+}
+
+// happierBridgeURL gives the target of the stdio MCP bridge of Happier (happyMcpStdioBridge.mjs --url <loopback URL>).
+// Happier gives its own MCP server always in this form, also when the agent can use HTTP.
+func happierBridgeURL(s map[string]any) (string, bool) {
+	args, _ := s["args"].([]any)
+	bridge := false
+	for i, a := range args {
+		v, _ := a.(string)
+		if strings.HasPrefix(path.Base(v), "happyMcpStdioBridge.") {
+			bridge = true
+		}
+		if bridge && v == "--url" && i+1 < len(args) {
+			u, ok := args[i+1].(string)
+			return u, ok
+		}
+	}
+	return "", false
 }
 
 func isLoopback(host string) bool {
