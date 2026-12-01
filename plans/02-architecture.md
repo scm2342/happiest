@@ -32,8 +32,10 @@ ADR-0011 (the subscription). The answers of the user of 2026-12-01 are in 05.
   `~/nixos`), the binaries of happiest, git, bash.
 - `HOME` is on the PVC `happier-home-<user>`: the credential and the machine identity of Happier stay across
   restarts. The login is interactive and happens once (no Secret): the container `daemon` waits until Happier is
-  logged in and prints the steps (`happier auth request --json` in the pod, `happier auth approve --public-key …` on
-  a machine that is logged in, `happier auth wait …` in the pod). Then it starts `happier daemon start-sync`.
+  logged in and prints the steps. `happier auth request --json` in the pod gives `publicKey`, `links.mobileUrl` and
+  `links.webUrl`; the user approves the terminal in the Happier app (or with `happier auth approve` on a machine that
+  is logged in); `happier auth wait --public-key … --json` in the pod writes the credential. The output of the
+  request has the claim and pairing secrets: keep it private. Then the container starts `happier daemon start-sync`.
 - The daemon registers `happiest-launch` as a custom ACP backend, with "Supports session resume" on.
 - The daemon sees the workspaces at `/workspaces` (PVC `happiest-workspaces`): Happier reads files, diffs and the
   git state of a session directory.

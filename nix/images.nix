@@ -29,9 +29,10 @@
         text = ''
           while ! happier auth status --json 2>/dev/null | grep -q '"ok": *true'; do
             echo "happiest: Happier is not logged in. In the pod (container daemon):"
-            echo "  happier auth request --json             # prints a public key"
-            echo "  happier auth approve --public-key KEY   # on a machine that is logged in"
-            echo "  happier auth wait --public-key KEY --json"
+            echo "  happier auth request --json   # keep the output private: it has claim and pairing secrets"
+            echo "  open links.mobileUrl (phone app) or links.webUrl (web app) and approve the terminal"
+            echo "  (or: happier auth approve --public-key KEY on a machine that is logged in)"
+            echo "  happier auth wait --public-key KEY --json   # KEY = publicKey of the request"
             sleep 30
           done
           exec happier daemon start-sync "$@"
