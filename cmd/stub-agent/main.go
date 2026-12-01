@@ -1,5 +1,5 @@
-// stub-agent is an ACP agent for the VM tests (plan 03). It has no model: each prompt is a command, and the reply
-// is the result. Thus, a test can examine the sandbox from the inside without network access and without Claude.
+// stub-agent is an ACP agent for the VM tests (plan 03). It has no model: the last line of each prompt is a
+// command, and the reply is the result (an unknown command echoes the prompt). Thus, a test can examine the sandbox from the inside without network access and without Claude.
 //
 //	echo TEXT         TEXT
 //	read PATH         the content of the file, or ERR:<error>
@@ -113,8 +113,20 @@ func callMCP(s mcpServer) (string, error) {
 	return text, nil
 }
 
+// command is the last non-empty line of the prompt: Happier puts its own text (for example a context block that
+// starts with "#") before the message of the user.
+func command(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(lines[i]); l != "" {
+			return l
+		}
+	}
+	return ""
+}
+
 func run(st *state, text string) string {
-	cmd, arg, _ := strings.Cut(strings.TrimSpace(text), " ")
+	cmd, arg, _ := strings.Cut(command(text), " ")
 	switch cmd {
 	case "echo":
 		return arg
@@ -179,7 +191,11 @@ func run(st *state, text string) string {
 		}
 		return "ERR:no such server"
 	}
-	return "ERR:unknown command " + cmd
+	const max = 2000
+	if len(text) > max {
+		text = text[:max] + "…"
+	}
+	return "ERR:unknown command " + cmd + "\n\nThe prompt as the stub agent got it:\n\n" + text
 }
 
 func handle(line []byte) {
