@@ -1,7 +1,7 @@
 # 05 – Open questions
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
-6 and 10 to 17 on 2026-12-01. Open: question 9.
+6 and 9 to 17 on 2026-12-01. No question is open.
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -16,9 +16,8 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
    **Decision (user, 2026-12-01):** the k3s cluster on dc1 (ADR-0008).
 7. ~~**Restrict the egress of the sessions?**~~ **Replaced by question 13** (2026-12-01).
 8. ~~**The Happier daemon outside nono?**~~ **Obsolete (2026-12-01):** the daemon runs in the cluster (ADR-0008).
-9. **Design priorities?** Context: AGENTS.md "Design rules". Asked twice on 2026-12-01; no answer yet.
-   Recommendation: an ADR as in magrathea: isolation and security first, then ease of use, then all other
-   properties. Until the answer: the design rules of AGENTS.md apply.
+9. ~~**Design priorities?**~~ **Decision (user, 2026-12-01):** isolation and ease of use have equal priority;
+   each conflict goes to the user as a question (ADR-0013).
 10. ~~**Which credential does the agent gateway use for happiest, and who pays?**~~
     **Decision (user, 2026-12-01):** the Claude subscription of the user, a setup token; `happiest-proxy` injects
     it (ADR-0011, ADR-0012, spike K0-3).

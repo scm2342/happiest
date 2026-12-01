@@ -36,8 +36,8 @@ K0-2 (the launcher and a VM test with k3s); questions 10 to 16 of plan 05 are op
 
 ## Design rules
 
-- Isolation of the agent is the main reason for this project. Do not weaken the sandbox of a session for ease of
-  use without the agreement of the user. Write each conflict down.
+- Isolation and ease of use have equal priority (ADR-0013). Do not decide a conflict between them yourself: put it
+  into `plans/05-open-questions.md` with the options, the risks and a recommendation, and ask the user.
 - Use Happier as it is. Prefer its public extension points (custom ACP backends) to a fork or a patch.
 - Follow the patterns of the agent platform on dc1 (agentbot, `~/nixos-config`): no secret in a sandbox, the
   gateway as the only way out, images from Nix, `lib.mkK3sManifest`, Secrets out of band. A change to
