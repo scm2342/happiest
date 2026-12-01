@@ -50,7 +50,7 @@ The details are in 02.
 - The isolation and the credential handling are the same as for the other agents on dc1. The sandbox holds no
   model credential.
 - No podman on a host, no Happier daemon outside the cluster.
-- The billing of the model goes through the key of the agent gateway (question 10).
+- The model credential: ADR-0011 (the subscription of the user through the launcher proxy).
 - The git route of the gateway gives fetch of one repository only. Interactive sessions need more (question 12).
 - The MCP server of Happier listens on the loopback of the daemon pod. The launcher must make it reachable for
   the session pod (02, "MCP").

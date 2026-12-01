@@ -27,7 +27,7 @@ nono wrapper, refer to `~/nixos/home/happier.nix`). nono uses Landlock on the ke
 - A new frontend or a new relay. Happier gives them.
 - A cluster of many nodes. dc1 has one node (02, "Storage").
 - kagent now. The design keeps the way open (ADR-0009, IDEA-0001).
-- Agents other than Claude Code in the first phases (question 4).
+- Agents other than Claude Code, until the user changes this (ADR-0011). Later, other agents are possible.
 
 ## Requirements
 
@@ -42,3 +42,4 @@ nono wrapper, refer to `~/nixos/home/happier.nix`). nono uses Landlock on the ke
 | R7 | The tests run from an agent sandbox without a weaker sandbox | ADR-0004 |
 | R8 | No long-lived secret in a session pod; the model only through the agent gateway | ADR-0008 |
 | R9 | Only the launcher knows the runtime (`k8s-pod`, later `kagent`) | ADR-0009 |
+| R10 | Claude Code with the subscription of the user (setup token) | ADR-0011 |

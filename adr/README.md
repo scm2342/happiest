@@ -14,3 +14,4 @@ Each important decision has an ADR. Refer to ADR-0001 for the rules. Use `templa
 | [ADR-0008](0008-kubernetes-on-dc1-with-the-agent-platform-pattern.md) | Kubernetes on dc1, with the pattern of the agent platform | Proposed |
 | [ADR-0009](0009-keep-the-way-to-kagent-open.md) | Keep the way to kagent open | Accepted |
 | [ADR-0010](0010-go-for-the-software-of-happiest.md) | Go for the software of happiest | Accepted |
+| [ADR-0011](0011-claude-code-with-the-subscription-of-the-user.md) | Claude Code with the subscription of the user | Accepted |

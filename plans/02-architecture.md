@@ -17,7 +17,7 @@ podman design of ADR-0007 is at the end ("Local backend").
 │   acp-bridge :7000 ⇄ claude-agent-acp ⇄ claude ─────────┼── MCP of Happier ──────────────┘  │ │
 │   /workspaces (PVC)   /claude (PVC, subPath <id>)  ◀────┼───────────────────────────────────┘ │
 └───────────────────────────────┬──────────────────────────────────────────────────────────────┘
-                                │ only egress (NetworkPolicy): DNS, gateway, daemon :7001
+                                │ only egress (NetworkPolicy): DNS, daemon :7001 (MCP and model proxy)
 ┌───────────────────────────────▼──────────────────────────────────────────────────────────────┐
 │ agent gateway (namespace agent-gateway): /anthropic (key injected), git, /packages           │
 │ identity: projected token of the service account happier-session (agent-roles.nix)          │
@@ -64,8 +64,8 @@ the current one, and pods older than the maximum age.
 | Runtime | `runtimeClassName: gvisor` | Its own kernel boundary (01, goal 1) |
 | Security | Pod Security `restricted`; non-root; read-only root; all capabilities dropped | Platform default |
 | Service account | `happier-session`, `automountServiceAccountToken: false` | No token for the k8s API |
-| Gateway token | projected, audience `agent-gateway/<scope>`, short-lived | The model through the gateway (question 10) |
-| Model | `ANTHROPIC_BASE_URL=http://agent-gateway.agent-gateway.svc/anthropic`, a placeholder key | No key in the sandbox |
+| Model credential | a placeholder `CLAUDE_CODE_OAUTH_TOKEN`; the launcher proxy puts in the setup token | ADR-0011 (R8) |
+| Model | `ANTHROPIC_BASE_URL=http://<daemon pod IP>:7001/<token>/anthropic` (the launcher proxy) | No key in the sandbox |
 | Process | `acp-bridge` (Go, TCP :7000 to stdio) starts `claude-agent-acp` for one connection | The adapter speaks only stdio |
 | Claude Code | `claude-code` from nixpkgs with the manifest of the pinned Agent SDK, `CLAUDE_CODE_EXECUTABLE` | As in agentbot |
 | Workspace | PVC `happiest-workspaces` at `/workspaces` | The same path as in the daemon (R2) |
@@ -77,6 +77,13 @@ the current one, and pods older than the maximum age.
 `acp-bridge` accepts one connection, starts the adapter, and stops when the connection closes. When the adapter
 stops, the pod ends (`restartPolicy: Never`). A new connection for the same session is a new pod with
 `session/load`.
+
+## Model proxy (ADR-0011)
+
+The launcher proxy also forwards the model requests of its session to `https://api.anthropic.com`. It replaces the
+placeholder bearer token with the setup token from the Secret `claude-oauth` (namespace `happiest`, out of band). It
+permits only the paths that spike K0-3 finds necessary (at least `POST /v1/messages`). The daemon pod has egress to
+`api.anthropic.com`; the session pod has none. The agent gateway of dc1 is the second option (ADR-0011).
 
 ## MCP
 
@@ -110,7 +117,8 @@ As agentbot:
 | Dependency of the `k8s-pod` runtime | With kagent 1.0.1 |
 |-------------------------------------|-------------------|
 | ACP to the sandbox | No. A2A only; an ACP to A2A adapter in the `kagent` runtime |
-| The model through the gateway, no key in the sandbox | Probably (a base URL in the model configuration); to check |
+| The model through a proxy, no key in the sandbox | Probably (a base URL in the model configuration); to check |
+| The subscription (setup token, bearer) instead of an API key | No: the harness takes an API key; a proxy must turn it into the bearer token (ADR-0011) |
 | Workspace on a volume | Yes, `/data/workspace` |
 | Claude configuration of a session on a volume (resume) | Its own session store; to check |
 | The MCP server of Happier through the launcher proxy | Unknown |

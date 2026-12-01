@@ -12,7 +12,8 @@ Phase 0 and 1 (refer to 04). Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10
    Context: 02 "Auth" (ADR-0007). The Anthropic documentation of the Agent SDK does not permit a claude.ai login
    for third-party products. The case "one user, own subscription, own tool" is not clear. Recommendation: the
    setup token for the tests; an API key for unattended use until the terms are clear.
-4. **Only Claude Code, or also Codex and other agents?** Context: 01 "Non-goals". Recommendation: only Claude Code
+4. ~~**Only Claude Code, or also Codex and other agents?**~~ **Decision (user, 2026-12-01):** only Claude Code until
+   further notice; other agents later (ADR-0011). Context: 01 "Non-goals". Recommendation: only Claude Code
    until Phase 2. Other ACP agents can use the same wrapper with an other image.
 5. **One user or more users?** Recommendation: one user.
 6. ~~**Which host is the central host?**~~ **Decision (user, 2026-12-01):** the k3s cluster on dc1 (ADR-0008).
@@ -26,7 +27,8 @@ Phase 0 and 1 (refer to 04). Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10
    permits podman (`/etc/containers`, `/run/user/$UID`, `~/.local/share/containers`).
 9. **Design priorities?** Context: AGENTS.md "Design rules". Recommendation: an ADR as in magrathea: isolation and
    security first, then ease of use, then all other properties.
-10. **Which credential does the agent gateway use for happiest, and who pays?** Context: 02 "Session pod",
+10. ~~**Which credential does the agent gateway use for happiest, and who pays?**~~ **Decision (user, 2026-12-01):**
+    the Claude subscription of the user, a setup token; the launcher proxy injects it (ADR-0011, spike K0-3). Context: 02 "Session pod",
     ADR-0008. The gateway of dc1 injects an API key (Secret `anthropic`). A personal subscription through the
     gateway is not tested and is unclear under the Anthropic terms; kagent takes only an API key (ADR-0009).
     Recommendation: an API key through the gateway, with its own key or budget for happiest.
