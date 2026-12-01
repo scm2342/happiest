@@ -7,8 +7,8 @@ Instructions for AI agents (and humans) who work in this repository.
 happiest runs coding agents (first: Claude Code) in a central place. The user controls them through
 [Happier](https://happier.dev) from more than one device. The agents continue to work when the user is offline.
 The target is the k3s cluster on dc1 (`~/nixos-config`), in the pattern of agentbot (`agentbot`):
-the Happier daemon in the cluster, one gVisor pod for each session, the model through the agent gateway
-(ADR-0008, Proposed). kagent can become the runtime later; keep the seam of ADR-0009.
+the Happier daemon in the cluster, one gVisor pod for each session, the model, git and MCP through `happiest-proxy`
+(ADR-0008, ADR-0012, Proposed). kagent can become the runtime later; keep the seam of ADR-0009.
 
 **Status: Phase 0 (spikes).** Done: S0-1 (the adapter on the host), S0-2 (podman, deleted), K0-2 (the launcher, the
 bridge and the proxy in Go, tested on k3s with gVisor in a VM), K0-1 (Happier in the daemon pod on dc1, a session
