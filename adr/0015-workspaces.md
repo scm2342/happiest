@@ -52,3 +52,5 @@ only for the providers of Happier (Claude, OpenCode, Codex), not for a custom AC
 - IDEA-0001 (kagent as the runtime): easier. An agent refers to the PVC of its workspace.
 - IDEA-0007 (backup of the workspaces): easier. One PVC for each workspace.
 - IDEA-0008 (large data in workspaces): no change. The size of each workspace is separate.
+- IDEA-0009 (a Nix binary cache on dc1): no change. The environments of the workspaces (02, "Environments") work
+  without it; the cache makes them start faster.
