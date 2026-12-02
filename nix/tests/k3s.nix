@@ -230,9 +230,9 @@ pkgs.testers.runNixOSTest {
             time.sleep(0.5)
         return False
 
-    def launch(session_id, prompts, extra=""):
+    def launch(session_id, prompts, extra="", env=""):
         args = " ".join("--prompt " + shlex.quote(p) for p in prompts)
-        envs = f"HAPPIER_SESSION_ID={shlex.quote(session_id)} " if session_id else ""
+        envs = env + (f" HAPPIER_SESSION_ID={shlex.quote(session_id)} " if session_id else " ")
         cmd = (f"cd /workspaces/p1 && {envs}acp-smoke --cwd /workspaces/p1 --timeout 5m {extra} {args}"
                f" -- happiest-launch 2>/tmp/launch.log")
         rc, out = machine.execute(f"${daemon} sh -c {shlex.quote(cmd)}", timeout=600)
@@ -393,6 +393,21 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(
             "kubectl -n ${ns} rollout status deploy/happier-daemon-${user} --timeout=10s", timeout=300)
         check(gone("happiest.dev/session=old", 60), "the reaper of the new daemon pod removes the pods of the old one")
+
+    # ADR-0014: the Claude token from a Happier saved secret. The daemon gives it to happiest-launch as an environment
+    # variable (VM test happier-secrets); the launcher gives it to the proxy, not to the session pod. The daemon pod is
+    # new here (subtest before), thus no fake-anthropic runs.
+    with subtest("the Claude token from a Happier saved secret"):
+        machine.succeed("${daemon} sh -c 'nohup fake-anthropic --listen 127.0.0.1:48000 --expect-token sk-ant-oat01-saved >/dev/null 2>/tmp/fake2.log &'")
+        time.sleep(1)
+        s = launch("Sess_T", ["model", "env HAPPIEST_CLAUDE_TOKEN"], env="HAPPIEST_CLAUDE_TOKEN=sk-ant-oat01-saved")
+        model, inpod = (s.get("replies", []) + ["", ""])[:2]
+        check(model.startswith("HTTP 200") and "setup-token-ok" in model,
+              f"the proxy sends the token of the saved secret upstream: {model[:80]}")
+        check("oat01" not in inpod, f"the session pod does not get the token: {inpod[:40]!r}")
+        status = machine.succeed("${daemon} wget -qO- http://127.0.0.1:7001/status")
+        check('"claudeTokenSource":"session"' in status and "oat01" not in status, f"/status: {status.strip()}")
+        check(gone("happiest.dev/session", 30), "the session pod is gone")
 
     with subtest("leftovers"):
         left = pods("app.kubernetes.io/component=session")

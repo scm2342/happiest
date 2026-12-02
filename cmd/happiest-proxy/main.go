@@ -61,6 +61,7 @@ func run(log *slog.Logger, model *proxy.Model, listen, socket string, reapEvery,
 
 	reg := proxy.NewRegistry(log)
 	model.Registry = reg
+	reg.OnClaudeToken = model.SetClaudeToken
 	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
 		return err
 	}

@@ -23,6 +23,9 @@ type Registration struct {
 	Key string `json:"key"` // session.Session.Key()
 	ID  string `json:"id"`  // the Happier session ID ("" for a probe)
 	Pod string `json:"pod"` // the name of the session pod
+	// ClaudeToken is the setup token of the user from a Happier saved secret (ADR-0014): the daemon gives it to the
+	// launcher as an environment variable, the launcher gives it here. The registry does not keep it.
+	ClaudeToken string `json:"claudeToken,omitempty"`
 }
 
 // Entry is one registered session.
@@ -38,6 +41,8 @@ type Registry struct {
 	byToken map[string]*Entry
 	byPod   map[string]*Entry
 	Log     *slog.Logger
+	// OnClaudeToken gets the Claude token of a registration (Model.SetClaudeToken).
+	OnClaudeToken func(token string)
 }
 
 func NewRegistry(log *slog.Logger) *Registry {
@@ -135,6 +140,10 @@ func (r *Registry) handle(c net.Conn) {
 		_ = enc.Encode(reply{Error: "bad registration"})
 		return
 	}
+	if tok := reg.ClaudeToken; tok != "" && r.OnClaudeToken != nil {
+		r.OnClaudeToken(tok)
+	}
+	reg.ClaudeToken = ""
 	e, err := r.add(reg.Registration)
 	if err != nil {
 		_ = enc.Encode(reply{Error: err.Error()})

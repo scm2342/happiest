@@ -89,6 +89,8 @@ func (t *Tool) PrintBackend() {
     Title:    happiest (Claude Code on dc1)
     Command:  /bin/happiest-launch
     Session resume: on
+    Environment (optional, instead of the Secret of "happiest login claude"): HAPPIEST_CLAUDE_TOKEN = a saved
+      secret with your Claude setup token (from "claude setup-token"). The proxy uses it from the first session on.
 Then start a new session on the machine of the daemon pod with this backend (the generic ACP icon).
 `)
 }

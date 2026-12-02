@@ -3,6 +3,7 @@ package launch
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -160,5 +161,26 @@ func TestNoProxyNoStart(t *testing.T) {
 	code, err := Run(context.Background(), o, strings.NewReader(""), io.Discard)
 	if code != 1 || err == nil || rt.req.Session.ID != "" {
 		t.Fatalf("code %d err %v started %v", code, err, rt.req.Session.ID != "")
+	}
+}
+
+// ADR-0014: the launcher gives the Claude token (a Happier saved secret in its environment) to the proxy with the
+// registration, not to the session pod.
+func TestClaudeTokenGoesToTheProxy(t *testing.T) {
+	var reg proxy.Registration
+	register := func(r proxy.Registration) (Lease, error) {
+		reg = r
+		return nil, errors.New("stop here")
+	}
+	o := opts(&fakeRuntime{}, register)
+	o.ClaudeToken = "sk-ant-oat01-saved"
+	_, _ = Run(context.Background(), o, strings.NewReader(""), io.Discard)
+	if reg.ClaudeToken != "sk-ant-oat01-saved" {
+		t.Fatalf("registration: %+v", reg)
+	}
+	for k, v := range o.Env {
+		if strings.Contains(v, "oat01") {
+			t.Fatalf("the token is in the env of the session pod: %s", k)
+		}
 	}
 }

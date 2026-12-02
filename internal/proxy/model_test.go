@@ -130,3 +130,59 @@ func TestStatus(t *testing.T) {
 		t.Fatalf("status with token: %s", s)
 	}
 }
+
+// ADR-0014: the token of a Happier saved secret comes with the registration of a session (from the launcher). It
+// beats the file, the registry does not keep it, and /status names the source without the token.
+func TestModelTokenFromTheRegistration(t *testing.T) {
+	got := make(chan string, 4)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Get("Authorization")
+	}))
+	t.Cleanup(upstream.Close)
+	reg, sock := startRegistry(t)
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	_ = os.WriteFile(tokenFile, []byte("sk-ant-oat01-file"), 0o600)
+	u, _ := url.Parse(upstream.URL)
+	m := &Model{Registry: reg, TokenFile: tokenFile, Upstream: u, Paths: DefaultModelPaths, Log: quiet()}
+	reg.OnClaudeToken = m.SetClaudeToken
+	front := httptest.NewServer(Handler(reg, m, quiet()))
+	t.Cleanup(front.Close)
+
+	lease, err := Register(sock, Registration{Key: "k1", Pod: "p1", ClaudeToken: "sk-ant-oat01-saved"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	if code, body := post(t, front.URL+"/model/v1/messages", lease.Token, nil); code != http.StatusOK {
+		t.Fatalf("%d %s", code, body)
+	}
+	if a := <-got; a != "Bearer sk-ant-oat01-saved" {
+		t.Fatalf("upstream got %q, want the token of the registration", a)
+	}
+	e, ok := reg.Lookup(lease.Token)
+	if !ok || e.ClaudeToken != "" {
+		t.Fatalf("the registry keeps the Claude token: %+v", e)
+	}
+	resp, err := http.Get(front.URL + "/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if s := string(b); !strings.Contains(s, `"claudeTokenSource":"session"`) || strings.Contains(s, "saved\"") || strings.Contains(s, "oat01") {
+		t.Fatalf("status: %s", s)
+	}
+
+	// A registration without a token keeps the token.
+	l2, err := Register(sock, Registration{Key: "k2", Pod: "p2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l2.Close()
+	if code, _ := post(t, front.URL+"/model/v1/messages", l2.Token, nil); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if a := <-got; a != "Bearer sk-ant-oat01-saved" {
+		t.Fatalf("after a registration without token: %q", a)
+	}
+}

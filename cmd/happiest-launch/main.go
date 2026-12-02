@@ -113,12 +113,18 @@ func run(log *slog.Logger) (int, error) {
 	log = log.With("session", id, "pod", s.PodName())
 	log.Info("start", "cwd", cwd, "probe", s.Probe)
 
+	// The Claude token of a Happier saved secret (ADR-0014): the custom backend binds it to this variable. Out of the
+	// environment at once; it goes only to the proxy.
+	claudeToken := os.Getenv("HAPPIEST_CLAUDE_TOKEN")
+	_ = os.Unsetenv("HAPPIEST_CLAUDE_TOKEN")
+
 	return launch.Run(ctx, launch.Options{
-		Runtime:  rt,
-		Register: func(r proxy.Registration) (launch.Lease, error) { return proxy.Register(socket, r) },
-		Session:  s,
-		Cwd:      cwd,
-		ProxyURL: proxyURL,
-		Log:      log,
+		ClaudeToken: claudeToken,
+		Runtime:     rt,
+		Register:    func(r proxy.Registration) (launch.Lease, error) { return proxy.Register(socket, r) },
+		Session:     s,
+		Cwd:         cwd,
+		ProxyURL:    proxyURL,
+		Log:         log,
 	}, os.Stdin, os.Stdout)
 }

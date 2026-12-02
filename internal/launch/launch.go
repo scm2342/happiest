@@ -40,6 +40,9 @@ type Options struct {
 	ProxyURL string
 	// Env is set in the sandbox (from the configuration of the launcher).
 	Env map[string]string
+	// ClaudeToken is the setup token from a Happier saved secret (ADR-0014). It goes to the proxy with the
+	// registration, never into the sandbox.
+	ClaudeToken string
 	// StopTimeout limits the removal of the sandbox (Happier sends SIGKILL about 1 s after SIGTERM).
 	StopTimeout time.Duration
 	Log         *slog.Logger
@@ -147,7 +150,7 @@ func register(o Options) (Lease, string, error) {
 	if o.Register == nil {
 		return nil, "", errors.New("launch: no registrar")
 	}
-	reg := proxy.Registration{Key: o.Session.Key(), ID: o.Session.ID, Pod: o.Session.PodName()}
+	reg := proxy.Registration{Key: o.Session.Key(), ID: o.Session.ID, Pod: o.Session.PodName(), ClaudeToken: o.ClaudeToken}
 	l, err := o.Register(reg)
 	if err != nil {
 		return nil, "", err

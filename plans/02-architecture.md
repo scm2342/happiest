@@ -103,7 +103,11 @@ credential); the proxy refuses a token of a session that is not registered. Rout
   the file of the Secret `claude-oauth-<user>` (mounted only into the container `proxy`, mode 0440 for the group
   1000) and reads the file again when it changes: a new token needs no restart. It permits only `POST /v1/messages`
   and `POST /v1/messages/count_tokens` (`--model-allow-path` adds more) and logs each refused path, so that the first
-  real sessions show what else Claude Code needs. `GET /status` says whether a token is loaded, without the token.
+  real sessions show what else Claude Code needs. `GET /status` says whether a token is loaded and its source, without the token.
+  Since ADR-0014 a second source: the custom backend binds the Happier saved secret of the user to
+  `HAPPIEST_CLAUDE_TOKEN`; `happiest-launch` takes it out of its environment and gives it to the proxy with the
+  registration of the session (never to the session pod). This token beats the file; it lives only in memory, and
+  the first session after a restart gives it again (VM tests `happier-secrets` and `k3s`).
 - `/git/<host>/…` (section "Git"): git smart HTTP to the host, with the credential of the host.
 - `/mcp/<session>/<port>/…` (section "MCP"): to `127.0.0.1:<port>` of the daemon pod, only for the session of the
   token.

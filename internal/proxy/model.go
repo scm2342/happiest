@@ -31,6 +31,24 @@ type Model struct {
 	token    string
 	modTime  time.Time
 	loadedAt time.Time
+	// session is the token of the last registration that had one (a Happier saved secret, ADR-0014). It beats the
+	// file. It lives only in memory: after a restart the first session gives it again.
+	session   string
+	sessionAt time.Time
+}
+
+// SetClaudeToken takes the token of a registration (Registry.OnClaudeToken).
+func (m *Model) SetClaudeToken(token string) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if token != m.session {
+		m.Log.Info("claude token from a session (Happier saved secret)")
+	}
+	m.session, m.sessionAt = token, time.Now()
 }
 
 // readToken gives the setup token. It reads the file again when its modification time changed.
@@ -77,7 +95,7 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "path not permitted by happiest-proxy", http.StatusForbidden)
 		return
 	}
-	token, err := m.readToken()
+	token, err := m.currentToken()
 	if err != nil || token == "" {
 		m.Log.Error("no claude token", "file", m.TokenFile, "err", err)
 		http.Error(w, "happiest-proxy has no Claude token (run: happiest login claude)", http.StatusServiceUnavailable)
@@ -102,14 +120,33 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp.ServeHTTP(w, r)
 }
 
+// currentToken is the token of a session, else the token of the file.
+func (m *Model) currentToken() (string, error) {
+	m.mu.Lock()
+	s := m.session
+	m.mu.Unlock()
+	if s != "" {
+		return s, nil
+	}
+	return m.readToken()
+}
+
 // Status is GET /status: whether a token is loaded (no secret in the answer). `happiest login claude` reads it.
 func (m *Model) Status(w http.ResponseWriter, _ *http.Request) {
 	_, err := m.readToken()
 	m.mu.Lock()
-	st := map[string]any{"claudeToken": err == nil && m.token != ""}
+	fileToken := err == nil && m.token != ""
+	st := map[string]any{"claudeToken": fileToken || m.session != ""}
+	switch {
+	case m.session != "":
+		st["claudeTokenSource"] = "session"
+		st["sessionTokenAt"] = m.sessionAt.UTC().Format(time.RFC3339)
+	case fileToken:
+		st["claudeTokenSource"] = "file"
+	}
 	if err == nil {
 		st["tokenFileModified"] = m.modTime.UTC().Format(time.RFC3339)
-	} else {
+	} else if m.session == "" {
 		st["error"] = err.Error()
 	}
 	m.mu.Unlock()
