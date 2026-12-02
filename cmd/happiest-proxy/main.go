@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/scm2342/happiest/internal/kube"
+	"github.com/scm2342/happiest/internal/metrics"
 	"github.com/scm2342/happiest/internal/proxy"
 )
 
@@ -33,6 +34,9 @@ func main() {
 	var extra pathList
 	flag.Var(&extra, "model-allow-path", "an upstream path that /model also permits (repeat)")
 	portalListen := flag.String("portal-listen", "", "address for the portal (GET /pairing), for example :7003; empty: off")
+	gitHosts := flag.String("git-hosts", "", "JSON list of the git hosts of the route /git/ (plan 02, \"Git\")")
+	pushPrefix := flag.String("git-push-prefix", proxy.DefaultPushPrefix, "the only ref prefix that a session may push to")
+	metricsListen := flag.String("metrics-listen", "", "address of GET /metrics (Prometheus), for example :7005; empty: off")
 	pairingFile := flag.String("pairing-file", "/run/happiest/pairing.json", "the pairing state of the daemon (written by its start script)")
 	status := flag.Bool("status", false, "print GET /status of the running proxy (for `happiest login`) and exit")
 	flag.Parse()
@@ -46,11 +50,26 @@ func main() {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil)).With("component", "happiest-proxy")
 	model := &proxy.Model{TokenFile: *tokenFile, Upstream: u, Paths: append(append([]string{}, proxy.DefaultModelPaths...), extra...), Log: log}
+	hosts, err := proxy.ParseGitHosts(*gitHosts)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "happiest-proxy: bad --git-hosts:", err)
+		os.Exit(2)
+	}
+	var git *proxy.Git
+	if len(hosts) > 0 {
+		git = &proxy.Git{Hosts: hosts, PushPrefix: *pushPrefix, Log: log}
+		model.GitTokenNames = git.TokenNames
+	}
 	var pairing *proxy.Pairing
 	if *portalListen != "" {
 		pairing = &proxy.Pairing{File: *pairingFile, Model: model, Log: log}
 	}
-	if err := run(log, model, pairing, *listen, *portalListen, *socket, *reapEvery, *reapGrace); err != nil {
+	mx := metrics.New(map[string]string{"user": os.Getenv("HAPPIEST_USER")})
+	model.Metrics = mx
+	if git != nil {
+		git.Metrics = mx
+	}
+	if err := run(log, model, git, pairing, mx, *metricsListen, *listen, *portalListen, *socket, *reapEvery, *reapGrace); err != nil {
 		log.Error("proxy failed", "err", err)
 		os.Exit(1)
 	}
@@ -61,14 +80,31 @@ type pathList []string
 func (p *pathList) String() string     { return strings.Join(*p, ",") }
 func (p *pathList) Set(v string) error { *p = append(*p, v); return nil }
 
-func run(log *slog.Logger, model *proxy.Model, pairing *proxy.Pairing, listen, portalListen, socket string,
+func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pairing, mx *metrics.Registry, metricsListen string, listen, portalListen, socket string,
 	reapEvery, reapGrace time.Duration) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
 	reg := proxy.NewRegistry(log)
+	reg.Metrics = mx
 	model.Registry = reg
+	mx.Counter("happiest_model_requests_total", "Requests of session pods to /model, by result (an HTTP status of the upstream, or the reason of a refusal).")
+	mx.Counter("happiest_git_requests_total", "Requests of session pods to /git, by host and result.")
+	mx.Counter("happiest_mcp_requests_total", "Requests of session pods to /mcp, by result.")
+	mx.Counter("happiest_registrations_total", "Sessions that registered.")
+	mx.Counter("happiest_reaped_pods_total", "Session pods that the reaper deleted, by reason.")
+	mx.Gauge("happiest_sessions", "Registered sessions.", func() float64 { return float64(reg.Sessions()) })
+	mx.Gauge("happiest_claude_token", "1 when the proxy has a Claude token.", func() float64 {
+		if model.HasToken() {
+			return 1
+		}
+		return 0
+	})
 	reg.OnClaudeToken = model.SetClaudeToken
+	if git != nil {
+		git.Registry = reg
+		reg.OnGitTokens = git.SetGitTokens
+	}
 	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
 		return err
 	}
@@ -105,7 +141,7 @@ func run(log *slog.Logger, model *proxy.Model, pairing *proxy.Pairing, listen, p
 		go rp.Run(ctx)
 	}
 
-	srv := &http.Server{Addr: listen, Handler: proxy.Handler(reg, model, log), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: listen, Handler: proxy.HandlerWithGit(reg, model, git, log), ReadHeaderTimeout: 10 * time.Second}
 	// The port for the portal is separate: the NetworkPolicy admits only the portal to it, and only session pods to
 	// the other port.
 	var portal *http.Server
@@ -118,10 +154,23 @@ func run(log *slog.Logger, model *proxy.Model, pairing *proxy.Pairing, listen, p
 			}
 		}()
 	}
+	var metricsSrv *http.Server
+	if metricsListen != "" {
+		metricsSrv = &http.Server{Addr: metricsListen, Handler: mx, ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			log.Info("metrics port", "addr", metricsListen)
+			if err := metricsSrv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+				log.Error("metrics port", "err", err)
+			}
+		}()
+	}
 	go func() {
 		<-ctx.Done()
 		if portal != nil {
 			_ = portal.Close()
+		}
+		if metricsSrv != nil {
+			_ = metricsSrv.Close()
 		}
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

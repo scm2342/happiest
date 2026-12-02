@@ -73,6 +73,15 @@
                 routes = false;
                 realm = false;
               };
+              # The git host of the test: git-test-server on the VM (the VM has no network).
+              gitHosts = [
+                {
+                  name = "test";
+                  host = "git.test";
+                  url = "http://192.168.1.1:48010";
+                  username = "tester";
+                }
+              ];
               reapInterval = "2s";
               reapGrace = "5s";
               # The VM has no network: fake-anthropic (in the same pod) takes the place of api.anthropic.com.

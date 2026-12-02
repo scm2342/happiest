@@ -14,6 +14,11 @@
 //	HAPPIEST_SESSION_ENV        JSON object: more environment for the session pod
 //	HAPPIEST_SESSION_RESOURCES  JSON object: the "resources" of the session container
 //	HAPPIEST_READY_TIMEOUT      default 120s
+//	HAPPIEST_GIT_HOSTS          JSON list of the git hosts (plan 02, "Git"); the route /git/<name>/ of the proxy
+//	HAPPIEST_GIT_TOKEN_<NAME>   from a Happier saved secret: to the proxy only (token, or user:token)
+//	HAPPIEST_GIT_NAME, _EMAIL   from the backend: the author of the commits (default: <user>, <user>@happiest)
+//	HAPPIEST_NIX_CLAIM          the /nix store of the user (plan 02, "Environments"); empty: none
+//	HAPPIEST_NIX_SEED_MARKER    the file that the builder writes when the store has the closure of the session image
 package main
 
 import (
@@ -90,6 +95,14 @@ func run(log *slog.Logger) (int, error) {
 	podIP := os.Getenv("HAPPIEST_POD_IP")
 	proxyURL := env("HAPPIEST_PROXY_URL", "http://"+podIP+":7001")
 
+	nixClaim := launch.NixClaim(os.Getenv("HAPPIEST_NIX_CLAIM"), os.Getenv("HAPPIEST_NIX_SEED_MARKER"),
+		func(p string) bool { _, err := os.Stat(p); return err == nil })
+	if nixClaim == "" && os.Getenv("HAPPIEST_NIX_CLAIM") != "" {
+		log.Warn("the Nix store does not have the session image yet: the session starts without it",
+			"marker", os.Getenv("HAPPIEST_NIX_SEED_MARKER"))
+		delete(sessionEnv, "HAPPIEST_NIX_ADDR")
+	}
+
 	api, err := kube.InCluster()
 	if err != nil {
 		return 1, err
@@ -104,6 +117,7 @@ func run(log *slog.Logger) (int, error) {
 		WorkspacesPath:  env("HAPPIEST_WORKSPACES_PATH", "/workspaces"),
 		ConfigClaim:     os.Getenv("HAPPIEST_CLAUDE_CLAIM"),
 		ConfigRootLocal: os.Getenv("HAPPIEST_CLAUDE_ROOT"),
+		NixClaim:        nixClaim,
 		ReadyTimeout:    readyTimeout,
 		Resources:       resources,
 		Env:             sessionEnv,
@@ -117,9 +131,18 @@ func run(log *slog.Logger) (int, error) {
 	// environment at once; it goes only to the proxy.
 	claudeToken := os.Getenv("HAPPIEST_CLAUDE_TOKEN")
 	_ = os.Unsetenv("HAPPIEST_CLAUDE_TOKEN")
+	gitTokens := launch.GitTokensFromEnv(os.Environ(), os.Unsetenv)
+	gitHosts, err := proxy.ParseGitHosts(os.Getenv("HAPPIEST_GIT_HOSTS"))
+	if err != nil {
+		return 1, fmt.Errorf("HAPPIEST_GIT_HOSTS: %w", err)
+	}
 
 	return launch.Run(ctx, launch.Options{
 		ClaudeToken: claudeToken,
+		GitTokens:   gitTokens,
+		GitHosts:    gitHosts,
+		GitName:     env("HAPPIEST_GIT_NAME", s.User),
+		GitEmail:    env("HAPPIEST_GIT_EMAIL", s.User+"@happiest"),
 		Runtime:     rt,
 		Register:    func(r proxy.Registration) (launch.Lease, error) { return proxy.Register(socket, r) },
 		Session:     s,

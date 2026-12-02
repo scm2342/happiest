@@ -1,0 +1,23 @@
+--- a/src/libstore/unix/build/derivation-builder.cc	2026-12-03 00:01:59.257293576 +0100
++++ b/src/libstore/unix/build/derivation-builder.cc	2026-12-03 00:01:59.319864442 +0100
+@@ -871,6 +871,11 @@
+     if (unlockpt(builderOut.get()))
+         throw SysError("unlocking pseudoterminal");
+ 
++    /* happiest (gVisor): a read of the master gives EIO while no slave is
++       open; Linux waits. Keep a slave open in the parent until the child
++       has sent its setup messages. O_CLOEXEC: the builder does not get it. */
++    AutoCloseFD parentSlave = open(slaveName.c_str(), O_RDWR | O_NOCTTY | O_CLOEXEC);
++
+     buildResult.startTime = time(nullptr);
+ 
+     /* Start a child process to build the derivation. */
+@@ -880,6 +885,8 @@
+ 
+     processSandboxSetupMessages();
+ 
++    parentSlave.close();
++
+     return builderOut.get();
+ }
+ 

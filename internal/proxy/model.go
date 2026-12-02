@@ -7,9 +7,12 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/scm2342/happiest/internal/metrics"
 )
 
 // DefaultModelPaths are the upstream paths that /model permits (ADR-0011, ADR-0012). Spike K0-3 can add more.
@@ -24,8 +27,11 @@ type Model struct {
 	TokenFile string
 	Upstream  *url.URL // https://api.anthropic.com
 	// Paths are the permitted upstream paths (POST only). Refused paths are logged, so that a spike can find them.
-	Paths []string
-	Log   *slog.Logger
+	Paths   []string
+	Log     *slog.Logger
+	Metrics *metrics.Registry
+	// GitTokenNames lists the git hosts with a token, for /status (Git.TokenNames).
+	GitTokenNames func() []string
 
 	mu       sync.Mutex
 	token    string
@@ -87,17 +93,20 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	entry, ok := m.Registry.Lookup(session)
 	if !ok || session == "" {
 		m.Log.Warn("model refused: no session", "path", path)
+		m.Metrics.Inc("happiest_model_requests_total", "result", "no_session")
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	if r.Method != http.MethodPost || !m.permitted(path) || strings.Contains(path, "..") {
 		m.Log.Warn("model refused: path", "pod", entry.Pod, "method", r.Method, "path", path)
+		m.Metrics.Inc("happiest_model_requests_total", "result", "refused_path")
 		http.Error(w, "path not permitted by happiest-proxy", http.StatusForbidden)
 		return
 	}
 	token, err := m.currentToken()
 	if err != nil || token == "" {
 		m.Log.Error("no claude token", "file", m.TokenFile, "err", err)
+		m.Metrics.Inc("happiest_model_requests_total", "result", "no_token")
 		http.Error(w, "happiest-proxy has no Claude token (run: happiest login claude)", http.StatusServiceUnavailable)
 		return
 	}
@@ -113,6 +122,7 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			m.Log.Info("model", "pod", entry.Pod, "path", path, "status", resp.StatusCode, "ms", time.Since(start).Milliseconds())
+			m.Metrics.Inc("happiest_model_requests_total", "result", strconv.Itoa(resp.StatusCode))
 			return nil
 		},
 		FlushInterval: -1, // streaming responses (SSE)
@@ -137,6 +147,9 @@ func (m *Model) Status(w http.ResponseWriter, _ *http.Request) {
 	m.mu.Lock()
 	fileToken := err == nil && m.token != ""
 	st := map[string]any{"claudeToken": fileToken || m.session != ""}
+	if m.GitTokenNames != nil {
+		st["gitTokens"] = m.GitTokenNames()
+	}
 	switch {
 	case m.session != "":
 		st["claudeTokenSource"] = "session"
@@ -152,4 +165,10 @@ func (m *Model) Status(w http.ResponseWriter, _ *http.Request) {
 	m.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(st)
+}
+
+// HasToken is true when the proxy has a Claude token (from a session or the file), for the metrics.
+func (m *Model) HasToken() bool {
+	t, err := m.currentToken()
+	return err == nil && t != ""
 }

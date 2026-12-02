@@ -285,3 +285,30 @@ func TestProbeSpec(t *testing.T) {
 		t.Fatalf("probe spec: %s", s)
 	}
 }
+
+func TestNixStoreIsReadOnly(t *testing.T) {
+	c := cfg(7000)
+	req := runtime.Request{Session: session.Session{ID: "S5", User: "u"}, Cwd: "/workspaces/p1"}
+	if strings.Contains(mustJSON(t, PodSpec(c, req)), `"/nix"`) {
+		t.Fatal("a /nix mount without NixClaim")
+	}
+	c.NixClaim = "happiest-nix-u"
+	s := mustJSON(t, PodSpec(c, req))
+	for _, want := range []string{
+		`{"mountPath":"/nix","name":"nix","readOnly":true,"subPath":"nix"}`,
+		`{"name":"nix","persistentVolumeClaim":{"claimName":"happiest-nix-u","readOnly":true}}`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %s in %s", want, s)
+		}
+	}
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}

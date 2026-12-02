@@ -28,7 +28,7 @@ let
         "requests.cpu" = "4";
         "requests.memory" = "12Gi";
         persistentvolumeclaims = "10";
-        "requests.storage" = "100Gi";
+        "requests.storage" = "200Gi";
       },
       daemonResources ? {
         requests = {
@@ -59,10 +59,33 @@ let
       },
       # Extra environment for each session pod.
       sessionEnv ? { },
+      # The environments (plan 02, "Environments"): a Nix builder for each user owns the /nix store of the user (a
+      # PVC); the session pods mount it read-only and load the .envrc of the workspace.
+      nix ? { },
       # Images: the daemon (Happier, happiest) and the session (Claude Code, claude-agent-acp).
       system ? pkgs.stdenv.hostPlatform.system,
       daemonImage ? self.packages.${system}.image-daemon,
       sessionImage ? self.packages.${system}.image-session,
+      # The git hosts of the route /git/<name>/ of happiest-proxy (plan 02, "Git"; question 36). A user binds a saved
+      # secret to HAPPIEST_GIT_TOKEN_<NAME> (a token, or "user:token"); a host without a token is not available to
+      # this user. `url` is the upstream (default https://<host>); `username` the HTTP Basic user for a token.
+      gitHosts ? [
+        {
+          name = "github";
+          host = "github.com";
+          username = "x-access-token";
+        }
+        {
+          name = "gitlab";
+          host = "gitlab.com";
+          username = "oauth2";
+        }
+      ],
+      # Metrics of happiest-proxy (plan 02, "Monitoring"): GET /metrics on port 7005 of the Service happier-daemon in
+      # the namespace of each user, only for the pods of this namespace (the VictoriaMetrics of dc1). null: off.
+      metricsNamespace ? "monitoring",
+      # Question 37: the only refs that a session may push to.
+      gitPushPrefix ? "refs/heads/happiest/",
       # More arguments of happiest-proxy, for example [ "--model-allow-path" "/v1/…" ] (or a test upstream).
       proxyArgs ? [ ],
       # Proxy timing (the VM test makes the reaper fast).
@@ -107,6 +130,26 @@ let
       }
       // portal;
       portalPort = 7003;
+      nixCfg = {
+        enable = true;
+        size = "50Gi";
+        resources = {
+          requests = {
+            cpu = "100m";
+            memory = "256Mi";
+          };
+          limits.memory = "4Gi";
+        };
+      }
+      // nix;
+      nixPort = 7004;
+      metricsPort = 7005;
+      metricsOn = metricsNamespace != null;
+      nixSelector = user: {
+        "app.kubernetes.io/name" = "happiest";
+        "app.kubernetes.io/component" = "nix";
+        "happiest.dev/user" = user;
+      };
       # Cluster objects (no namespace).
       clusterMeta = name: component: {
         inherit name;
@@ -180,6 +223,162 @@ let
           ws = "happiest-workspaces-${user}";
           claude = "happiest-claude-${user}";
           home = "happier-home-${user}";
+          nixClaim = "happiest-nix-${user}";
+          allSessionEnv =
+            lib.optionalAttrs nixCfg.enable {
+              HAPPIEST_NIX_ADDR = "happiest-nix.${namespace}.svc.cluster.local:${toString nixPort}";
+            }
+            // sessionEnv;
+          nixDocs = [
+            (pvc meta user nixClaim nixCfg.size)
+            {
+              apiVersion = "v1";
+              kind = "Service";
+              metadata = meta "happiest-nix" "nix" userLabel;
+              spec = {
+                selector = nixSelector user;
+                ports = [
+                  {
+                    name = "nix";
+                    port = nixPort;
+                    targetPort = nixPort;
+                  }
+                ];
+              };
+            }
+            # The only writer of the store (gVisor keeps file locks inside one sandbox). The code of the builds is the
+            # code of the agent: gVisor and no credential, as a session pod.
+            {
+              apiVersion = "apps/v1";
+              kind = "Deployment";
+              metadata = meta "happiest-nix-${user}" "nix" userLabel;
+              spec = {
+                replicas = 1;
+                strategy.type = "Recreate";
+                selector.matchLabels = nixSelector user;
+                template = {
+                  metadata.labels = nixSelector user;
+                  spec = {
+                    serviceAccountName = "happier-session";
+                    automountServiceAccountToken = false;
+                    enableServiceLinks = false;
+                    securityContext = {
+                      runAsNonRoot = true;
+                      runAsUser = 1000;
+                      runAsGroup = 1000;
+                      fsGroup = 1000;
+                      seccompProfile.type = "RuntimeDefault";
+                    };
+                    initContainers = [
+                      {
+                        name = "seed";
+                        image = ref sessionImage;
+                        imagePullPolicy = "Never";
+                        command = [
+                          "/bin/happiest-nix-seed"
+                          "/pvc"
+                        ];
+                        inherit (nixCfg) resources;
+                        securityContext = restricted;
+                        volumeMounts = [
+                          {
+                            name = "nix";
+                            mountPath = "/pvc";
+                          }
+                          {
+                            name = "tmp";
+                            mountPath = "/tmp";
+                          }
+                        ];
+                      }
+                    ];
+                    containers = [
+                      {
+                        name = "nix";
+                        image = ref sessionImage;
+                        imagePullPolicy = "Never";
+                        command = [
+                          "/bin/happiest-nix"
+                          "serve"
+                          "--listen"
+                          ":${toString nixPort}"
+                          "--"
+                          "/bin/nix-daemon"
+                          "--stdio"
+                          "--force-untrusted"
+                        ];
+                        env = [ (env "TMPDIR" "/tmp") ];
+                        ports = [
+                          {
+                            name = "nix";
+                            containerPort = nixPort;
+                          }
+                        ];
+                        readinessProbe = {
+                          tcpSocket.port = nixPort;
+                          periodSeconds = 5;
+                        };
+                        inherit (nixCfg) resources;
+                        securityContext = restricted;
+                        volumeMounts = [
+                          {
+                            name = "nix";
+                            mountPath = "/nix";
+                            subPath = "nix";
+                          }
+                          # The GC roots of nix-direnv point into the workspaces: the builder must see them.
+                          {
+                            name = "workspaces";
+                            mountPath = "/workspaces";
+                            readOnly = true;
+                          }
+                          {
+                            name = "tmp";
+                            mountPath = "/tmp";
+                          }
+                        ];
+                      }
+                    ];
+                    volumes = [
+                      {
+                        name = "nix";
+                        persistentVolumeClaim.claimName = nixClaim;
+                      }
+                      {
+                        name = "workspaces";
+                        persistentVolumeClaim.claimName = ws;
+                      }
+                      {
+                        name = "tmp";
+                        emptyDir = { };
+                      }
+                    ];
+                  }
+                  // lib.optionalAttrs (runtimeClass != "") { runtimeClassName = runtimeClass; };
+                };
+              };
+            }
+            {
+              apiVersion = "networking.k8s.io/v1";
+              kind = "NetworkPolicy";
+              metadata = meta "nix-${user}" "nix" userLabel;
+              spec = {
+                podSelector.matchLabels = nixSelector user;
+                policyTypes = [ "Ingress" ];
+                ingress = [
+                  {
+                    from = [ { podSelector.matchLabels = sessionSelector user; } ];
+                    ports = [
+                      {
+                        protocol = "TCP";
+                        port = nixPort;
+                      }
+                    ];
+                  }
+                ];
+              };
+            }
+          ];
         in
         [
           {
@@ -301,7 +500,12 @@ let
                           (env "HAPPIEST_CLAUDE_CLAIM" claude)
                           (env "HAPPIEST_CLAUDE_ROOT" "/claude-sessions")
                           (env "HAPPIEST_SESSION_RESOURCES" (builtins.toJSON sessionResources))
-                          (env "HAPPIEST_SESSION_ENV" (builtins.toJSON sessionEnv))
+                          (env "HAPPIEST_SESSION_ENV" (builtins.toJSON allSessionEnv))
+                          (env "HAPPIEST_GIT_HOSTS" (builtins.toJSON gitHosts))
+                        ]
+                        ++ lib.optionals nixCfg.enable [
+                          (env "HAPPIEST_NIX_CLAIM" nixClaim)
+                          (env "HAPPIEST_NIX_SEED_MARKER" "/nix-user/nix/var/happiest/seeded/${sessionImage.nixSeedId}")
                         ];
                         resources = daemonResources;
                         securityContext = restricted;
@@ -323,7 +527,13 @@ let
                             mountPath = "/tmp";
                           }
                           run
-                        ];
+                        ]
+                        # Only to see the marker of the builder (HAPPIEST_NIX_SEED_MARKER).
+                        ++ lib.optional nixCfg.enable {
+                          name = "nix";
+                          mountPath = "/nix-user";
+                          readOnly = true;
+                        };
                       })
                       {
                         name = "proxy";
@@ -337,6 +547,16 @@ let
                           reapGrace
                           "--claude-token-file"
                           "/var/run/happiest/claude/token"
+                        ]
+                        ++ lib.optionals (gitHosts != [ ]) [
+                          "--git-hosts"
+                          (builtins.toJSON gitHosts)
+                          "--git-push-prefix"
+                          gitPushPrefix
+                        ]
+                        ++ lib.optionals metricsOn [
+                          "--metrics-listen"
+                          ":${toString metricsPort}"
                         ]
                         ++ lib.optionals portalCfg.enable [
                           "--portal-listen"
@@ -353,6 +573,10 @@ let
                         ++ lib.optional portalCfg.enable {
                           name = "pairing";
                           containerPort = portalPort;
+                        }
+                        ++ lib.optional metricsOn {
+                          name = "metrics";
+                          containerPort = metricsPort;
                         };
                         resources = proxyResources;
                         securityContext = restricted;
@@ -389,6 +613,15 @@ let
                       name = "run";
                       emptyDir = { };
                     }
+                  ]
+                  ++ lib.optional nixCfg.enable {
+                    name = "nix";
+                    persistentVolumeClaim = {
+                      claimName = nixClaim;
+                      readOnly = true;
+                    };
+                  }
+                  ++ [
                     {
                       name = "claude-token";
                       secret = {
@@ -435,7 +668,16 @@ let
                     }
                   ];
                 }
-              ];
+              ]
+              ++ lib.optional nixCfg.enable {
+                to = [ { podSelector.matchLabels = nixSelector user; } ];
+                ports = [
+                  {
+                    protocol = "TCP";
+                    port = nixPort;
+                  }
+                ];
+              };
             };
           }
           # The daemon pod: the proxy only for the session pods of its user. Egress stays open: Happier needs its
@@ -458,6 +700,16 @@ let
                   ];
                 }
               ]
+              # The metrics port: only the namespace of the scraper.
+              ++ lib.optional metricsOn {
+                from = [ { namespaceSelector.matchLabels."kubernetes.io/metadata.name" = metricsNamespace; } ];
+                ports = [
+                  {
+                    protocol = "TCP";
+                    port = metricsPort;
+                  }
+                ];
+              }
               # The pairing port: only the portal (plan 02, "Portal").
               ++ lib.optional portalCfg.enable {
                 from = [
@@ -476,19 +728,24 @@ let
             };
           }
         ]
-        ++ lib.optional portalCfg.enable {
+        ++ lib.optionals nixCfg.enable nixDocs
+        ++ lib.optional (portalCfg.enable || metricsOn) {
           apiVersion = "v1";
           kind = "Service";
           metadata = meta "happier-daemon" "daemon" userLabel;
           spec = {
             selector = daemonSelector user;
-            ports = [
-              {
+            ports =
+              lib.optional portalCfg.enable {
                 name = "pairing";
                 port = portalPort;
                 targetPort = portalPort;
               }
-            ];
+              ++ lib.optional metricsOn {
+                name = "metrics";
+                port = metricsPort;
+                targetPort = metricsPort;
+              };
           };
         };
 
@@ -786,8 +1043,8 @@ let
               message = "a session pod has one container with the session image";
             }
             {
-              expression = "variables.volumes.all(v, has(v.emptyDir) || (has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName in ['happiest-workspaces-' + variables.user, 'happiest-claude-' + variables.user]))";
-              message = "a session pod has only emptyDir volumes and the PVCs of its user";
+              expression = "variables.volumes.all(v, has(v.emptyDir) || (has(v.persistentVolumeClaim) && (v.persistentVolumeClaim.claimName in ['happiest-workspaces-' + variables.user, 'happiest-claude-' + variables.user] || (v.persistentVolumeClaim.claimName == 'happiest-nix-' + variables.user && v.persistentVolumeClaim.?readOnly.orValue(false) == true))))";
+              message = "a session pod has only emptyDir volumes and the PVCs of its user (the Nix store read-only)";
             }
           ]
           ++ lib.optional (runtimeClass != "") {
@@ -832,6 +1089,10 @@ let
         daemonImage
         sessionImage
       ];
+      # For the scrape configuration of the monitoring addon on dc1 (static targets).
+      metricsTargets = lib.optionals metricsOn (
+        map (u: "happier-daemon.${nsOf u}.svc:${toString metricsPort}") users
+      );
     };
 in
 {

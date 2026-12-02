@@ -38,6 +38,9 @@ type Config struct {
 	// the directory of the session there before the pod starts: else the kubelet makes the subPath as root, and
 	// the session (not root) cannot write to it.
 	ConfigRootLocal string
+	// NixClaim is the /nix store of the user (plan 02, "Environments"): the Nix builder of the user writes it; the
+	// session pod mounts it read-only at /nix. Empty: no store (the session image only).
+	NixClaim string
 
 	RunAsUser    int64
 	ACPPort      int
@@ -46,6 +49,9 @@ type Config struct {
 	Resources    map[string]any // the "resources" of the container
 	Env          map[string]string
 }
+
+// NixSubPath is the directory of the /nix store on its PVC (the builder mounts the PVC at another path to fill it).
+const NixSubPath = "nix"
 
 // Defaults fills empty fields.
 func (c *Config) Defaults() {
@@ -278,6 +284,13 @@ func PodSpec(cfg Config, req runtime.Request) map[string]any {
 			"persistentVolumeClaim": map[string]any{"claimName": cfg.ConfigClaim}})
 	} else {
 		volumes = append(volumes, map[string]any{"name": "claude", "emptyDir": map[string]any{}})
+	}
+	if cfg.NixClaim != "" {
+		// The store of the user also has the closure of the session image (the builder puts it there), thus it can
+		// hide the /nix of the image.
+		mounts = append(mounts, map[string]any{"name": "nix", "mountPath": "/nix", "subPath": NixSubPath, "readOnly": true})
+		volumes = append(volumes, map[string]any{"name": "nix",
+			"persistentVolumeClaim": map[string]any{"claimName": cfg.NixClaim, "readOnly": true}})
 	}
 	if cfg.WorkspacesClaim != "" {
 		mounts = append(mounts, map[string]any{"name": "workspaces", "mountPath": cfg.WorkspacesPath})

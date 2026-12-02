@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,6 +44,13 @@ type Options struct {
 	// ClaudeToken is the setup token from a Happier saved secret (ADR-0014). It goes to the proxy with the
 	// registration, never into the sandbox.
 	ClaudeToken string
+	// GitTokens are the git credentials from saved secrets, by host name (HAPPIEST_GIT_TOKEN_<NAME>). They go to the
+	// proxy with the registration, never into the sandbox.
+	GitTokens map[string]string
+	// GitHosts are the hosts of the route /git/ (the manifest). The sandbox gets only git configuration for them.
+	GitHosts []proxy.GitHost
+	// GitName and GitEmail are the author of the commits of the session.
+	GitName, GitEmail string
 	// StopTimeout limits the removal of the sandbox (Happier sends SIGKILL about 1 s after SIGTERM).
 	StopTimeout time.Duration
 	Log         *slog.Logger
@@ -73,6 +81,9 @@ func Run(ctx context.Context, o Options, stdin io.Reader, stdout io.Writer) (int
 	// proxy puts in the setup token of the user (ADR-0011, ADR-0012). The sandbox never sees the setup token.
 	env["ANTHROPIC_BASE_URL"] = o.ProxyURL + "/model"
 	env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+	for k, v := range GitConfigEnv(o.ProxyURL, o.GitHosts, o.GitName, o.GitEmail) {
+		env[k] = v
+	}
 
 	sb, err := o.Runtime.Start(ctx, runtime.Request{Session: s, Cwd: o.Cwd, Env: env})
 	if err != nil {
@@ -150,10 +161,74 @@ func register(o Options) (Lease, string, error) {
 	if o.Register == nil {
 		return nil, "", errors.New("launch: no registrar")
 	}
-	reg := proxy.Registration{Key: o.Session.Key(), ID: o.Session.ID, Pod: o.Session.PodName(), ClaudeToken: o.ClaudeToken}
+	reg := proxy.Registration{Key: o.Session.Key(), ID: o.Session.ID, Pod: o.Session.PodName(), ClaudeToken: o.ClaudeToken,
+		GitTokens: o.GitTokens}
 	l, err := o.Register(reg)
 	if err != nil {
 		return nil, "", err
 	}
 	return l, l.TokenValue(), nil
+}
+
+// NixClaim gives the PVC of the /nix store for the session pod (plan 02, "Environments"). The store hides the /nix of
+// the session image; thus it is only for the pod when the builder has put the closure of this image into it: the
+// builder writes the marker file then. Without the marker, the result is "" (the session starts without the
+// environment, but it starts).
+func NixClaim(claim, marker string, exists func(path string) bool) string {
+	if claim == "" || marker == "" || !exists(marker) {
+		return ""
+	}
+	return claim
+}
+
+// GitConfigEnv is the git configuration of the session pod (plan 02, "Git"), as GIT_CONFIG_* variables: the URLs of
+// each host go to the route /git/<name>/ of happiest-proxy, and the credential helper gives the session token. No
+// credential of a host is in the pod.
+func GitConfigEnv(proxyURL string, hosts []proxy.GitHost, name, email string) map[string]string {
+	var kv [][2]string
+	for _, h := range hosts {
+		route := proxyURL + "/git/" + h.Name + "/"
+		for _, from := range []string{"https://" + h.Host + "/", "git@" + h.Host + ":", "ssh://git@" + h.Host + "/"} {
+			kv = append(kv, [2]string{"url." + route + ".insteadOf", from})
+		}
+	}
+	if len(hosts) > 0 {
+		// Without a path: git matches a credential URL with a path only with useHttpPath.
+		kv = append(kv, [2]string{"credential." + proxyURL + ".helper",
+			`!f() { if test "$1" = get; then echo username=happiest; echo "password=$HAPPIEST_SESSION_TOKEN"; fi; }; f`})
+	}
+	if name != "" {
+		kv = append(kv, [2]string{"user.name", name})
+	}
+	if email != "" {
+		kv = append(kv, [2]string{"user.email", email})
+	}
+	env := map[string]string{}
+	if len(kv) == 0 {
+		return env
+	}
+	env["GIT_CONFIG_COUNT"] = strconv.Itoa(len(kv))
+	for i, p := range kv {
+		env["GIT_CONFIG_KEY_"+strconv.Itoa(i)] = p[0]
+		env["GIT_CONFIG_VALUE_"+strconv.Itoa(i)] = p[1]
+	}
+	return env
+}
+
+// GitTokensFromEnv takes the variables HAPPIEST_GIT_TOKEN_<NAME> out of environ: the result is by lower-case name,
+// and unset is called for each variable.
+func GitTokensFromEnv(environ []string, unset func(string) error) map[string]string {
+	const prefix = "HAPPIEST_GIT_TOKEN_"
+	t := map[string]string{}
+	for _, kv := range environ {
+		k, v, _ := strings.Cut(kv, "=")
+		if !strings.HasPrefix(k, prefix) || len(k) == len(prefix) {
+			continue
+		}
+		if v = strings.TrimSpace(v); v != "" {
+			t[strings.ToLower(strings.TrimPrefix(k, prefix))] = v
+		}
+		_ = unset(k)
+	}
+	return t
 }

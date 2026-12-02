@@ -16,6 +16,8 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+
+	"github.com/scm2342/happiest/internal/metrics"
 )
 
 // Registration is the first line a launcher sends.
@@ -26,6 +28,9 @@ type Registration struct {
 	// ClaudeToken is the setup token of the user from a Happier saved secret (ADR-0014): the daemon gives it to the
 	// launcher as an environment variable, the launcher gives it here. The registry does not keep it.
 	ClaudeToken string `json:"claudeToken,omitempty"`
+	// GitTokens are the git credentials from saved secrets (HAPPIEST_GIT_TOKEN_<NAME>), by host name. As the Claude
+	// token: for the proxy only.
+	GitTokens map[string]string `json:"gitTokens,omitempty"`
 }
 
 // Entry is one registered session.
@@ -43,6 +48,9 @@ type Registry struct {
 	Log     *slog.Logger
 	// OnClaudeToken gets the Claude token of a registration (Model.SetClaudeToken).
 	OnClaudeToken func(token string)
+	Metrics       *metrics.Registry
+	// OnGitTokens gets the git tokens of a registration (Git.SetGitTokens).
+	OnGitTokens func(tokens map[string]string)
 }
 
 func NewRegistry(log *slog.Logger) *Registry {
@@ -63,6 +71,13 @@ func (r *Registry) Permits(token, key string, port int) bool {
 	defer r.mu.Unlock()
 	e, ok := r.byToken[token]
 	return ok && e.Key == key && e.ports[port]
+}
+
+// Sessions is the number of registered sessions.
+func (r *Registry) Sessions() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.byPod)
 }
 
 // HasPod is true while a launcher holds the registration of the pod.
@@ -144,6 +159,10 @@ func (r *Registry) handle(c net.Conn) {
 		r.OnClaudeToken(tok)
 	}
 	reg.ClaudeToken = ""
+	if len(reg.GitTokens) > 0 && r.OnGitTokens != nil {
+		r.OnGitTokens(reg.GitTokens)
+	}
+	reg.GitTokens = nil
 	e, err := r.add(reg.Registration)
 	if err != nil {
 		_ = enc.Encode(reply{Error: err.Error()})
@@ -154,6 +173,7 @@ func (r *Registry) handle(c net.Conn) {
 		r.Log.Info("session unregistered", "pod", e.Pod, "session", e.ID)
 	}()
 	r.Log.Info("session registered", "pod", e.Pod, "session", e.ID)
+	r.Metrics.Inc("happiest_registrations_total")
 	if err := enc.Encode(reply{Token: e.Token}); err != nil {
 		return
 	}

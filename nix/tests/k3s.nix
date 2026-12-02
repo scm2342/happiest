@@ -98,6 +98,31 @@ let
       } p
     );
     token = podVariant "token" (setSpec { automountServiceAccountToken = true; });
+    nix-ro = podVariant "nix-ro" (
+      p:
+      setSpec {
+        volumes = p.spec.volumes ++ [
+          {
+            name = "nix";
+            persistentVolumeClaim = {
+              claimName = "happiest-nix-${user}";
+              readOnly = true;
+            };
+          }
+        ];
+      } p
+    );
+    nix-rw = podVariant "nix-rw" (
+      p:
+      setSpec {
+        volumes = p.spec.volumes ++ [
+          {
+            name = "nix";
+            persistentVolumeClaim.claimName = "happiest-nix-${user}";
+          }
+        ];
+      } p
+    );
     other-ns = podVariant "other-ns" (
       p:
       p
@@ -112,6 +137,28 @@ let
     );
   };
   daemon = "kubectl -n ${ns} exec deploy/happier-daemon-${user} -c daemon --";
+  # With stdin (to write files into the pod).
+  daemonIn = "kubectl -n ${ns} exec -i deploy/happier-daemon-${user} -c daemon --";
+  # Environments (plan 02): a workspace with a .envrc that builds a tool through the Nix builder of the user (no
+  # network: a derivation without nixpkgs), and one with a .envrc that fails.
+  envrc = pkgs.writeText "envrc" ''
+    export HAPPIEST_ENV_TEST=from-envrc
+    nix build --out-link .direnv/envtool --impure --file ./tool.nix
+    PATH_add "$PWD/.direnv/envtool/bin"
+  '';
+  toolNix = pkgs.writeText "tool.nix" ''
+    derivation {
+      name = "envtool";
+      system = builtins.currentSystem;
+      builder = "/bin/sh";
+      PATH = "/bin";
+      args = [ "-c" "mkdir -p $out/bin; echo '#!/bin/sh' > $out/bin/envtool; echo 'echo tool-ok' >> $out/bin/envtool; chmod +x $out/bin/envtool" ];
+    }
+  '';
+  badEnvrc = pkgs.writeText "bad-envrc" ''
+    echo "this .envrc fails" >&2
+    exit 3
+  '';
 
   # gVisor as a containerd runtime of k3s, as ~/nixos-config modules/nixos/gvisor.nix does it on dc1.
   runscConfig = pkgs.writeText "runsc.toml" ''
@@ -182,12 +229,15 @@ pkgs.testers.runNixOSTest {
   nodes.machine = {
     virtualisation = {
       memorySize = 4096;
-      diskSize = 8192;
+      diskSize = 12288;
       cores = 4;
     };
+    # git-test-server on the VM, for the pods (the proxy in the daemon pod).
+    networking.firewall.allowedTCPPorts = [ 48010 ];
     environment.systemPackages = [
       pkgs.kubectl
       happiest
+      pkgs.git
       pkgs.jq
       pkgs.curl
     ];
@@ -243,10 +293,10 @@ pkgs.testers.runNixOSTest {
             print(f"no JSON (rc {rc}): {out}")
             return {"error": "no JSON", "replies": []}
 
-    def start_held(session_id):
+    def start_held(session_id, cwd="/workspaces/p1", env=""):
         # stdin stays open (sleep), as Happier keeps the pipe open while a session runs. All output away from
         # kubectl exec, else it waits for the background processes.
-        cmd = (f"cd /workspaces/p1 && (sleep 3600 </dev/null 2>/dev/null | HAPPIER_SESSION_ID={session_id}"
+        cmd = (f"cd {cwd} && (sleep 3600 </dev/null 2>/dev/null | {env} HAPPIER_SESSION_ID={session_id}"
                f" happiest-launch >/dev/null 2>/tmp/{session_id}.log & echo $! > /tmp/{session_id}.pid)"
                " </dev/null >/dev/null 2>&1")
         machine.succeed(f"${daemon} sh -c {shlex.quote(cmd)}")
@@ -266,11 +316,17 @@ pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds(
         "kubectl -n ${ns} rollout status deploy/happier-daemon-${user} --timeout=10s", timeout=400)
     daemon_ip = pods("app.kubernetes.io/component=daemon")[0]["status"]["podIP"]
+    # The Nix builder of the user puts the closure of the session image into the store of the user; then the
+    # launcher mounts the store into the session pods (plan 02, "Environments").
+    machine.wait_until_succeeds(
+        "kubectl -n ${ns} rollout status deploy/happiest-nix-${user} --timeout=10s", timeout=400)
+    print(machine.execute("kubectl -n ${ns} logs deploy/happiest-nix-${user} -c seed")[1])
+    nix_ip = pods("app.kubernetes.io/component=nix")[0]["status"]["podIP"]
 
     with subtest("manifest"):
         pvcs = json.loads(machine.succeed("kubectl -n ${ns} get pvc -o json"))["items"]
-        check(all(p["status"]["phase"] == "Bound" for p in pvcs) and len(pvcs) == 3,
-              f"three PVCs bound through local-path: {[p['metadata']['name'] for p in pvcs]}")
+        check(all(p["status"]["phase"] == "Bound" for p in pvcs) and len(pvcs) == 4,
+              f"four PVCs bound through local-path: {[p['metadata']['name'] for p in pvcs]}")
         nss = machine.succeed("kubectl get ns -l app.kubernetes.io/name=happiest,app.kubernetes.io/component=namespace -o name").split()
         check(sorted(nss) == ["namespace/${otherNs}", "namespace/${ns}"], f"a namespace for each user: {nss}")
         out = machine.succeed("happiest status 2>&1 || true")
@@ -282,9 +338,11 @@ pkgs.testers.runNixOSTest {
             return machine.execute(f"kubectl {shlex.quote('${daemonAs}')} create --dry-run=server -f {case} 2>&1")
         rc, out = create("${policyCases.ok}")
         check(rc == 0, f"the daemon can make a session pod: {out.strip()}")
+        rc, out = create("${policyCases.nix-ro}")
+        check(rc == 0, f"a session pod can mount the Nix store of its user read-only: {out.strip()}")
         for name, case in [("no-gvisor", "${policyCases.no-gvisor}"), ("secret-volume", "${policyCases.secret-volume}"),
                            ("other-image", "${policyCases.other-image}"), ("other-pvc", "${policyCases.other-pvc}"),
-                           ("token", "${policyCases.token}")]:
+                           ("token", "${policyCases.token}"), ("nix-rw", "${policyCases.nix-rw}")]:
             rc, out = create(case)
             check(rc != 0 and "happiest-session-pods" in out, f"the policy refuses a pod ({name}): {out.strip()[:160]}")
         rc, out = create("${policyCases.other-ns}")
@@ -373,6 +431,10 @@ pkgs.testers.runNixOSTest {
         check(rc != 0, "an other pod cannot reach happiest-proxy")
         rc, _ = machine.execute(f"kubectl -n ${ns} exec intruder -- nc -z -w 3 {daemon_ip} 7003")
         check(rc != 0, "an other pod cannot reach the pairing port")
+        rc, _ = machine.execute(f"kubectl -n ${ns} exec intruder -- nc -z -w 3 {nix_ip} 7004")
+        check(rc != 0, "an other pod cannot reach the Nix builder")
+        rc, _ = machine.execute(f"kubectl -n ${ns} exec intruder -- nc -z -w 3 {daemon_ip} 7005")
+        check(rc != 0, "an other pod cannot reach the metrics port")
 
     # The portal of ADR-0014 (plan 02, "Portal"), without Envoy and Keycloak: it reaches the pairing port of a
     # daemon through its Service; nothing else does; without a token it shows nothing.
@@ -390,6 +452,114 @@ pkgs.testers.runNixOSTest {
         rc, _ = machine.execute(f"kubectl -n ${ns} exec intruder -- nc -z -w 3 {portal_ip} 8080")
         check(rc != 0, "only the Envoy namespace reaches the portal (not a pod of a user)")
         machine.succeed("kubectl -n ${ns} delete pod intruder --wait=false")
+
+    with subtest("environments"):
+        out = machine.succeed("${daemon} ls /nix-user/nix/var/happiest/seeded").strip()
+        check(out.endswith("-closure-info"), f"the builder wrote the marker of the session image: {out}")
+        machine.succeed("${daemon} mkdir -p /workspaces/env1/sub /workspaces/env2")
+        machine.succeed("${daemonIn} sh -c 'cat > /workspaces/env1/.envrc' < ${envrc}")
+        machine.succeed("${daemonIn} sh -c 'cat > /workspaces/env1/tool.nix' < ${toolNix}")
+        machine.succeed("${daemonIn} sh -c 'cat > /workspaces/env2/.envrc' < ${badEnvrc}")
+
+        def env_state(pod):
+            for _ in range(600):
+                for state in ("ready", "failed", "none"):
+                    if machine.execute(f"kubectl -n ${ns} exec {pod} -- test -e /tmp/happiest-env/{state}")[0] == 0:
+                        return state
+                time.sleep(1)
+            return "timeout"
+
+        def in_session(pod, command):
+            return machine.execute(f"kubectl -n ${ns} exec {pod} -- bash -c {shlex.quote(command)} 2>&1")
+
+        # A build in the builder pod itself (gVisor; the patch of Nix for its pseudoterminal, nix/images.nix).
+        rc, out = machine.execute("kubectl -n ${ns} exec deploy/happiest-nix-${user} -c nix -- sh -c "
+                                  + shlex.quote("cd /tmp && HOME=/tmp nix build --impure --no-link --print-out-paths --expr "
+                                  + "'derivation { name = \"diag\"; system = builtins.currentSystem; builder = \"/bin/sh\"; PATH = \"/bin\"; args = [ \"-c\" \"echo hi > $out\" ]; }' 2>/dev/null"))
+        check(rc == 0 and out.strip().startswith("/nix/store/"), f"a build in the builder pod under gVisor: {out.strip()[-160:]}")
+        # The session starts in a sub folder: direnv finds the .envrc above it.
+        start_held("env1", "/workspaces/env1/sub")
+        pod = pods("happiest.dev/session=env1")[0]["metadata"]["name"]
+        state = env_state(pod)
+        print(in_session(pod, "cat /tmp/happiest-env/log; cat /tmp/happiest-nix.log")[1])
+        print(machine.execute("kubectl -n ${ns} logs deploy/happiest-nix-${user} -c nix --tail=30")[1])
+        check(state == "ready", f"the environment of .envrc is ready: {state}")
+        rc, out = in_session(pod, '. "$CLAUDE_ENV_FILE"; envtool; echo "$HAPPIEST_ENV_TEST"')
+        check(rc == 0 and out.split() == ["tool-ok", "from-envrc"],
+              f"a Bash command of Claude gets the tool and the variable of .envrc: {out.strip()!r}")
+        rc, out = in_session(pod, "touch /nix/store/x")
+        check(rc != 0, f"the session pod cannot write the store: {out.strip()[:80]}")
+        rc, out = in_session(pod, "readlink -f /workspaces/env1/.direnv/envtool")
+        check(rc == 0 and out.strip().startswith("/nix/store/"), f"the GC root of the tool is in the workspace: {out.strip()}")
+        roots = machine.execute("kubectl -n ${ns} exec deploy/happiest-nix-${user} -- ls /nix/var/nix/gcroots/auto")[1].split()
+        check(len(roots) >= 1, f"the builder knows the root in the workspace: {roots}")
+        machine.succeed("${daemon} sh -c 'kill -TERM $(cat /tmp/env1.pid)'")
+        gone("happiest.dev/session=env1", 30)
+
+        start_held("env2", "/workspaces/env2")
+        pod = pods("happiest.dev/session=env2")[0]["metadata"]["name"]
+        state = env_state(pod)
+        check(state == "failed", f"a .envrc that fails: {state}")
+        rc, out = in_session(pod, '. "$CLAUDE_ENV_FILE"; echo cmd-ok')
+        check(rc == 0 and "cmd-ok" in out and "failed" in out,
+              f"the session works, and a command tells that the environment failed: {out.strip()!r}")
+        ready = machine.execute(f"curl -sf -m 3 http://{pods('happiest.dev/session=env2')[0]['status']['podIP']}:7002/ready")[0]
+        check(ready == 0, "the session pod stays ready")
+        machine.succeed("${daemon} sh -c 'kill -TERM $(cat /tmp/env2.pid)'")
+        gone("happiest.dev/session=env2", 30)
+
+        start_held("env0")
+        pod = pods("happiest.dev/session=env0")[0]["metadata"]["name"]
+        check(env_state(pod) == "none", "a workspace without .envrc gets nothing (question 34)")
+        machine.succeed("${daemon} sh -c 'kill -TERM $(cat /tmp/env0.pid)'")
+        gone("happiest.dev/session=env0", 30)
+
+    # Git through happiest-proxy (plan 02, "Git"; questions 35 to 37): the token from a saved secret goes to the proxy,
+    # the session pod has only git configuration, and the push filter permits only refs/heads/happiest/.
+    with subtest("git"):
+        machine.succeed("mkdir -p /srv/git && git init -q --bare -b main /srv/git/repo.git"
+                        " && git -C /srv/git/repo.git config http.receivepack true"
+                        " && git clone -q /srv/git/repo.git /tmp/seed && cd /tmp/seed && echo hi > README"
+                        " && git add README && git -c user.name=t -c user.email=t@t commit -qm init && git push -q origin HEAD:main")
+        machine.succeed("systemd-run --unit git-test-server git-test-server --listen :48010 --root /srv/git"
+                        " --user tester --token gitea-secret --git ${pkgs.git}/bin/git")
+        machine.wait_until_succeeds("curl -sf -u tester:gitea-secret 'http://127.0.0.1:48010/repo.git/info/refs?service=git-upload-pack' >/dev/null")
+
+        def git_in(pod, command):
+            return machine.execute(f"kubectl -n ${ns} exec {pod} -- bash -c {shlex.quote(command)} 2>&1")
+
+        start_held("git0", env="")
+        pod = pods("happiest.dev/session=git0")[0]["metadata"]["name"]
+        rc, out = git_in(pod, "cd /tmp && git clone https://git.test/repo.git r0")
+        check(rc != 0 and "HAPPIEST_GIT_TOKEN_TEST" in out, f"without a saved secret: a clear message: {out.strip()[-200:]}")
+        machine.succeed("${daemon} sh -c 'kill -TERM $(cat /tmp/git0.pid)'")
+        gone("happiest.dev/session=git0", 30)
+
+        start_held("git1", env="HAPPIEST_GIT_TOKEN_TEST=tester:gitea-secret")
+        pod = pods("happiest.dev/session=git1")[0]["metadata"]["name"]
+        rc, out = git_in(pod, "cd /tmp && git clone -q https://git.test/repo.git r && cat r/README")
+        check(rc == 0 and out.strip().endswith("hi"), f"clone through the proxy with the token of the user: {out.strip()[-200:]}")
+        rc, out = git_in(pod, "cd /tmp/r && git checkout -qb happiest/t && echo x > f && git add f"
+                              " && git commit -qm t && git log -1 --format=%an/%ae && git push -q origin happiest/t")
+        check(rc == 0 and "${user}/${user}@happiest" in out, f"commit and push to happiest/t: {out.strip()[-200:]}")
+        rc, out = git_in(pod, "cd /tmp/r && git push origin HEAD:main")
+        check(rc != 0 and "push refused for refs/heads/main" in out, f"the push filter refuses main: {out.strip()[-200:]}")
+        rc, out = git_in(pod, "cd /tmp/r && git push origin HEAD:refs/tags/v1")
+        check(rc != 0 and "push refused" in out, f"the push filter refuses a tag: {out.strip()[-120:]}")
+        branches = machine.succeed("git -C /srv/git/repo.git for-each-ref --format='%(refname)'").split()
+        check(sorted(branches) == ["refs/heads/happiest/t", "refs/heads/main"], f"the host has main and happiest/t only: {branches}")
+        rc, out = git_in(pod, "env; cat /proc/1/environ 2>/dev/null | tr '\\0' '\\n'")
+        check("gitea-secret" not in out, "the session pod does not have the git token")
+        status = machine.succeed("${daemon} wget -qO- http://127.0.0.1:7001/status")
+        check('"gitTokens":["test"]' in status and "gitea-secret" not in status, f"/status names the host, not the token: {status.strip()}")
+        machine.succeed("${daemon} sh -c 'kill -TERM $(cat /tmp/git1.pid)'")
+        gone("happiest.dev/session=git1", 30)
+        print(machine.execute("journalctl -u git-test-server --no-pager | tail -20")[1])
+        mx = machine.succeed("${daemon} wget -qO- http://127.0.0.1:7005/metrics")
+        print(mx)
+        check('happiest_git_requests_total{host="test",result="refused_push",user="${user}"} 2' in mx
+              and 'result="git-receive-pack"' in mx and 'happiest_claude_token{user="${user}"} 1' in mx,
+              "the metrics count the git requests and show the Claude token")
 
     with subtest("SIGTERM"):
         t0 = time.time()
@@ -440,7 +610,7 @@ pkgs.testers.runNixOSTest {
             return {p["spec"]["claimRef"]["name"]: p for p in out
                     if p["spec"].get("claimRef", {}).get("namespace") == "${ns}"}
         before = pvs()
-        check(len(before) == 3, f"three volumes of the user: {sorted(before)}")
+        check(len(before) == 4, f"four volumes of the user: {sorted(before)}")
         check(all(p["spec"]["persistentVolumeReclaimPolicy"] == "Retain" for p in before.values()),
               "the StorageClass of happiest gives the volumes the reclaim policy Retain")
         paths = {c: p["spec"].get("hostPath", {}).get("path") or p["spec"].get("local", {}).get("path")

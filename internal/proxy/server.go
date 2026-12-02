@@ -20,7 +20,15 @@ const SessionHeader = "X-Happiest-Session"
 
 // Handler serves the routes for session pods. model can be nil (no /model route).
 func Handler(reg *Registry, model *Model, log *slog.Logger) http.Handler {
+	return HandlerWithGit(reg, model, nil, log)
+}
+
+// HandlerWithGit also serves /git/ (plan 02, "Git") when git is not nil.
+func HandlerWithGit(reg *Registry, model *Model, git *Git, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
+	if git != nil {
+		mux.Handle("/git/", git)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	if model != nil {
 		mux.Handle("/model/", model)
@@ -39,9 +47,11 @@ func mcp(reg *Registry, log *slog.Logger, w http.ResponseWriter, r *http.Request
 	token := r.Header.Get(SessionHeader)
 	if err != nil || token == "" || !reg.Permits(token, key, port) {
 		log.Warn("mcp refused", "key", key, "port", r.PathValue("port"), "token", token != "")
+		reg.Metrics.Inc("happiest_mcp_requests_total", "result", "refused")
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	reg.Metrics.Inc("happiest_mcp_requests_total", "result", "ok")
 	prefix := "/mcp/" + key + "/" + strconv.Itoa(port)
 	target := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(port)}
 	rp := &httputil.ReverseProxy{
@@ -113,6 +123,7 @@ func (rp *Reaper) Once(ctx context.Context) ([]string, error) {
 			continue
 		}
 		rp.Log.Info("reaped", "pod", name, "reason", why)
+		rp.Registry.Metrics.Inc("happiest_reaped_pods_total", "reason", why)
 		deleted = append(deleted, name)
 	}
 	return deleted, nil

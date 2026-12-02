@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -182,5 +183,65 @@ func TestClaudeTokenGoesToTheProxy(t *testing.T) {
 		if strings.Contains(v, "oat01") {
 			t.Fatalf("the token is in the env of the session pod: %s", k)
 		}
+	}
+}
+
+func TestNixClaimNeedsTheMarker(t *testing.T) {
+	has := func(p string) bool { return p == "/nix-user/var/happiest/seeded/abc" }
+	cases := []struct{ claim, marker, want string }{
+		{"happiest-nix-u", "/nix-user/var/happiest/seeded/abc", "happiest-nix-u"},
+		{"happiest-nix-u", "/nix-user/var/happiest/seeded/old", ""},
+		{"happiest-nix-u", "", ""},
+		{"", "/nix-user/var/happiest/seeded/abc", ""},
+	}
+	for _, c := range cases {
+		if got := NixClaim(c.claim, c.marker, has); got != c.want {
+			t.Errorf("NixClaim(%q, %q) = %q, want %q", c.claim, c.marker, got, c.want)
+		}
+	}
+}
+
+func TestGitConfigEnv(t *testing.T) {
+	env := GitConfigEnv("http://10.0.0.5:7001", []proxy.GitHost{{Name: "gitlab", Host: "gitlab.com"}}, "Sven", "s@example.org")
+	got := map[string]string{}
+	for i := 0; ; i++ {
+		k, ok := env["GIT_CONFIG_KEY_"+strconv.Itoa(i)]
+		if !ok {
+			break
+		}
+		got[k+"="+env["GIT_CONFIG_VALUE_"+strconv.Itoa(i)]] = "x"
+	}
+	if env["GIT_CONFIG_COUNT"] != strconv.Itoa(len(got)) {
+		t.Fatalf("count %s, %d pairs", env["GIT_CONFIG_COUNT"], len(got))
+	}
+	for _, want := range []string{
+		"url.http://10.0.0.5:7001/git/gitlab/.insteadOf=https://gitlab.com/",
+		"url.http://10.0.0.5:7001/git/gitlab/.insteadOf=git@gitlab.com:",
+		"user.name=Sven",
+		"user.email=s@example.org",
+	} {
+		if got[want] == "" {
+			t.Errorf("missing %s in %v", want, got)
+		}
+	}
+	for k := range got {
+		if strings.Contains(k, "token") && !strings.Contains(k, "HAPPIEST_SESSION_TOKEN") {
+			t.Errorf("a token in the git configuration: %s", k)
+		}
+	}
+	if e := GitConfigEnv("http://p", nil, "", ""); len(e) != 0 {
+		t.Errorf("no hosts, no author: %v", e)
+	}
+}
+
+func TestGitTokensFromEnv(t *testing.T) {
+	var unset []string
+	got := GitTokensFromEnv([]string{"HAPPIEST_GIT_TOKEN_GITLAB=glpat-1", "HAPPIEST_GIT_TOKEN_GITEA= sven:t ",
+		"HAPPIEST_GIT_TOKEN_=x", "PATH=/bin"}, func(k string) error { unset = append(unset, k); return nil })
+	if len(got) != 2 || got["gitlab"] != "glpat-1" || got["gitea"] != "sven:t" {
+		t.Fatalf("tokens %v", got)
+	}
+	if len(unset) != 2 {
+		t.Fatalf("unset %v", unset)
 	}
 }
