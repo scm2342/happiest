@@ -50,6 +50,7 @@
           happier = inputs'.mypackages.packages.happier;
           happierServer = config.packages.happier-server;
           happiest = config.packages.happiest;
+          daemonEntry = config.packages.happiest-daemon-entry;
         };
 
         # What the auto-deploy of k3s does with objects that go away from a manifest (happiest remove, plan 02).

@@ -32,6 +32,8 @@ func main() {
 	upstream := flag.String("model-upstream", "https://api.anthropic.com", "the Anthropic API")
 	var extra pathList
 	flag.Var(&extra, "model-allow-path", "an upstream path that /model also permits (repeat)")
+	portalListen := flag.String("portal-listen", "", "address for the portal (GET /pairing), for example :7003; empty: off")
+	pairingFile := flag.String("pairing-file", "/run/happiest/pairing.json", "the pairing state of the daemon (written by its start script)")
 	status := flag.Bool("status", false, "print GET /status of the running proxy (for `happiest login`) and exit")
 	flag.Parse()
 	if *status {
@@ -44,7 +46,11 @@ func main() {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil)).With("component", "happiest-proxy")
 	model := &proxy.Model{TokenFile: *tokenFile, Upstream: u, Paths: append(append([]string{}, proxy.DefaultModelPaths...), extra...), Log: log}
-	if err := run(log, model, *listen, *socket, *reapEvery, *reapGrace); err != nil {
+	var pairing *proxy.Pairing
+	if *portalListen != "" {
+		pairing = &proxy.Pairing{File: *pairingFile, Model: model, Log: log}
+	}
+	if err := run(log, model, pairing, *listen, *portalListen, *socket, *reapEvery, *reapGrace); err != nil {
 		log.Error("proxy failed", "err", err)
 		os.Exit(1)
 	}
@@ -55,7 +61,8 @@ type pathList []string
 func (p *pathList) String() string     { return strings.Join(*p, ",") }
 func (p *pathList) Set(v string) error { *p = append(*p, v); return nil }
 
-func run(log *slog.Logger, model *proxy.Model, listen, socket string, reapEvery, reapGrace time.Duration) error {
+func run(log *slog.Logger, model *proxy.Model, pairing *proxy.Pairing, listen, portalListen, socket string,
+	reapEvery, reapGrace time.Duration) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
@@ -99,8 +106,23 @@ func run(log *slog.Logger, model *proxy.Model, listen, socket string, reapEvery,
 	}
 
 	srv := &http.Server{Addr: listen, Handler: proxy.Handler(reg, model, log), ReadHeaderTimeout: 10 * time.Second}
+	// The port for the portal is separate: the NetworkPolicy admits only the portal to it, and only session pods to
+	// the other port.
+	var portal *http.Server
+	if pairing != nil {
+		portal = &http.Server{Addr: portalListen, Handler: pairing, ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			log.Info("portal port", "addr", portalListen)
+			if err := portal.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+				log.Error("portal port", "err", err)
+			}
+		}()
+	}
 	go func() {
 		<-ctx.Done()
+		if portal != nil {
+			_ = portal.Close()
+		}
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutdown)

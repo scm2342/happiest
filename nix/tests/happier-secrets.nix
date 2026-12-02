@@ -7,6 +7,7 @@
   happier,
   happierServer,
   happiest,
+  daemonEntry,
 }:
 let
   secretValue = "happiest-test-secret-0815";
@@ -45,6 +46,11 @@ pkgs.testers.runNixOSTest {
       isNormalUser = true;
       uid = 1000;
     };
+    # bob: a daemon without login, as a new daemon pod (the start script and the pairing links, ADR-0014).
+    users.users.bob = {
+      isNormalUser = true;
+      uid = 1001;
+    };
     environment.systemPackages = [
       happier
       pkgs.nodejs_22
@@ -66,6 +72,8 @@ pkgs.testers.runNixOSTest {
     };
   };
   testScript = ''
+    import json
+
     def alice(cmd, **kw):
         return machine.succeed(f"su - alice -c '${exports} {cmd}'", **kw)
 
@@ -96,6 +104,20 @@ pkgs.testers.runNixOSTest {
         got = machine.succeed("cat /tmp/got").strip()
         print(f"RESULT hash in the backend: {got}")
         assert got == "${expected}", f"the backend did not get the saved secret (got {got})"
+
+    with subtest("the start script of a new daemon publishes only the pairing links, and starts after the approval"):
+        bob = "HAPPIER_SERVER_URL=http://127.0.0.1:3005 HAPPIER_HOME_DIR=/home/bob/.happier HAPPIER_FEATURE_BUG_REPORTS__ENABLED=0 HAPPIEST_USER=bob HAPPIEST_PAIRING_FILE=/home/bob/run/pairing.json"
+        machine.succeed(f"su - bob -c '{bob} nohup ${daemonEntry}/bin/happiest-daemon-entry > /tmp/bob-entry.log 2>&1 &'")
+        machine.wait_until_succeeds("grep -q waiting /home/bob/run/pairing.json", timeout=120)
+        pairing = json.loads(machine.succeed("cat /home/bob/run/pairing.json"))
+        print(f"RESULT pairing fields: {sorted(pairing)}")
+        assert sorted(pairing) == ["expiresAt", "mobileUrl", "state", "webUrl"], pairing
+        assert "key=" in pairing["webUrl"], pairing["webUrl"]
+        key = pairing["webUrl"].split("key=")[1].split("&")[0]
+        print(alice(f"happier auth approve --public-key {key} --json"))
+        machine.wait_until_succeeds("grep -q loggedIn /home/bob/run/pairing.json", timeout=90)
+        machine.wait_until_succeeds("su - bob -c '" + bob + " happier auth status --json' | grep -q '\"daemonRunning\": *true'", timeout=120)
+        print(machine.succeed("cat /tmp/bob-entry.log"))
 
     with subtest("the secret is not in plain text in the logs, the Happier home or the data of the server"):
         machine.fail("grep -r -a -l '${secretValue}' /tmp/daemon.log /home/alice/.happier /var/lib/happier-server")
