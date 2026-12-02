@@ -95,7 +95,9 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     **Decision (user, 2026-12-02):** one PVC for each workspace (ADR-0015).
 28. ~~**What is in a workspace, and is a backup necessary?**~~
     **Decision (user, 2026-12-02):** a backup and large data are ideas for later (IDEA-0007, IDEA-0008).
-29. **How does a new workspace start?** (02, "Workspaces"; ADR-0015)
+29. ~~**How does a new workspace start?**~~ (02, "Workspaces"; ADR-0015)
+    **Decision (user, 2026-12-02):** A. A command in the terminal of the daemon pod makes the PVC, then a rollout
+    of the daemon pod.
     Happier reads the files in the daemon pod, thus the daemon pod must mount the PVC of each workspace. A pod
     cannot get a new volume while it runs. The user has no access to the cluster (ADR-0014). Options:
     - A. The user makes a workspace with a command in the terminal of the daemon pod (`happiest workspace new

@@ -40,7 +40,8 @@ only for the providers of Happier (Claude, OpenCode, Codex), not for a custom AC
 - Good: each workspace has its own size, and later its own snapshot and backup (IDEA-0007).
 - Good: a kagent agent can refer to the PVC of its workspace.
 - Bad: more objects in the cluster. A new workspace needs a new PVC, and the daemon pod must mount it (Happier reads
-  the files in the daemon pod). How a new workspace starts is question 29.
+  the files in the daemon pod). A new workspace: a command in the terminal of the daemon
+  pod makes the PVC, then a rollout of the daemon pod (question 29). Each new workspace is a short interruption.
 - Risk: with sync, the user and the agent can change the same file at the same time. Syncthing keeps a conflict
   copy; the user must merge it.
 - Risk: the MCP tools of Happier in a session can possibly use file functions of the daemon. Then an agent can

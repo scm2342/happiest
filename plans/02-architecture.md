@@ -218,7 +218,9 @@ kagent agents, use a workspace; it stays when they stop.
 - Files: the Happier app first (browse, edit, upload, download as zip). Git: section "Git".
 - Sync with the laptop, an option for each workspace: Syncthing in the daemon pod, one workspace with one folder on
   the laptop, without `.git`. The pairing with the device ID of Syncthing (the portal shows it, ADR-0014).
-- Open: how a new workspace starts (question 29). To check: whether the MCP tools of Happier in a session can use
+- A new workspace (question 29): the user runs `happiest workspace new <name>` in the terminal of the daemon pod.
+  The daemon makes the PVC (the admission policy limits the StorageClass and the size), then a rollout of its own
+  pod. Running sessions continue with resume. To check: whether the MCP tools of Happier in a session can use
   file functions of the daemon (then an agent can reach other workspaces).
 - Later: backup (IDEA-0007), large data (IDEA-0008).
 
