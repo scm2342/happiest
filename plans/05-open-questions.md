@@ -121,3 +121,9 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
 32. ~~**How do users come into the realm?**~~
     **Decision (user, 2026-12-02):** the admin adds each user in Keycloak (user name = happiest user name, group
     `happiest-users`) and to `users` in Nix. The user sets the password at the first login (02, "Portal").
+33. ~~**Where is the Nix store of the environments (02, "Environments")?**~~
+    **Decision (user, 2026-12-02):** one `/nix` PVC for each user, for all workspaces of the user. Never shared
+    between users.
+34. ~~**What does a workspace without `.envrc` get?**~~
+    **Decision (user, 2026-12-02):** nothing: the session image only. The entry point is the `.envrc` of the
+    workspace (a devShell or other direnv functions).

@@ -229,6 +229,32 @@ kagent agents, use a workspace; it stays when they stop.
   file functions of the daemon (then an agent can reach other workspaces).
 - Later: backup (IDEA-0007), large data (IDEA-0008).
 
+## Environments (not built yet)
+
+Questions 33 and 34. The user declares the tools of a workspace in the workspace, with the same file as on the
+laptop: a `.envrc` of direnv. It can use `use flake` (a devShell), `use devenv`, `use mise`, `dotenv` or plain
+`export` lines.
+
+- The session image gets `nix`, `direnv` and `nix-direnv`. The launcher starts the adapter with
+  `direnv exec <session folder> …`. direnv finds the `.envrc` in the session folder or above it, in the workspace.
+  The commands of Claude Code start from the adapter, thus they get the environment.
+- If `.happiest/envrc` exists, it replaces `.envrc` (for an `.envrc` that needs the laptop, for example a password
+  manager).
+- The sandbox does `direnv allow` itself. The check of direnv protects a laptop from a foreign repository; in the
+  sandbox the agent can run all code already.
+- A workspace without `.envrc` gets nothing: the session image only (question 34).
+- If the environment fails, the session starts without it, and the session shows the error.
+- One `/nix` PVC for each user (`happiest-nix-<user>`), for all workspaces of the user (question 33). It is never
+  shared between users. The admission policy must permit it.
+- The PVC hides the `/nix` of the session image (the adapter, Claude Code). An init container copies the closure of
+  the image into the PVC (only the missing paths) and registers it in the database of Nix.
+- After a change of `.envrc`, start a new session, or run `direnv exec . <command>`.
+- Egress: Nix needs cache.nixos.org and, for flake inputs, the git hosts. With the restriction of egress, these
+  go through the proxy.
+- To check first: how long Happier waits for the ACP `initialize`. The first build of a devShell can take minutes.
+  If Happier does not wait, the adapter starts at once and the environment loads in the background.
+- Later: a binary cache on dc1 (IDEA-0009).
+
 ## Git
 
 The user decided: a session may push from the start (question 12), to the hosts Gitea (the private instance of the
@@ -361,6 +387,7 @@ As agentbot:
 | The approval of each tool call (ACP `session/request_permission`) | No: only MCP tools with `requireApproval` |
 | Replay of a session after a reconnect | No |
 | Git through `happiest-proxy` (insteadOf rules in the sandbox) | Probably (git configuration in the image); to check |
+| The environment of the workspace (`direnv exec`, a `/nix` PVC for each user) | Unknown: a start command and a second volume in the pod of the agent; to check |
 
 ## Local backend (ADR-0007, superseded, deleted)
 

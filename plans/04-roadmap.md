@@ -44,6 +44,10 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
 - Workspaces (02, "Workspaces"; ADR-0015): one PVC for each workspace, a session pod mounts only its workspace,
   the start of a new workspace (question 29). Before: check whether the MCP tools of Happier reach the files of the
   daemon.
+- Environments of the workspaces (02, "Environments"; questions 33 and 34): the session pod starts the adapter
+  through `direnv exec`, with the `.envrc` of the workspace (for example `use flake` with a devShell). One `/nix`
+  PVC for each user. Before: check how long Happier waits for the start of the adapter. Later: a binary cache
+  (IDEA-0009).
 - Sync of a workspace with the laptop (Syncthing), as an option.
 - The restriction of egress, with web access through MCP (IDEA-0003, IDEA-0005), when the user wants it.
 - Limits and budgets (`happiest-proxy` can count the model requests of each session).
