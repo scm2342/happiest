@@ -271,7 +271,7 @@ pkgs.testers.runNixOSTest {
         pvcs = json.loads(machine.succeed("kubectl -n ${ns} get pvc -o json"))["items"]
         check(all(p["status"]["phase"] == "Bound" for p in pvcs) and len(pvcs) == 3,
               f"three PVCs bound through local-path: {[p['metadata']['name'] for p in pvcs]}")
-        nss = machine.succeed("kubectl get ns -l app.kubernetes.io/name=happiest -o name").split()
+        nss = machine.succeed("kubectl get ns -l app.kubernetes.io/name=happiest,app.kubernetes.io/component=namespace -o name").split()
         check(sorted(nss) == ["namespace/${otherNs}", "namespace/${ns}"], f"a namespace for each user: {nss}")
         out = machine.succeed("happiest status 2>&1 || true")
         print(out)
@@ -371,6 +371,24 @@ pkgs.testers.runNixOSTest {
         check(rc == 0, "the port listens (control: the node reaches it)")
         rc, _ = machine.execute(f"kubectl -n ${ns} exec intruder -- nc -z -w 3 {daemon_ip} 7001")
         check(rc != 0, "an other pod cannot reach happiest-proxy")
+        rc, _ = machine.execute(f"kubectl -n ${ns} exec intruder -- nc -z -w 3 {daemon_ip} 7003")
+        check(rc != 0, "an other pod cannot reach the pairing port")
+
+    # The portal of ADR-0014 (plan 02, "Portal"), without Envoy and Keycloak: it reaches the pairing port of a
+    # daemon through its Service; nothing else does; without a token it shows nothing.
+    with subtest("portal"):
+        machine.wait_until_succeeds("kubectl -n happiest-portal rollout status deploy/happiest-portal --timeout=10s", timeout=300)
+        rc, out = machine.execute("kubectl -n happiest-portal exec deploy/happiest-portal -- "
+                                  "wget -qO- -T 5 http://happier-daemon.${ns}.svc.cluster.local:7003/pairing")
+        check(rc == 0 and '"state"' in out, f"the portal reaches the pairing port of a daemon: {out.strip()}")
+        rc, out = machine.execute("kubectl -n happiest-portal exec deploy/happiest-portal -- "
+                                  f"wget -qO- -T 5 http://{daemon_ip}:7001/status")
+        check(rc != 0, "the portal cannot reach the proxy port of a daemon")
+        portal_ip = json.loads(machine.succeed("kubectl -n happiest-portal get pods -o json"))["items"][0]["status"]["podIP"]
+        code = machine.succeed(f"curl -s -o /dev/null -w '%{{http_code}}' -m 5 http://{portal_ip}:8080/happiest/").strip()
+        check(code == "401", f"the portal without a token: HTTP {code}")
+        rc, _ = machine.execute(f"kubectl -n ${ns} exec intruder -- nc -z -w 3 {portal_ip} 8080")
+        check(rc != 0, "only the Envoy namespace reaches the portal (not a pod of a user)")
         machine.succeed("kubectl -n ${ns} delete pod intruder --wait=false")
 
     with subtest("SIGTERM"):
@@ -448,7 +466,7 @@ pkgs.testers.runNixOSTest {
             if path:
                 machine.wait_until_fails(f"test -e {path}", timeout=120)
         check(True, "happiest remove deletes the data on the host")
-        rest = machine.succeed("kubectl -n ${ns} get all,pvc,secret,sa,role,rolebinding,networkpolicy,resourcequota "
+        rest = machine.succeed("kubectl -n ${ns} get all,pvc,secret,sa,role,rolebinding,networkpolicy,resourcequota,service "
                                "-l happiest.dev/user=${user} -o name").strip()
         check(rest == "", f"nothing of the user is left: {rest!r}")
 

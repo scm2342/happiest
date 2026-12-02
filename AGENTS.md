@@ -14,7 +14,8 @@ the Happier daemon in the cluster, one gVisor pod for each session, the model, g
 bridge and the proxy in Go, tested on k3s with gVisor in a VM), K0-1 (Happier in the daemon pod on dc1, a session
 from the phone reaches the stub agent), K0-3 (a real Claude session on dc1 works, also the MCP tools of Happier).
 Built, not on dc1 yet: `happiest setup`, `status`, `logout`, `remove`; a namespace for each user with an admission
-policy (ADR-0014). Next: the tokens from Happier saved secrets, Keycloak and the portal, workspaces (plan 04).
+policy (ADR-0014), the Claude token from a Happier saved secret, the portal (Keycloak). Next: the test on dc1,
+workspaces (plan 04).
 - For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
   `~/nixos-config` (the user).
 

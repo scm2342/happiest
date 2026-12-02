@@ -296,7 +296,7 @@ The onboarding without access to the cluster:
 Logout: the user removes the machine and the saved secrets in the app. Removal of a user: the admin
 (`happiest remove`, then the Nix list). The `happiest` CLI is then a tool of the admin.
 
-## Portal (ADR-0014, questions 30 to 32; in work)
+## Portal (ADR-0014, questions 30 to 32)
 
 A small read-only web page for the first Happier login of a daemon, for users without access to the cluster.
 
@@ -317,6 +317,13 @@ A small read-only web page for the first Happier login of a daemon, for users wi
 - The realm: a `KeycloakRealmImport` (realm `happiest`, the groups, the client) in the manifest. The admin makes the
   users (question 32).
 - No QR code (question 19: no Go dependency); the page shows the web link and the link for the mobile app.
+- Built: `cmd/happiest-portal` (standard library only; the daemon image), the option `portal` of
+  `lib.mkK3sManifest` (namespace `happiest-portal`, Deployment, Service, NetworkPolicy, HTTPRoute, SecurityPolicy,
+  KeycloakRealmImport). Tested: unit tests (forged tokens, the own links only), VM test `k3s` (without Envoy and
+  Keycloak: the network rules, 401 without token), VM test `happier-secrets` (the pairing with a real server).
+- Once on dc1, by the admin: in Keycloak, copy the client secret of `happiest-portal` (realm `happiest`) into
+  `kubectl -n happiest-portal create secret generic happiest-portal-oidc --from-literal=client-secret=…`; add each
+  user (user name = happiest user name) to the group `happiest-users`, the admin also to `happiest-admins`.
 
 ## Claude configuration
 

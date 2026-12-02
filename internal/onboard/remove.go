@@ -144,7 +144,7 @@ func (t *Tool) Remove(ctx context.Context, yes bool, in io.Reader) error {
 	if _, err := t.kubectl(ctx, append([]string{"delete", "pvc", "--ignore-not-found", "--wait=false"}, Claims(t.User)...)...); err != nil {
 		return err
 	}
-	if _, err := t.kubectl(ctx, "delete", "serviceaccount,role,rolebinding,networkpolicy,resourcequota,secret,pvc",
+	if _, err := t.kubectl(ctx, "delete", "service,serviceaccount,role,rolebinding,networkpolicy,resourcequota,secret,pvc",
 		"-l", "happiest.dev/user="+t.User, "--ignore-not-found", "--wait=false"); err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func (t *Tool) Remove(ctx context.Context, yes bool, in io.Reader) error {
 }
 
 // userKinds are the kinds of the objects of a user in the namespace (nix/k8s.nix), with the label happiest.dev/user.
-const userKinds = "deployment,pod,serviceaccount,role,rolebinding,networkpolicy,resourcequota,secret,pvc"
+const userKinds = "deployment,pod,service,serviceaccount,role,rolebinding,networkpolicy,resourcequota,secret,pvc"
 
 func (t *Tool) reminders() {
 	t.printf(`Also:

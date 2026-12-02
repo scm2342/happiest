@@ -68,6 +68,9 @@ let
       # Proxy timing (the VM test makes the reaper fast).
       reapInterval ? "30s",
       reapGrace ? "60s",
+      # The portal of ADR-0014 (plan 02, "Portal"; questions 30 to 32). `routes` adds the HTTPRoute and the OIDC
+      # SecurityPolicy of Envoy Gateway, `realm` the KeycloakRealmImport (both need their CRDs; off in the VM test).
+      portal ? { },
       # Tests only: a command instead of the Happier daemon (the VM test has no network for Happier).
       daemonCommand ? null,
     }:
@@ -78,6 +81,32 @@ let
         "app.kubernetes.io/component" = component;
       };
       nsOf = user: "${namespacePrefix}-${user}";
+      portalCfg = {
+        enable = true;
+        namespace = "happiest-portal";
+        host = "dc1.example.org";
+        path = "/happiest";
+        issuer = "https://dc1.example.org/kc/realms/happiest";
+        clientId = "happiest-portal";
+        # The client secret of Keycloak, out of band (question 31): kubectl -n happiest-portal create secret generic
+        # happiest-portal-oidc --from-literal=client-secret=…
+        clientSecret = "happiest-portal-oidc";
+        gateway = {
+          name = "eg";
+          namespace = "envoy";
+          sectionName = "https";
+        };
+        # The namespace of the Envoy proxies (the only ingress of the portal).
+        envoyNamespace = "envoy";
+        routes = true;
+        realm = true;
+        keycloak = {
+          namespace = "keycloak-operator";
+          name = "keycloak";
+        };
+      }
+      // portal;
+      portalPort = 7003;
       # Cluster objects (no namespace).
       clusterMeta = name: component: {
         inherit name;
@@ -309,6 +338,10 @@ let
                           "--claude-token-file"
                           "/var/run/happiest/claude/token"
                         ]
+                        ++ lib.optionals portalCfg.enable [
+                          "--portal-listen"
+                          ":${toString portalPort}"
+                        ]
                         ++ proxyArgs;
                         env = common;
                         ports = [
@@ -316,7 +349,11 @@ let
                             name = "proxy";
                             containerPort = 7001;
                           }
-                        ];
+                        ]
+                        ++ lib.optional portalCfg.enable {
+                          name = "pairing";
+                          containerPort = portalPort;
+                        };
                         resources = proxyResources;
                         securityContext = restricted;
                         volumeMounts = [
@@ -420,10 +457,280 @@ let
                     }
                   ];
                 }
+              ]
+              # The pairing port: only the portal (plan 02, "Portal").
+              ++ lib.optional portalCfg.enable {
+                from = [
+                  {
+                    namespaceSelector.matchLabels."kubernetes.io/metadata.name" = portalCfg.namespace;
+                    podSelector.matchLabels = appLabels "portal";
+                  }
+                ];
+                ports = [
+                  {
+                    protocol = "TCP";
+                    port = portalPort;
+                  }
+                ];
+              };
+            };
+          }
+        ]
+        ++ lib.optional portalCfg.enable {
+          apiVersion = "v1";
+          kind = "Service";
+          metadata = meta "happier-daemon" "daemon" userLabel;
+          spec = {
+            selector = daemonSelector user;
+            ports = [
+              {
+                name = "pairing";
+                port = portalPort;
+                targetPort = portalPort;
+              }
+            ];
+          };
+        };
+
+      portalDocs =
+        let
+          inherit (portalCfg) namespace;
+          meta = name: {
+            inherit name namespace;
+            labels = appLabels "portal";
+          };
+          redirect = "https://${portalCfg.host}${portalCfg.path}/oauth2/callback";
+        in
+        [
+          {
+            apiVersion = "v1";
+            kind = "Namespace";
+            metadata = {
+              name = namespace;
+              labels = appLabels "portal" // {
+                "pod-security.kubernetes.io/enforce" = "restricted";
+                "pod-security.kubernetes.io/enforce-version" = "latest";
+              };
+            };
+          }
+          {
+            apiVersion = "v1";
+            kind = "ServiceAccount";
+            metadata = meta "happiest-portal";
+            # The portal needs no rights in Kubernetes.
+            automountServiceAccountToken = false;
+          }
+          {
+            apiVersion = "apps/v1";
+            kind = "Deployment";
+            metadata = meta "happiest-portal";
+            spec = {
+              replicas = 1;
+              selector.matchLabels = appLabels "portal";
+              template = {
+                metadata.labels = appLabels "portal";
+                spec = {
+                  serviceAccountName = "happiest-portal";
+                  automountServiceAccountToken = false;
+                  enableServiceLinks = false;
+                  securityContext = {
+                    runAsNonRoot = true;
+                    runAsUser = 1000;
+                    runAsGroup = 1000;
+                    seccompProfile.type = "RuntimeDefault";
+                  };
+                  containers = [
+                    {
+                      name = "portal";
+                      image = ref daemonImage;
+                      imagePullPolicy = "Never";
+                      command = [
+                        "/bin/happiest-portal"
+                        "--listen"
+                        ":8080"
+                        "--issuer"
+                        portalCfg.issuer
+                        "--client-id"
+                        portalCfg.clientId
+                        "--users"
+                        (lib.concatStringsSep "," users)
+                        "--namespace-prefix"
+                        namespacePrefix
+                        "--daemon-port"
+                        (toString portalPort)
+                        "--base-path"
+                        portalCfg.path
+                      ];
+                      ports = [
+                        {
+                          name = "http";
+                          containerPort = 8080;
+                        }
+                      ];
+                      readinessProbe.httpGet = {
+                        path = "${portalCfg.path}/healthz";
+                        port = 8080;
+                      };
+                      resources.requests = {
+                        cpu = "10m";
+                        memory = "32Mi";
+                      };
+                      securityContext = restricted;
+                    }
+                  ];
+                };
+              };
+            };
+          }
+          {
+            apiVersion = "v1";
+            kind = "Service";
+            metadata = meta "happiest-portal";
+            spec = {
+              selector = appLabels "portal";
+              ports = [
+                {
+                  name = "http";
+                  port = 80;
+                  targetPort = 8080;
+                }
               ];
             };
           }
-        ];
+          # Only the Envoy proxies reach the portal (they did the OIDC login).
+          {
+            apiVersion = "networking.k8s.io/v1";
+            kind = "NetworkPolicy";
+            metadata = meta "happiest-portal";
+            spec = {
+              podSelector.matchLabels = appLabels "portal";
+              policyTypes = [ "Ingress" ];
+              ingress = [
+                {
+                  from = [
+                    { namespaceSelector.matchLabels."kubernetes.io/metadata.name" = portalCfg.envoyNamespace; }
+                  ];
+                  ports = [
+                    {
+                      protocol = "TCP";
+                      port = 8080;
+                    }
+                  ];
+                }
+              ];
+            };
+          }
+        ]
+        ++ lib.optionals portalCfg.routes [
+          {
+            apiVersion = "gateway.networking.k8s.io/v1";
+            kind = "HTTPRoute";
+            metadata = meta "happiest-portal";
+            spec = {
+              parentRefs = [ portalCfg.gateway ];
+              hostnames = [ portalCfg.host ];
+              rules = [
+                {
+                  matches = [
+                    {
+                      path = {
+                        type = "PathPrefix";
+                        value = portalCfg.path;
+                      };
+                    }
+                  ];
+                  backendRefs = [
+                    {
+                      kind = "Service";
+                      name = "happiest-portal";
+                      port = 80;
+                    }
+                  ];
+                }
+              ];
+            };
+          }
+          {
+            apiVersion = "gateway.envoyproxy.io/v1alpha1";
+            kind = "SecurityPolicy";
+            metadata = meta "happiest-portal";
+            spec = {
+              targetRefs = [
+                {
+                  group = "gateway.networking.k8s.io";
+                  kind = "HTTPRoute";
+                  name = "happiest-portal";
+                }
+              ];
+              oidc = {
+                provider.issuer = portalCfg.issuer;
+                clientID = portalCfg.clientId;
+                clientSecret = {
+                  group = "";
+                  kind = "Secret";
+                  name = portalCfg.clientSecret;
+                };
+                redirectURL = redirect;
+                logoutPath = "${portalCfg.path}/logout";
+                forwardAccessToken = true;
+                scopes = [
+                  "openid"
+                  "profile"
+                ];
+              };
+            };
+          }
+        ]
+        ++ lib.optional portalCfg.realm {
+          apiVersion = "k8s.keycloak.org/v2alpha1";
+          kind = "KeycloakRealmImport";
+          metadata = {
+            name = "happiest";
+            inherit (portalCfg.keycloak) namespace;
+            labels = appLabels "portal";
+          };
+          spec = {
+            keycloakCRName = portalCfg.keycloak.name;
+            # Keycloak imports the realm once, when it does not exist (question 31). The client secret is not here:
+            # Keycloak makes it; the admin copies it into the Secret of the portal.
+            realm = {
+              realm = "happiest";
+              enabled = true;
+              registrationAllowed = false;
+              loginWithEmailAllowed = false;
+              groups = [
+                { name = "happiest-users"; }
+                { name = "happiest-admins"; }
+              ];
+              clients = [
+                {
+                  clientId = portalCfg.clientId;
+                  name = "happiest portal";
+                  protocol = "openid-connect";
+                  publicClient = false;
+                  standardFlowEnabled = true;
+                  directAccessGrantsEnabled = false;
+                  redirectUris = [ redirect ];
+                  webOrigins = [ "https://${portalCfg.host}" ];
+                  protocolMappers = [
+                    {
+                      name = "groups";
+                      protocol = "openid-connect";
+                      protocolMapper = "oidc-group-membership-mapper";
+                      config = {
+                        "claim.name" = "groups";
+                        "full.path" = "false";
+                        "access.token.claim" = "true";
+                        "id.token.claim" = "true";
+                        "userinfo.token.claim" = "true";
+                      };
+                    }
+                  ];
+                }
+              ];
+            };
+          };
+        };
 
       # The pods that a daemon makes (ADR-0014): the daemon pod belongs to its user (the Happier terminal), thus the
       # policy, not the daemon, decides what a session pod can be. It applies to requests of the service accounts
@@ -511,7 +818,8 @@ let
           };
         }
       ]
-      ++ lib.concatMap perUser users;
+      ++ lib.concatMap perUser users
+      ++ lib.optionals portalCfg.enable portalDocs;
 
       file = pkgs.writeText "happiest-k3s.yaml" (lib.concatMapStringsSep "\n---\n" builtins.toJSON docs + "\n");
     in

@@ -142,7 +142,7 @@ func (f *fake) run(_ context.Context, name string, args ...string) ([]byte, erro
 		}
 		f.reclaim()
 		return nil, nil
-	case strings.Contains(line, "delete serviceaccount,role,rolebinding,networkpolicy,resourcequota,secret,pvc -l happiest.dev/user=u"):
+	case strings.Contains(line, "delete service,serviceaccount,role,rolebinding,networkpolicy,resourcequota,secret,pvc -l happiest.dev/user=u"):
 		return nil, nil
 	case strings.Contains(line, "delete secret claude-oauth-u"):
 		f.claudeLoaded = false

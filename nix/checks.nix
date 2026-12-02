@@ -68,6 +68,11 @@
                 "sven"
                 "alice"
               ];
+              # No Envoy Gateway and no Keycloak in the VM: the portal without its route and realm.
+              portal = {
+                routes = false;
+                realm = false;
+              };
               reapInterval = "2s";
               reapGrace = "5s";
               # The VM has no network: fake-anthropic (in the same pod) takes the place of api.anthropic.com.

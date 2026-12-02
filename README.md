@@ -25,6 +25,7 @@ token handling are built and tested in a VM, but no real Claude session has run 
 | Claude Code with your subscription (setup token) through `happiest-proxy`, with the MCP tools of Happier | Works on dc1 (the user, web app, 2026-12-01); the proxy log is not checked yet (K0-3) |
 | A namespace for each user, an admission policy for the pods of a daemon, the StorageClass with `Retain`, quotas (ADR-0014) | Tested 2026-12-02 in the VM with two users; not deployed on dc1 |
 | A saved secret of Happier reaches the launcher (the way for the tokens without cluster access, ADR-0014) | Tested 2026-12-02 in a VM with a self-hosted Happier server |
+| The portal for users without cluster access (Keycloak realm `happiest`, the pairing link of the own daemon, ADR-0014) | Tested 2026-12-02 in VMs without Envoy and Keycloak; the OIDC login is not tested yet |
 | `happiest setup`, `status`, `logout`, `remove` (the onboarding and the reverse, from the laptop) | Unit tests with a fake cluster; `remove` and the data protection (`Retain`) tested in the VM; **not tested on dc1** |
 
 ## Use
