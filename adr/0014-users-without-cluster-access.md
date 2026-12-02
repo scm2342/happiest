@@ -50,8 +50,9 @@ The user needs no kubeconfig, no kubectl and no network access to the API of the
 - Bad: a new component (the portal) and a Keycloak realm.
 - Bad: the proxy knows the tokens only after the first session start after a restart of the daemon pod. That is
   sufficient: only sessions use the tokens.
-- Risk: the delivery of saved secrets to a custom backend is not tested yet. Do a VM test before the other steps.
-  If it fails, this ADR changes.
+- The delivery of saved secrets to a custom backend works (VM test `happier-secrets`, 2026-12-02). The daemon
+  starts the backend command at the first message of a session, not when the session is made; then the variable is
+  there. The secret is not in plain text in the logs of Happier or in the data of the server.
 - Risk: the Happier server stores the saved secrets (encrypted). The root user of dc1 can read all data of all users.
 - The `happiest` CLI becomes a tool of the admin: `status` and `remove` stay; `setup` and `login claude` go away.
 - `happiest setup` and the data protection with the patch of the PVs (questions 18 to 22) are superseded.

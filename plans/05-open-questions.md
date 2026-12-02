@@ -84,7 +84,8 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     **Decision (user, 2026-12-02):** Keycloak (realm `happiest`, groups `happiest-users` and `happiest-admins`); a
     small read-only portal shows the pairing link of the own daemon; the Claude token and the git credentials are
     saved secrets in Happier, given to `happiest-launch` as environment variables. The user needs no kubectl
-    (ADR-0014; 02, "Users"). Open: the VM test that a saved secret reaches a custom backend.
+    (ADR-0014; 02, "Users"). The VM test `happier-secrets`
+    shows that a saved secret reaches a custom backend (2026-12-02).
 25. ~~**How does the user work with the files of a workspace from the laptop?**~~
     **Decision (user, 2026-12-02):** sync, as an option for each workspace (Syncthing in the daemon pod, one
     workspace with one folder on the laptop, without `.git`). The Happier app stays the first way (ADR-0015).

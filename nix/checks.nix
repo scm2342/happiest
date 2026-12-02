@@ -1,7 +1,12 @@
 { self, lib, ... }:
 {
   perSystem =
-    { pkgs, config, ... }:
+    {
+      pkgs,
+      config,
+      inputs',
+      ...
+    }:
     let
       src = ../.;
       goSrc = config.packages.happiest.src;
@@ -38,6 +43,14 @@
           shellcheck -S warning test/*.sh nix/git-hooks/pre-push
           touch $out
         '';
+
+        # A saved secret of Happier reaches a custom ACP backend (plan 04, ADR-0014).
+        happier-secrets = import ./tests/happier-secrets.nix {
+          inherit pkgs;
+          happier = inputs'.mypackages.packages.happier;
+          happierServer = config.packages.happier-server;
+          happiest = config.packages.happiest;
+        };
 
         # What the auto-deploy of k3s does with objects that go away from a manifest (happiest remove, plan 02).
         k3s-prune = import ./tests/k3s-prune.nix { inherit pkgs; };

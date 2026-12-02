@@ -22,6 +22,7 @@
         inputs.devshell.flakeModule
         ./nix/nixpkgs.nix
         ./nix/package.nix
+        ./nix/happier-server.nix
         ./nix/adapter.nix
         ./nix/images.nix
         ./nix/k8s.nix
