@@ -125,8 +125,10 @@ func (t *Tool) Remove(ctx context.Context, yes bool, in io.Reader) error {
 		}
 	}
 
-	// The daemon first: then no launcher makes new session pods, and no pod uses the volumes.
-	if _, err := t.kubectl(ctx, "delete", "deployment", "happier-daemon-"+t.User, "--ignore-not-found", "--wait=false"); err != nil {
+	// The Deployments first (the daemon, the Nix builder): then no launcher makes new session pods, and no pod uses
+	// the volumes. Foreground: the ReplicaSets are gone before the pods are deleted, else they make new pods.
+	if _, err := t.kubectl(ctx, "delete", "deployment", "-l", "happiest.dev/user="+t.User, "--ignore-not-found",
+		"--cascade=foreground", "--timeout=2m"); err != nil {
 		return err
 	}
 	if _, err := t.kubectl(ctx, "delete", "pod", "-l", "happiest.dev/user="+t.User, "--ignore-not-found", "--wait=false"); err != nil {

@@ -8,7 +8,7 @@ import (
 
 // Claims gives the names of the PVCs of a user (nix/k8s.nix).
 func Claims(user string) []string {
-	return []string{"happiest-workspaces-" + user, "happiest-claude-" + user, "happier-home-" + user}
+	return []string{"happiest-workspaces-" + user, "happiest-claude-" + user, "happier-home-" + user, "happiest-nix-" + user}
 }
 
 // Volume is a PV that a PVC of the user has (or had).

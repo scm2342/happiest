@@ -126,7 +126,7 @@ func (f *fake) run(_ context.Context, name string, args ...string) ([]byte, erro
 			objs = append(objs, "secret/claude-oauth-u")
 		}
 		return []byte(strings.Join(objs, "\n")), nil
-	case strings.Contains(line, "delete deployment happier-daemon-u"):
+	case strings.Contains(line, "delete deployment -l happiest.dev/user=u"):
 		f.deployment, f.podRunning = false, false
 		return nil, nil
 	case strings.Contains(line, "delete pod -l happiest.dev/user=u"):
