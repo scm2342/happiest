@@ -229,49 +229,81 @@ kagent agents, use a workspace; it stays when they stop.
   file functions of the daemon (then an agent can reach other workspaces).
 - Later: backup (IDEA-0007), large data (IDEA-0008).
 
-## Environments (not built yet)
+## Environments
 
-Questions 33 and 34 (phase 1). The user declares the tools of a workspace in the workspace, with the same file as on the
-laptop: a `.envrc` of direnv. It can use `use flake` (a devShell), `use devenv`, `use mise`, `dotenv` or plain
-`export` lines.
+Questions 33 and 34 (phase 1). Built and tested in the VM test `k3s`. The user declares the tools of a workspace in
+the workspace, with the same file as on the laptop: a `.envrc` of direnv. It can use `use flake` (a devShell),
+`use devenv`, `use mise`, `dotenv` or plain `export` lines.
 
-- The session image gets `nix`, `direnv` and `nix-direnv`. The launcher starts the adapter with
-  `direnv exec <session folder> …`. direnv finds the `.envrc` in the session folder or above it, in the workspace.
-  The commands of Claude Code start from the adapter, thus they get the environment.
-- If `.happiest/envrc` exists, it replaces `.envrc` (for an `.envrc` that needs the laptop, for example a password
-  manager).
-- The sandbox does `direnv allow` itself. The check of direnv protects a laptop from a foreign repository; in the
-  sandbox the agent can run all code already.
-- A workspace without `.envrc` gets nothing: the session image only (question 34).
-- If the environment fails, the session starts without it, and the session shows the error.
-- One `/nix` PVC for each user (`happiest-nix-<user>`), for all workspaces of the user (question 33). It is never
-  shared between users. The admission policy must permit it.
-- The PVC hides the `/nix` of the session image (the adapter, Claude Code). An init container copies the closure of
-  the image into the PVC (only the missing paths) and registers it in the database of Nix.
-- After a change of `.envrc`, start a new session, or run `direnv exec . <command>`.
-- Egress: Nix needs cache.nixos.org and, for flake inputs, the git hosts. With the restriction of egress, these
-  go through the proxy.
-- To check first: how long Happier waits for the ACP `initialize`. The first build of a devShell can take minutes.
-  If Happier does not wait, the adapter starts at once and the environment loads in the background.
+- The session image has `nix`, `direnv` and `nix-direnv`. The first process of the session pod
+  (`happiest-session-entry`) starts `happiest-env-load` in the background and then `acp-bridge` at once: Happier
+  waits only 60 s for the ACP `initialize` of a custom backend (Happier 0.2.24, three attempts), and a cold build of
+  a devShell takes longer.
+- `happiest-env-load` finds the `.envrc` in the session folder or above it (only in `/workspaces`), runs
+  `direnv export bash` and writes the result to `/tmp/happiest-env/env.sh`. The state is a file in the same folder:
+  `building`, `ready`, `failed` or `none`; the log is `/tmp/happiest-env/log`.
+- Claude Code runs the file of `CLAUDE_ENV_FILE` (`/etc/happiest/claude-env.sh`) before each Bash command. The file
+  loads `env.sh` when it is there. While the environment builds or when it failed, the file writes one line to
+  stderr; thus Claude sees the reason. After a change of `.envrc`, Claude (or the user) runs `happiest-env-load`.
+- A session has `HAPPIEST=1`. An `.envrc` that needs the laptop (for example a password manager) tests it and
+  leaves out these parts. This replaces the file `.happiest/envrc` of the first design.
+- The sandbox does not ask for `direnv allow`: the configuration of direnv permits all of `/workspaces`. The check of
+  direnv protects a laptop from a foreign repository; in the sandbox the agent can run all code already.
+- A workspace without `.envrc` gets nothing: the session image only (question 34). If the environment fails, the
+  session works without it.
+
+The Nix store (question 33: one for each user, never shared between users):
+
+- gVisor keeps file locks inside one sandbox. Thus only one sandbox writes the store and its SQLite database: the Nix
+  builder of the user, the Deployment `happiest-nix-<user>` (gVisor, the ServiceAccount `happier-session` without
+  token, no credential). It owns the PVC `happiest-nix-<user>`.
+- Its init container `happiest-nix-seed` copies the closure of the session image into the store (only the missing
+  paths), registers it, makes GC roots for it, and writes a marker with the ID of the closure.
+- The builder runs `happiest-nix serve`: for each TCP connection on port 7004 one `nix-daemon --stdio
+  --force-untrusted`. The sessions are untrusted users of Nix: a repository cannot add caches or keys
+  (`accept-flake-config = false` too).
+- A session pod mounts the store read-only at `/nix` (the admission policy permits this PVC only read-only). The
+  store hides the `/nix` of the image; the closure of the image is in the store. `happiest-nix connect` gives the Nix
+  client a Unix socket (`NIX_REMOTE`) and forwards it to the builder.
+- The launcher mounts the store only when the marker of its session image is there (the daemon pod mounts the PVC
+  read-only to see it). Else the session starts without the store, for example during an update.
+- The builder mounts the workspaces read-only: the GC roots of nix-direnv (`.direnv/`) point there. Nix collects
+  garbage only when the disk is almost full (`min-free` 5 GiB, `max-free` 20 GiB).
+- Nix under gVisor needs a patch (`nix/nix-gvisor-pty.patch`, 2026-12-03): Nix reads the pseudoterminal master of a
+  build before the build process opens the slave. Linux waits; gVisor gives `EIO`, and each build fails with
+  "unexpected EOF reading a line". The patch keeps a slave open in the parent during the start of the build. Risk:
+  if the build process dies before its first message, the build waits (the timeout of `happiest-env-load` stops
+  it). To do: report it to gVisor or Nix, then remove the patch. `filter-syscalls = false` (not tested with the
+  filter on): the seccomp filter of Nix only blocks setuid bits and extended attributes in builds.
+- Egress: the builder needs cache.nixos.org, the session the hosts of flake inputs. Both are open now (question 13).
+- NetworkPolicy: only the session pods of the user reach the builder.
 - Later: a binary cache on dc1 (IDEA-0009).
 
 ## Git
 
 The user decided: a session may push from the start (question 12), to the hosts Gitea (the private instance of the
-user), GitLab (company) and GitHub (question 17). happiest works on the level of the git protocol, not of a host:
+user), GitLab (company) and GitHub (question 17). happiest works on the level of the git protocol, not of a host.
+Built and tested in the VM test `k3s` (with `git http-backend` as the host); questions 35 to 37.
 
-- Git smart HTTP is the same on all hosts: `info/refs`, `git-upload-pack` (fetch), `git-receive-pack` (push).
-- The only difference for git is the credential: HTTP Basic with a token, and a user name convention of each host
-  (GitLab `oauth2`, GitHub `x-access-token`, Gitea the user name). This is configuration.
-- The route `/git/<host>/` of `happiest-proxy` forwards to `https://<host>/`. For each host the manifest builder
-  has: the base URL, the Secret with the credential (out of band), the permitted repositories (patterns), and the
-  permitted push refs (default `refs/heads/happiest/`).
-- Push filter: a push starts with a list of commands (pkt-lines: old ID, new ID, ref name) before the pack. The
-  proxy reads the list and refuses the push if a ref is not permitted. It does not need to read the pack.
-- The session pod gets git configuration only: `url."http://<proxy>/git/<host>/".insteadOf` for
-  `https://<host>/` and `git@<host>:`, and a credential helper that gives the session token. No credential of a host
-  is in the pod.
-- Commits have the name and e-mail of the user (manifest builder).
+- The hosts are a list in Nix, for all users (`gitHosts` of the manifest builder, question 36): a name, the host
+  name, the upstream URL (default `https://<host>`), and the HTTP Basic user for a token (GitLab `oauth2`, GitHub
+  `x-access-token`). The default list has github.com and gitlab.com; the addon on dc1 sets the real list.
+- The credential: the user saves a token as a Happier saved secret and binds it to `HAPPIEST_GIT_TOKEN_<NAME>` in the
+  backend `happiest` (as the Claude token). The value is a token, or `user:token` (Gitea needs the user name). The
+  launcher gives it to the proxy with the registration; the session pod does not get it. A host without a token
+  answers with a message that names the variable.
+- No list of repositories (question 35): the scope of the token at the host is the limit (a fine-grained token of
+  GitHub, a project or group token of GitLab).
+- The route `/git/<name>/` of `happiest-proxy` permits git smart HTTP only: `GET …/info/refs?service=…`,
+  `POST …/git-upload-pack` (fetch) and `POST …/git-receive-pack` (push). The session authenticates with its session
+  token (HTTP Basic password); the proxy puts in the token of the user.
+- Push filter (question 37): a push starts with a list of commands (pkt-lines: old ID, new ID, ref name) before the
+  pack. The proxy reads the list and refuses the push if a ref does not start with `refs/heads/happiest/` (also
+  tags). git shows the reason (`remote: happiest: push refused for …`).
+- The session pod gets git configuration only, as `GIT_CONFIG_*` variables of the launcher:
+  `url."<proxy>/git/<name>/".insteadOf` for `https://<host>/`, `git@<host>:` and `ssh://git@<host>/`, a credential
+  helper that gives the session token, and the author.
+- The author: `HAPPIEST_GIT_NAME` and `HAPPIEST_GIT_EMAIL` in the backend; default `<user>` and `<user>@happiest`.
 - Not part of git: merge requests and pull requests, CI, branch protection. They use the API of each host. The user
   opens them in the web interface. An API route can come later (IDEA-0006).
 
@@ -285,6 +317,20 @@ the model proxy is not the only way out. The manifest builder has an option for 
   access (IDEA-0005).
 
 The rest of the sandbox stays: gVisor, no credential in the pod, no k8s API token, `restricted` Pod Security.
+
+## Monitoring
+
+- `happiest-proxy` serves `GET /metrics` (Prometheus text) on port 7005 of the Service `happier-daemon` in the
+  namespace of each user. The NetworkPolicy admits only the namespace `monitoring` (the VictoriaMetrics of dc1).
+  The manifest gives the targets (`metricsTargets`) for the scrape configuration of the monitoring addon.
+- Metrics (label `user`): `happiest_model_requests_total` (by the status of the upstream or the reason of a
+  refusal), `happiest_git_requests_total` (by host and result, also `refused_push` and `no_token`),
+  `happiest_mcp_requests_total`, `happiest_registrations_total`, `happiest_reaped_pods_total`, `happiest_sessions`,
+  `happiest_claude_token`.
+- Logs: dc1 has no log store yet. The components log structured text (`log/slog`); read them with `kubectl logs`.
+- No reaper CronJob: the reaper in the proxy also removes the pods of an earlier daemon pod (VM test `k3s`), and
+  `happiest remove` removes the pods of a user that goes away. A CronJob would only help when the Deployment of a
+  daemon stays at zero pods.
 
 ## Users
 
@@ -300,7 +346,8 @@ daemon pod belongs to its user, and the boundary between users is the namespace:
 - An admission policy (`ValidatingAdmissionPolicy` `happiest-session-pods`, for the service accounts
   `happier-daemon-*`) permits the daemon to create only session pods: the labels of its user and `component=session`,
   `runtimeClassName: gvisor`, the ServiceAccount `happier-session` without token, one container with the session
-  image, only `emptyDir` volumes and the PVCs `happiest-workspaces-<user>` and `happiest-claude-<user>`.
+  image, only `emptyDir` volumes and the PVCs `happiest-workspaces-<user>` and `happiest-claude-<user>`, and
+  `happiest-nix-<user>` read-only.
 - The Role of the daemon: pods (create, get, list, delete) only in its namespace. No Secrets, no PVCs.
 - The ResourceQuota counts requests (pods, CPU, memory, PVCs, storage); the daemon containers have requests too.
 - The StorageClass `happiest-retain` (local-path, reclaim policy `Retain`): the deletion of a PVC does not delete
@@ -387,7 +434,7 @@ As agentbot:
 | The approval of each tool call (ACP `session/request_permission`) | No: only MCP tools with `requireApproval` |
 | Replay of a session after a reconnect | No |
 | Git through `happiest-proxy` (insteadOf rules in the sandbox) | Probably (git configuration in the image); to check |
-| The environment of the workspace (`direnv exec`, a `/nix` PVC for each user) | Unknown: a start command and a second volume in the pod of the agent; to check |
+| The environment of the workspace (`CLAUDE_ENV_FILE`, the store of the user read-only, the Nix builder) | Unknown: a start command, a second volume and a network path in the pod of the agent; to check |
 
 ## Local backend (ADR-0007, superseded, deleted)
 

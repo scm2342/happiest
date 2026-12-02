@@ -152,7 +152,12 @@ only once (also for a new daemon).
    - Name: `HAPPIEST_CLAUDE_TOKEN`
    - Value: select **Saved secret** and the secret `Claude setup token` from step 6. Do not paste the token as plain
      text.
-4. Save.
+4. Optional, for git (clone private repositories, push): for each git host, save a token as a saved secret (as in
+   step 6) and add a variable `HAPPIEST_GIT_TOKEN_<HOST>` with this saved secret. The names of the hosts come from
+   the admin (default: `GITHUB`, `GITLAB`). The value is the token, or `user:token` (Gitea). Give the token only
+   the repositories that the agent may use (a fine-grained token on GitHub, a project or group token on GitLab).
+   Optional plain variables: `HAPPIEST_GIT_NAME` and `HAPPIEST_GIT_EMAIL` (the author of the commits).
+5. Save.
 
 ## Step 8: Start your first session
 
@@ -179,7 +184,13 @@ If the session says that there is no Claude token: check step 7 (the variable na
 ## Later
 
 - **Files:** the Happier app shows the files of a session: browse, edit, upload, download (also a folder as a zip).
-- **Push to git:** not available from a session yet (planned).
+- **Git:** clone with the normal URL (`https://github.com/…` or `git@github.com:…`); happiest sends it through its
+  proxy with your token from step 7. The agent can push only to branches that start with `happiest/` (for example
+  `happiest/fix-login`); you merge them in the web interface of the host.
+- **Tools of a project:** put a `.envrc` (direnv) into the repository, for example `use flake` with a devShell, or
+  `export` lines. A session in this folder gets the tools; the first time takes some minutes (the session works
+  while they load). In the session, `HAPPIEST=1` is set: an `.envrc` can test it and leave out parts that only work
+  on your laptop. After a change of `.envrc`, ask the agent to run `happiest-env-load`.
 - **A new token after one year:** do step 5 again, then change the value of the saved secret (step 6). The next
   session uses it.
 - **A new phone:** connect it to the same account (step 2) before you remove the old one.
@@ -196,6 +207,9 @@ If the session says that there is no Claude token: check step 7 (the variable na
 | The approval link does not work | The link is too old. Reload the portal and use the new link. |
 | A machine with your name is in the app twice | After a new installation of your daemon, the old machine stays in the app. Remove the one that is offline. |
 | Error page before the Keycloak login, or "not logged in" after it | A problem of the setup on dc1. Tell the admin. |
+| git: "no token for …" | Add the variable `HAPPIEST_GIT_TOKEN_<HOST>` (step 7), then start a new session. |
+| git: "push refused for refs/heads/main" | The agent may push only to `happiest/…` branches. |
+| The agent says: "the environment of .envrc failed" | The log is in `/tmp/happiest-env/log` of the session; fix `.envrc`. |
 
 For the admin: the commands for the cluster are in the [README](../README.md#use), the design in
 `plans/02-architecture.md` (sections "Users" and "Portal").

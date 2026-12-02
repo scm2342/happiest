@@ -127,3 +127,11 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
 34. ~~**What does a workspace without `.envrc` get?**~~
     **Decision (user, 2026-12-02):** nothing: the session image only. The entry point is the `.envrc` of the
     workspace (a devShell or other direnv functions).
+35. ~~**Which repositories may a session reach through the git route?**~~ (02, "Git")
+    **Decision (user, 2026-12-02):** no list in happiest. The scope of the token at the host is the limit (a
+    fine-grained token of GitHub, a project or group token of GitLab); the push filter always applies.
+36. ~~**Which git hosts exist?**~~
+    **Decision (user, 2026-12-02):** a list in Nix, for all users (the admin). Each user binds one saved secret for
+    each host (`HAPPIEST_GIT_TOKEN_<NAME>`); a host without a token is not available to this user.
+37. ~~**Does the push filter (only `refs/heads/happiest/…`) stay for all users?**~~
+    **Decision (user, 2026-12-02):** yes. The agent pushes branches; a person merges them.

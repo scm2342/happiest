@@ -13,7 +13,7 @@ daemon pod: happier ──spawn──▶ happiest-launch ──k8s API──▶ 
 
 ## Status
 
-**Early. Not ready for use.** Phase 0 (spikes), refer to `plans/04-roadmap.md`. The Claude Code image and the
+**Early. Not ready for use.** Phase 1 is built and tested in VMs, not yet on dc1; refer to `plans/04-roadmap.md`. The Claude Code image and the
 token handling are built and tested in a VM, but no real Claude session has run on dc1 yet.
 
 | Part | Status |
@@ -26,6 +26,9 @@ token handling are built and tested in a VM, but no real Claude session has run 
 | A namespace for each user, an admission policy for the pods of a daemon, the StorageClass with `Retain`, quotas (ADR-0014) | Tested 2026-12-02 in the VM with two users; not deployed on dc1 |
 | A saved secret of Happier reaches the launcher (the way for the tokens without cluster access, ADR-0014) | Tested 2026-12-02 in a VM with a self-hosted Happier server |
 | The portal for users without cluster access (Keycloak realm `happiest`, the pairing link of the own daemon, ADR-0014) | Tested 2026-12-02 in VMs without Envoy and Keycloak; the OIDC login is not tested yet |
+| Git through `happiest-proxy` (GitHub, GitLab, Gitea): the token from a saved secret, the push filter for `happiest/…` branches | Tested 2026-12-02 in the VM with a local git host; not on dc1 |
+| Environments: the `.envrc` of a repository (direnv, for example a Nix devShell), one Nix store for each user with a builder pod | Tested 2026-12-02 in the VM (offline build); not on dc1 |
+| Metrics of `happiest-proxy` for the VictoriaMetrics of dc1 | Tested 2026-12-02 in the VM; the scrape on dc1 is not set up |
 | `happiest setup`, `status`, `logout`, `remove` (the onboarding and the reverse, from the laptop) | Unit tests with a fake cluster; `remove` and the data protection (`Retain`) tested in the VM; **not tested on dc1** |
 
 ## Use

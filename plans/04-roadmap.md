@@ -17,18 +17,20 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
 
 ## Phase 1 – happiest on dc1
 
-- `lib.mkK3sManifest` (users, `sessionEgress`, the Claude configuration list) and the images; the addon
-  `happiest.nix` in `~/nixos-config`; the Secrets of the user (Happier, setup token, git).
-- `happiest setup` and `happiest status`: the onboarding of a user with one command (02, "Onboarding").
-- Git through `happiest-proxy`: Gitea, GitLab and GitHub, the push filter for `happiest/…` (02, "Git"); a VM test
-  with a local git server.
-- A real session from the phone and the laptop: a prompt, a permission request, an abort, a resume after a restart
-  of the daemon pod, the MCP tools of Happier.
-- Environments (02, "Environments"; questions 33 and 34): the session pod starts the adapter through
-  `direnv exec`, with the `.envrc` of the repository (for example `use flake` with a devShell). One `/nix` PVC for
-  each user. It does not need the workspaces of phase 2: direnv finds the `.envrc` also in the one PVC of today.
-  First: check how long Happier waits for the start of the adapter. Later: a binary cache (IDEA-0009).
-- The reaper CronJob; metrics and logs to the monitoring of dc1.
+- Done 2026-12-02: `lib.mkK3sManifest` and the images; the addon `happiest.nix` in `~/nixos-config`.
+- Done 2026-12-02 in the VM tests, not on dc1 yet: the onboarding without cluster access (ADR-0014: the portal, the
+  tokens from Happier saved secrets; 02, "Users"). `happiest setup` and `happiest login claude` stay for the admin
+  until the portal works on dc1.
+- Done 2026-12-02 in the VM test `k3s`: git through `happiest-proxy` (02, "Git"; questions 35 to 37): the hosts
+  from Nix, the tokens from saved secrets, the push filter for `happiest/…`; a local git host in the VM.
+- Done 2026-12-02 in the VM test `k3s`: environments (02, "Environments"; questions 33 and 34): the `.envrc` of
+  the workspace through direnv and `CLAUDE_ENV_FILE`, one Nix store for each user with a builder pod. Later: a
+  binary cache (IDEA-0009).
+- Done 2026-12-02: metrics of `happiest-proxy` for the VictoriaMetrics of dc1 (02, "Monitoring"). No reaper
+  CronJob: the reaper in the proxy is sufficient (02, "Monitoring"). Logs: `kubectl logs` (dc1 has no log store).
+- Open, on dc1 (the user): a real session from the phone and the laptop: a prompt, a permission request, an abort,
+  a resume after a restart of the daemon pod, the MCP tools of Happier; a `use flake` environment with the network;
+  a push to GitLab or GitHub; the proxy log for refused model paths (K0-3).
 
 ## Phase 2 – Daily use
 
