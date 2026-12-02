@@ -296,6 +296,28 @@ The onboarding without access to the cluster:
 Logout: the user removes the machine and the saved secrets in the app. Removal of a user: the admin
 (`happiest remove`, then the Nix list). The `happiest` CLI is then a tool of the admin.
 
+## Portal (ADR-0014, questions 30 to 32; in work)
+
+A small read-only web page for the first Happier login of a daemon, for users without access to the cluster.
+
+- URL: `https://dc1.example.org/happiest`, an HTTPRoute on the listener `https` of the Gateway `eg`.
+- Login: a `SecurityPolicy` of Envoy Gateway with OIDC against the Keycloak realm `happiest` (client
+  `happiest-portal`; the client secret is a Secret out of band). Envoy forwards the access token; the portal checks
+  its signature again (JWKS of the realm), the issuer and the expiry, and takes the user from
+  `preferred_username` and the groups from `groups`. Only members of `happiest-users` or `happiest-admins` get in.
+- A user sees only the own daemon: the pairing links (web and mobile) while the daemon is not logged in, else the
+  status. A member of `happiest-admins` sees the status of all users, never their links.
+- The daemon publishes the links: while it is not logged in, the start script of the container `daemon` runs
+  `happier auth request --json`, writes only the links and the expiry to `/run/happiest/pairing.json` (never the
+  claim secret), and runs `happier auth wait`. After the expiry it makes a new request. `happiest-proxy` serves the
+  file on the port 7003 (`GET /pairing`), and the state of the login.
+- The network: the NetworkPolicy of the daemon permits the port 7003 only from the namespace `happiest-portal`;
+  session pods reach only 7001. Each user namespace has the Service `happier-daemon` (port 7003). The portal needs
+  no rights in Kubernetes; its NetworkPolicy permits ingress only from the namespace of Envoy.
+- The realm: a `KeycloakRealmImport` (realm `happiest`, the groups, the client) in the manifest. The admin makes the
+  users (question 32).
+- No QR code (question 19: no Go dependency); the page shows the web link and the link for the mobile app.
+
 ## Claude configuration
 
 A session pod sees no home directory. Its Claude configuration (question 16):

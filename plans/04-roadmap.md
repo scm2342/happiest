@@ -38,7 +38,8 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
   3. Done 2026-12-02 for the Claude token (VM test `k3s`): `HAPPIEST_CLAUDE_TOKEN` from a saved secret, through
      the launcher to `happiest-proxy`. The Secret `claude-oauth-<user>` stays as a second source until the onboarding
      without cluster access is built. The git credentials follow with the git route.
-  4. The Keycloak realm `happiest` and the read-only portal for the pairing link.
+  4. The Keycloak realm `happiest` and the read-only portal for the pairing link (02, "Portal"; questions 30 to
+     32).
 - Workspaces (02, "Workspaces"; ADR-0015): one PVC for each workspace, a session pod mounts only its workspace,
   the start of a new workspace (question 29). Before: check whether the MCP tools of Happier reach the files of the
   daemon.

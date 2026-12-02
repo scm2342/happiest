@@ -112,3 +112,12 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     - D. Each user has some empty PVCs ready (a pool); a new workspace takes one of them. No restart, but a fixed
       number.
     Recommendation: A. A new workspace is rare; the restart is short; the user needs no admin.
+30. ~~**Under which URL is the portal of ADR-0014?**~~
+    **Decision (user, 2026-12-02):** a path on the existing listener: `https://dc1.example.org/happiest`
+    (as Keycloak at `/kc`); no new DNS record or certificate (02, "Portal").
+31. ~~**How is the Keycloak realm `happiest` made?**~~
+    **Decision (user, 2026-12-02):** a `KeycloakRealmImport` in Nix (realm, groups, the client of the portal). The
+    client secret is not in Nix: the admin makes it once as a Secret, out of band (02, "Portal").
+32. ~~**How do users come into the realm?**~~
+    **Decision (user, 2026-12-02):** the admin adds each user in Keycloak (user name = happiest user name, group
+    `happiest-users`) and to `users` in Nix. The user sets the password at the first login (02, "Portal").
