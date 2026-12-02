@@ -37,6 +37,10 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
   2. A namespace for each user, the admission policy, the StorageClass with `Retain`, the quota.
   3. The tokens from the saved secrets to `happiest-proxy` (through the launcher); no Secrets for each user.
   4. The Keycloak realm `happiest` and the read-only portal for the pairing link.
+- Workspaces (02, "Workspaces"; ADR-0015): one PVC for each workspace, a session pod mounts only its workspace,
+  the start of a new workspace (question 29). Before: check whether the MCP tools of Happier reach the files of the
+  daemon.
+- Sync of a workspace with the laptop (Syncthing), as an option.
 - The restriction of egress, with web access through MCP (IDEA-0003, IDEA-0005), when the user wants it.
 - Limits and budgets (`happiest-proxy` can count the model requests of each session).
 - An update procedure for Happier, the adapter and Claude Code.

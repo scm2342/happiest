@@ -1,0 +1,53 @@
+# ADR-0015: Workspaces: one PVC for each workspace, an agent sees only its workspace
+
+- Status: Proposed
+- Date: 2026-12-02
+
+## Context
+
+Before this ADR, each user has one PVC `happiest-workspaces-<user>` with one directory for each project. Each session
+pod mounts the full PVC. Thus an agent in project A can read and change project B. Files come into a workspace only
+through git or through the agent.
+
+The user wants (2026-12-02):
+
+- Work with files that is very easy, not only through git.
+- Persistent workspaces for agents that live long (kagent, later).
+- Data moves from one workspace to another only by the user, not by an agent. It is not a feature.
+- Work in the local IDE of the laptop.
+
+Facts from the documentation of Happier (2026-12-02): the app can browse, search, show, edit, upload (also
+folders, web only) and download (also as zip) the files of a session workspace, end to end encrypted, direct or
+through the relay (2 GiB by default). The handoff of a session to another machine (with the workspace files) is
+only for the providers of Happier (Claude, OpenCode, Codex), not for a custom ACP backend.
+
+## Decision
+
+1. **A workspace is an object of its own.** It has a name, one PVC, a size and a life cycle. Sessions, and later
+   kagent agents, use a workspace. The workspace stays when a session or an agent stops.
+2. **One PVC for each workspace** (question 27).
+3. **A session pod mounts only its workspace** (question 26). Only the user moves data from one workspace to
+   another: with the file functions of the Happier app, or in the terminal of the daemon pod (which sees all
+   workspaces of the user).
+4. **The Happier app is the first way to work with files** (no new component).
+5. **Sync with the laptop, as an option for each workspace** (question 25): Syncthing in the daemon pod syncs one
+   workspace with one folder on the laptop. `.git` is not synced. The pairing uses the device ID of Syncthing (the
+   portal of ADR-0014 shows it). The user needs no access to the cluster.
+
+## Consequences
+
+- Good: an agent cannot change another workspace.
+- Good: each workspace has its own size, and later its own snapshot and backup (IDEA-0007).
+- Good: a kagent agent can refer to the PVC of its workspace.
+- Bad: more objects in the cluster. A new workspace needs a new PVC, and the daemon pod must mount it (Happier reads
+  the files in the daemon pod). How a new workspace starts is question 29.
+- Risk: with sync, the user and the agent can change the same file at the same time. Syncthing keeps a conflict
+  copy; the user must merge it.
+- Risk: the MCP tools of Happier in a session can possibly use file functions of the daemon. Then an agent can
+  reach other workspaces through them. To check before this ADR becomes Accepted.
+
+## Related ideas
+
+- IDEA-0001 (kagent as the runtime): easier. An agent refers to the PVC of its workspace.
+- IDEA-0007 (backup of the workspaces): easier. One PVC for each workspace.
+- IDEA-0008 (large data in workspaces): no change. The size of each workspace is separate.

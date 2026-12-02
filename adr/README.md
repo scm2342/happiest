@@ -18,3 +18,4 @@ Each important decision has an ADR. Refer to ADR-0001 for the rules. Use `templa
 | [ADR-0012](0012-one-happiest-proxy-for-each-user.md) | One happiest-proxy for each user | Proposed |
 | [ADR-0013](0013-design-priorities.md) | Design priorities | Accepted |
 | [ADR-0014](0014-users-without-cluster-access.md) | Users without cluster access | Proposed |
+| [ADR-0015](0015-workspaces.md) | Workspaces: one PVC for each workspace, an agent sees only its workspace | Proposed |

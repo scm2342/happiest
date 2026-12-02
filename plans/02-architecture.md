@@ -202,8 +202,25 @@ The cluster has one node. Thus, `local-path` volumes with `ReadWriteOnce` can be
 the session pods at the same time. With more nodes, this needs `ReadWriteMany` or one node for the namespace.
 
 - `happiest-workspaces`: one directory for each project, `/workspaces/<project>`. Clone and push: section "Git".
+  ADR-0015 replaces it (section "Workspaces").
 - `happiest-claude`: one directory for each session.
 - `happier-home`: the state of the daemon.
+
+## Workspaces (ADR-0015, not built yet)
+
+Questions 25 to 29. A workspace is an object of its own: a name, one PVC, a size, a life cycle. Sessions, and later
+kagent agents, use a workspace; it stays when they stop.
+
+- One PVC for each workspace. The daemon pod mounts all workspaces of the user at `/workspaces/<name>` (Happier
+  reads the files there). A session pod mounts only its workspace, at the same path.
+- Only the user moves data from one workspace to another (the Happier app, the terminal of the daemon pod). An agent
+  cannot.
+- Files: the Happier app first (browse, edit, upload, download as zip). Git: section "Git".
+- Sync with the laptop, an option for each workspace: Syncthing in the daemon pod, one workspace with one folder on
+  the laptop, without `.git`. The pairing with the device ID of Syncthing (the portal shows it, ADR-0014).
+- Open: how a new workspace starts (question 29). To check: whether the MCP tools of Happier in a session can use
+  file functions of the daemon (then an agent can reach other workspaces).
+- Later: backup (IDEA-0007), large data (IDEA-0008).
 
 ## Git
 

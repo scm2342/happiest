@@ -85,3 +85,27 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     small read-only portal shows the pairing link of the own daemon; the Claude token and the git credentials are
     saved secrets in Happier, given to `happiest-launch` as environment variables. The user needs no kubectl
     (ADR-0014; 02, "Users"). Open: the VM test that a saved secret reaches a custom backend.
+25. ~~**How does the user work with the files of a workspace from the laptop?**~~
+    **Decision (user, 2026-12-02):** sync, as an option for each workspace (Syncthing in the daemon pod, one
+    workspace with one folder on the laptop, without `.git`). The Happier app stays the first way (ADR-0015).
+26. ~~**What can an agent see of the workspaces?**~~
+    **Decision (user, 2026-12-02):** only its own workspace. Only the user moves data from one workspace to another
+    (the Happier app, the terminal of the daemon pod); it is not a feature (ADR-0015).
+27. ~~**How is a workspace stored?**~~
+    **Decision (user, 2026-12-02):** one PVC for each workspace (ADR-0015).
+28. ~~**What is in a workspace, and is a backup necessary?**~~
+    **Decision (user, 2026-12-02):** a backup and large data are ideas for later (IDEA-0007, IDEA-0008).
+29. **How does a new workspace start?** (02, "Workspaces"; ADR-0015)
+    Happier reads the files in the daemon pod, thus the daemon pod must mount the PVC of each workspace. A pod
+    cannot get a new volume while it runs. The user has no access to the cluster (ADR-0014). Options:
+    - A. The user makes a workspace with a command in the terminal of the daemon pod (`happiest workspace new
+      <name>`). The daemon makes the PVC (its Role permits PVCs in its namespace, the admission policy limits the
+      StorageClass and the size) and then a rollout of the daemon pod. Running sessions continue after the restart
+      with resume. Risk: a short interruption for each new workspace.
+    - B. A list of workspaces for each user in Nix (`~/nixos-config`). Simple, but only the admin can add a
+      workspace.
+    - C. A separate file pod for each workspace (with the PVC) serves the files to the daemon over the network (for
+      example NFS or a FUSE mount in the daemon pod). No restart, but much more complex, and FUSE needs privileges.
+    - D. Each user has some empty PVCs ready (a pool); a new workspace takes one of them. No restart, but a fixed
+      number.
+    Recommendation: A. A new workspace is rare; the restart is short; the user needs no admin.

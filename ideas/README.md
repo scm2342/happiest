@@ -11,3 +11,5 @@ This directory keeps ideas that we possibly examine at a later time. An idea is 
 | [IDEA-0004](0004-image-from-nix.md) | The container image from Nix | Promoted to ADR-0008 | ADR-0003, ADR-0004, ADR-0007, ADR-0008 |
 | [IDEA-0005](0005-web-fetch-through-mcp.md) | Web search and web fetch through MCP | New | ADR-0008, ADR-0012 |
 | [IDEA-0006](0006-merge-requests-through-the-proxy.md) | Merge requests and pull requests from a session | New | ADR-0008, ADR-0012 |
+| [IDEA-0007](0007-workspace-backup.md) | Backup of the workspaces | New | ADR-0015 |
+| [IDEA-0008](0008-large-data-in-workspaces.md) | Large data in workspaces | New | ADR-0015 |
