@@ -231,7 +231,7 @@ kagent agents, use a workspace; it stays when they stop.
 
 ## Environments (not built yet)
 
-Questions 33 and 34. The user declares the tools of a workspace in the workspace, with the same file as on the
+Questions 33 and 34 (phase 1). The user declares the tools of a workspace in the workspace, with the same file as on the
 laptop: a `.envrc` of direnv. It can use `use flake` (a devShell), `use devenv`, `use mise`, `dotenv` or plain
 `export` lines.
 
