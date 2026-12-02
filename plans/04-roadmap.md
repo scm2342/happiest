@@ -33,7 +33,8 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
   1. Done 2026-12-02: the VM test `happier-secrets` (plan 03) shows that a saved secret of Happier reaches a custom
      backend as an environment variable. It runs a self-hosted Happier server in the VM (no manual test on dc1;
      user, 2026-12-02).
-  2. A namespace for each user, the admission policy, the StorageClass with `Retain`, the quota.
+  2. Done 2026-12-02 (VM test `k3s`): a namespace for each user, the admission policy, the StorageClass with
+     `Retain`, the quota. Not deployed on dc1 yet.
   3. The tokens from the saved secrets to `happiest-proxy` (through the launcher); no Secrets for each user.
   4. The Keycloak realm `happiest` and the read-only portal for the pairing link.
 - Workspaces (02, "Workspaces"; ADR-0015): one PVC for each workspace, a session pod mounts only its workspace,

@@ -109,7 +109,7 @@ func (f *fake) run(_ context.Context, name string, args ...string) ([]byte, erro
 			return []byte("deployment.apps/happier-daemon-u\n"), nil
 		}
 		return nil, nil
-	case strings.Contains(line, "get deployment,pod,serviceaccount,rolebinding,networkpolicy,secret,pvc -l happiest.dev/user=u"):
+	case strings.Contains(line, "get "+userKinds+" -l happiest.dev/user=u"):
 		var objs []string
 		if f.deployment {
 			objs = append(objs, "deployment.apps/happier-daemon-u", "serviceaccount/happier-daemon-u")
@@ -142,7 +142,7 @@ func (f *fake) run(_ context.Context, name string, args ...string) ([]byte, erro
 		}
 		f.reclaim()
 		return nil, nil
-	case strings.Contains(line, "delete serviceaccount,rolebinding,networkpolicy,secret,pvc -l happiest.dev/user=u"):
+	case strings.Contains(line, "delete serviceaccount,role,rolebinding,networkpolicy,resourcequota,secret,pvc -l happiest.dev/user=u"):
 		return nil, nil
 	case strings.Contains(line, "delete secret claude-oauth-u"):
 		f.claudeLoaded = false
@@ -444,12 +444,12 @@ func TestRemoveNothing(t *testing.T) {
 func TestUsers(t *testing.T) {
 	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		line := name + " " + strings.Join(args, " ")
-		if !strings.Contains(line, "-n happiest get deployment -l app.kubernetes.io/name=happiest,app.kubernetes.io/component=daemon") {
+		if !strings.Contains(line, "get namespaces -l app.kubernetes.io/name=happiest,app.kubernetes.io/component=namespace") {
 			return nil, errors.New("unexpected: " + line)
 		}
 		return []byte("sven\nalice\n"), nil
 	}
-	got, err := Users(context.Background(), run, "kubectl", "happiest")
+	got, err := Users(context.Background(), run, "kubectl")
 	if err != nil || strings.Join(got, ",") != "sven,alice" {
 		t.Fatalf("%v %v", got, err)
 	}

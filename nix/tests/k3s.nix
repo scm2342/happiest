@@ -10,8 +10,107 @@
   happiest,
 }:
 let
-  ns = "happiest";
   user = "sven";
+  ns = "happiest-${user}";
+  # The second user: only for the checks between namespaces (ADR-0014).
+  other = "alice";
+  otherNs = "happiest-${other}";
+  sessionImageRef = "docker.io/library/${(lib.last images).imageName}:${(lib.last images).imageTag}";
+  daemonAs = "--as=system:serviceaccount:${ns}:happier-daemon-${user}";
+  # A pod as happiest-launch makes it (k8spod.go); the admission subtest changes one field at a time.
+  sessionPod = {
+    apiVersion = "v1";
+    kind = "Pod";
+    metadata = {
+      name = "policy-probe";
+      namespace = ns;
+      labels = {
+        "app.kubernetes.io/name" = "happiest";
+        "app.kubernetes.io/component" = "session";
+        "happiest.dev/user" = user;
+      };
+    };
+    spec = {
+      runtimeClassName = "gvisor";
+      serviceAccountName = "happier-session";
+      automountServiceAccountToken = false;
+      restartPolicy = "Never";
+      securityContext = {
+        runAsNonRoot = true;
+        runAsUser = 1000;
+        seccompProfile.type = "RuntimeDefault";
+      };
+      containers = [
+        {
+          name = "agent";
+          image = sessionImageRef;
+          imagePullPolicy = "Never";
+          resources.requests = {
+            cpu = "10m";
+            memory = "16Mi";
+          };
+          securityContext = {
+            allowPrivilegeEscalation = false;
+            capabilities.drop = [ "ALL" ];
+          };
+        }
+      ];
+      volumes = [
+        {
+          name = "tmp";
+          emptyDir = { };
+        }
+        {
+          name = "workspaces";
+          persistentVolumeClaim.claimName = "happiest-workspaces-${user}";
+        }
+      ];
+    };
+  };
+  podVariant = name: f: pkgs.writeText "${name}.json" (builtins.toJSON (f sessionPod));
+  setSpec = attrs: p: p // { spec = p.spec // attrs; };
+  policyCases = {
+    ok = podVariant "ok" (p: p);
+    no-gvisor = podVariant "no-gvisor" (setSpec { runtimeClassName = null; });
+    secret-volume = podVariant "secret-volume" (
+      p:
+      setSpec {
+        volumes = p.spec.volumes ++ [
+          {
+            name = "s";
+            secret.secretName = "claude-oauth-${user}";
+          }
+        ];
+      } p
+    );
+    other-image = podVariant "other-image" (
+      p: setSpec { containers = [ ((lib.head p.spec.containers) // { image = "docker.io/library/busybox:latest"; }) ]; } p
+    );
+    other-pvc = podVariant "other-pvc" (
+      p:
+      setSpec {
+        volumes = [
+          {
+            name = "home";
+            persistentVolumeClaim.claimName = "happier-home-${user}";
+          }
+        ];
+      } p
+    );
+    token = podVariant "token" (setSpec { automountServiceAccountToken = true; });
+    other-ns = podVariant "other-ns" (
+      p:
+      p
+      // {
+        metadata = p.metadata // {
+          namespace = otherNs;
+          labels = p.metadata.labels // {
+            "happiest.dev/user" = other;
+          };
+        };
+      }
+    );
+  };
   daemon = "kubectl -n ${ns} exec deploy/happier-daemon-${user} -c daemon --";
 
   # gVisor as a containerd runtime of k3s, as ~/nixos-config modules/nixos/gvisor.nix does it on dc1.
@@ -56,6 +155,10 @@ let
         containers = [
           {
             name = "intruder";
+            resources.requests = {
+              cpu = "10m";
+              memory = "16Mi";
+            };
             image = "docker.io/library/${(lib.head images).imageName}:${(lib.head images).imageTag}";
             imagePullPolicy = "Never";
             command = [
@@ -155,10 +258,11 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("k3s")
     machine.wait_until_succeeds("kubectl get serviceaccount default", timeout=300)
     machine.succeed("kubectl apply -f ${runtimeClass}")
-    # The setup token as `happiest login claude` writes it, before the daemon pod starts.
-    machine.succeed("kubectl create namespace ${ns}")
-    machine.succeed("kubectl -n ${ns} create secret generic claude-oauth-${user} --from-literal=token=sk-ant-oat01-vmtest")
+    # The manifest makes the namespace of each user. Then the setup token as `happiest login claude` writes it, and a
+    # restart of the daemon pod, so that the proxy has the token at once.
     machine.succeed("kubectl apply -f ${manifest}")
+    machine.succeed("kubectl -n ${ns} create secret generic claude-oauth-${user} --from-literal=token=sk-ant-oat01-vmtest")
+    machine.succeed("kubectl -n ${ns} rollout restart deploy/happier-daemon-${user}")
     machine.wait_until_succeeds(
         "kubectl -n ${ns} rollout status deploy/happier-daemon-${user} --timeout=10s", timeout=400)
     daemon_ip = pods("app.kubernetes.io/component=daemon")[0]["status"]["podIP"]
@@ -167,6 +271,28 @@ pkgs.testers.runNixOSTest {
         pvcs = json.loads(machine.succeed("kubectl -n ${ns} get pvc -o json"))["items"]
         check(all(p["status"]["phase"] == "Bound" for p in pvcs) and len(pvcs) == 3,
               f"three PVCs bound through local-path: {[p['metadata']['name'] for p in pvcs]}")
+        nss = machine.succeed("kubectl get ns -l app.kubernetes.io/name=happiest -o name").split()
+        check(sorted(nss) == ["namespace/${otherNs}", "namespace/${ns}"], f"a namespace for each user: {nss}")
+        out = machine.succeed("happiest status 2>&1 || true")
+        print(out)
+        check("== user ${user}" in out and "== user ${other}" in out, "happiest status finds the users by their namespaces")
+
+    with subtest("admission policy and RBAC for the pods of a daemon"):
+        def create(case):
+            return machine.execute(f"kubectl {shlex.quote('${daemonAs}')} create --dry-run=server -f {case} 2>&1")
+        rc, out = create("${policyCases.ok}")
+        check(rc == 0, f"the daemon can make a session pod: {out.strip()}")
+        for name, case in [("no-gvisor", "${policyCases.no-gvisor}"), ("secret-volume", "${policyCases.secret-volume}"),
+                           ("other-image", "${policyCases.other-image}"), ("other-pvc", "${policyCases.other-pvc}"),
+                           ("token", "${policyCases.token}")]:
+            rc, out = create(case)
+            check(rc != 0 and "happiest-session-pods" in out, f"the policy refuses a pod ({name}): {out.strip()[:160]}")
+        rc, out = create("${policyCases.other-ns}")
+        check(rc != 0 and "forbidden" in out.lower(), f"the daemon cannot make pods in the namespace of another user: {out.strip()[:160]}")
+        for verb, where in [("get secrets", "${ns}"), ("create persistentvolumeclaims", "${ns}"),
+                            ("get pods", "${otherNs}"), ("delete pods", "${otherNs}")]:
+            ans = machine.execute(f"kubectl auth can-i {verb} {shlex.quote('${daemonAs}')} -n {where}")[1].strip()
+            check(ans == "no", f"the daemon cannot: {verb} in {where} ({ans})")
 
     with subtest("prepare"):
         machine.succeed("${daemon} mkdir -p /workspaces/p1")
@@ -282,12 +408,11 @@ pkgs.testers.runNixOSTest {
                     if p["spec"].get("claimRef", {}).get("namespace") == "${ns}"}
         before = pvs()
         check(len(before) == 3, f"three volumes of the user: {sorted(before)}")
+        check(all(p["spec"]["persistentVolumeReclaimPolicy"] == "Retain" for p in before.values()),
+              "the StorageClass of happiest gives the volumes the reclaim policy Retain")
         paths = {c: p["spec"].get("hostPath", {}).get("path") or p["spec"].get("local", {}).get("path")
                  for c, p in before.items()}
         print(f"volume paths: {paths}")
-        for p in before.values():
-            machine.succeed("kubectl patch pv " + p["metadata"]["name"]
-                            + " --type merge -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'")
         machine.succeed("${daemon} sh -c 'echo keep > /claude-sessions/marker'")
         # As k3s does it when the user goes away from the manifest: the PVCs and the Deployment are deleted.
         machine.succeed("kubectl -n ${ns} delete deployment happier-daemon-${user} --wait=false")
@@ -308,7 +433,7 @@ pkgs.testers.runNixOSTest {
             if path:
                 machine.wait_until_fails(f"test -e {path}", timeout=120)
         check(True, "happiest remove deletes the data on the host")
-        rest = machine.succeed("kubectl -n ${ns} get all,pvc,secret,sa,rolebinding,networkpolicy "
+        rest = machine.succeed("kubectl -n ${ns} get all,pvc,secret,sa,role,rolebinding,networkpolicy,resourcequota "
                                "-l happiest.dev/user=${user} -o name").strip()
         check(rest == "", f"nothing of the user is left: {rest!r}")
 

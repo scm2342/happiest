@@ -23,6 +23,8 @@ token handling are built and tested in a VM, but no real Claude session has run 
 | Launcher, bridge, proxy (Go) and `lib.mkK3sManifest`: session pods under gVisor, ACP over TCP, MCP route, volumes, resume, NetworkPolicies, cleanup and reaper; with a stub agent | Tested 2026-12-01 in a NixOS VM with k3s (`check`, `plans/spikes/k3s-vm.md`) |
 | The Happier daemon in its pod on dc1: login, custom backend, a session from the phone (stub agent), restart | Tested 2026-12-01 on dc1 (`plans/spikes/happier-on-dc1.md`) |
 | Claude Code with your subscription (setup token) through `happiest-proxy`, with the MCP tools of Happier | Works on dc1 (the user, web app, 2026-12-01); the proxy log is not checked yet (K0-3) |
+| A namespace for each user, an admission policy for the pods of a daemon, the StorageClass with `Retain`, quotas (ADR-0014) | Tested 2026-12-02 in the VM with two users; not deployed on dc1 |
+| A saved secret of Happier reaches the launcher (the way for the tokens without cluster access, ADR-0014) | Tested 2026-12-02 in a VM with a self-hosted Happier server |
 | `happiest setup`, `status`, `logout`, `remove` (the onboarding and the reverse, from the laptop) | Unit tests with a fake cluster; `remove` and the data protection (`Retain`) tested in the VM; **not tested on dc1** |
 
 ## Use

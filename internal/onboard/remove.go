@@ -86,7 +86,7 @@ func (t *Tool) Remove(ctx context.Context, yes bool, in io.Reader) error {
 	if err != nil {
 		return err
 	}
-	objects, err := t.kubectl(ctx, "get", "deployment,pod,serviceaccount,rolebinding,networkpolicy,secret,pvc",
+	objects, err := t.kubectl(ctx, "get", userKinds,
 		"-l", "happiest.dev/user="+t.User, "-o", "name")
 	if err != nil {
 		return err
@@ -144,7 +144,7 @@ func (t *Tool) Remove(ctx context.Context, yes bool, in io.Reader) error {
 	if _, err := t.kubectl(ctx, append([]string{"delete", "pvc", "--ignore-not-found", "--wait=false"}, Claims(t.User)...)...); err != nil {
 		return err
 	}
-	if _, err := t.kubectl(ctx, "delete", "serviceaccount,rolebinding,networkpolicy,secret,pvc",
+	if _, err := t.kubectl(ctx, "delete", "serviceaccount,role,rolebinding,networkpolicy,resourcequota,secret,pvc",
 		"-l", "happiest.dev/user="+t.User, "--ignore-not-found", "--wait=false"); err != nil {
 		return err
 	}
@@ -165,13 +165,17 @@ func (t *Tool) Remove(ctx context.Context, yes bool, in io.Reader) error {
 	return nil
 }
 
+// userKinds are the kinds of the objects of a user in the namespace (nix/k8s.nix), with the label happiest.dev/user.
+const userKinds = "deployment,pod,serviceaccount,role,rolebinding,networkpolicy,resourcequota,secret,pvc"
+
 func (t *Tool) reminders() {
 	t.printf(`Also:
-  - Remove %[1]s from "users" of the addon happiest in ~/nixos-config and deploy (else k3s makes the objects
-    again, without data).
+  - Remove %[1]s from "users" of the addon happiest in ~/nixos-config and deploy. Then k3s deletes the namespace
+    %[2]s. Until then, k3s makes the objects again (without data) at the next change of the manifest or a
+    restart of k3s.
   - The Happier machine of the daemon pod stays in your Happier account: remove it in the app.
   - The Claude setup token stays valid at Anthropic until it expires, unless you revoke it in your Claude account.
-`, t.User)
+`, t.User, t.Namespace)
 }
 
 // waitGone waits until `kubectl get <kind> <args>` gives nothing.

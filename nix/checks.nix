@@ -62,6 +62,11 @@
             sessionImage = config.packages.image-test-session;
             manifest = self.lib.mkK3sManifest {
               inherit pkgs daemonImage sessionImage;
+              # The second user only for the checks between namespaces (ADR-0014).
+              users = [
+                "sven"
+                "alice"
+              ];
               reapInterval = "2s";
               reapGrace = "5s";
               # The VM has no network: fake-anthropic (in the same pod) takes the place of api.anthropic.com.

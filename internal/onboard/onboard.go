@@ -112,13 +112,16 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// Users lists the users that have a daemon Deployment in the namespace (by the label happiest.dev/user).
-func Users(ctx context.Context, run Runner, kubectl, namespace string) ([]string, error) {
+// Namespace gives the namespace of a user (ADR-0014): "<prefix>-<user>".
+func Namespace(prefix, user string) string { return prefix + "-" + user }
+
+// Users lists the users that have a namespace of happiest (by the label happiest.dev/user).
+func Users(ctx context.Context, run Runner, kubectl string) ([]string, error) {
 	if run == nil {
 		run = Exec
 	}
-	out, err := run(ctx, kubectl, "-n", namespace, "get", "deployment",
-		"-l", "app.kubernetes.io/name=happiest,app.kubernetes.io/component=daemon",
+	out, err := run(ctx, kubectl, "get", "namespaces",
+		"-l", "app.kubernetes.io/name=happiest,app.kubernetes.io/component=namespace",
 		"-o", `jsonpath={range .items[*]}{.metadata.labels.happiest\.dev/user}{"\n"}{end}`)
 	if err != nil {
 		return nil, err

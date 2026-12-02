@@ -6,7 +6,7 @@ ADR-0011 (the subscription). The answers of the user of 2026-12-01 are in 05.
 ## Overview
 
 ```
-                                 namespace happiest (k3s on dc1), one daemon pod for each user
+                                 namespace happiest-<user> (k3s on dc1), one daemon pod for each user
 ┌───────────────────────────────────────────────────────────────────────────────────────────────┐
 │ happier-daemon-<user> pod (runc, trusted)       Secrets: Happier credential, setup token, git   │
 │   happier daemon ──spawn (cwd, HAPPIER_SESSION_ID)──▶ happiest-launch (custom ACP backend)     │
@@ -257,16 +257,23 @@ The rest of the sandbox stays: gVisor, no credential in the pod, no k8s API toke
 
 ## Users
 
-One user first, more users later (question 5). The design for more users is ADR-0014 (questions 23 and 24). It is
-not built yet; the sections above describe the state for one user.
+One user first, more users later (question 5). The design for more users is ADR-0014 (questions 23 and 24). Built:
+the namespace for each user, the admission policy, the StorageClass, the quota. Not built yet: the tokens from the
+saved secrets, Keycloak and the portal; the sections above describe the onboarding for the admin.
 
 The owner of a Happier account can run commands in the daemon pod (the machine terminal, the bash RPC). Thus the
 daemon pod belongs to its user, and the boundary between users is the namespace:
 
 - Each user gets the namespace `happiest-<user>`: the Deployment `happier-daemon`, the PVCs (StorageClass with the
   reclaim policy `Retain`), a Role only for this namespace, a ResourceQuota and the NetworkPolicies.
-- An admission policy permits the daemon to create only session pods: `runtimeClassName: gvisor`, the session
-  ServiceAccount, the session image, no Secret volumes, only the PVCs of the namespace.
+- An admission policy (`ValidatingAdmissionPolicy` `happiest-session-pods`, for the service accounts
+  `happier-daemon-*`) permits the daemon to create only session pods: the labels of its user and `component=session`,
+  `runtimeClassName: gvisor`, the ServiceAccount `happier-session` without token, one container with the session
+  image, only `emptyDir` volumes and the PVCs `happiest-workspaces-<user>` and `happiest-claude-<user>`.
+- The Role of the daemon: pods (create, get, list, delete) only in its namespace. No Secrets, no PVCs.
+- The ResourceQuota counts requests (pods, CPU, memory, PVCs, storage); the daemon containers have requests too.
+- The StorageClass `happiest-retain` (local-path, reclaim policy `Retain`): the deletion of a PVC does not delete
+  the data. `happiest setup` does not need to patch the volumes any more (it still checks them).
 - Identity: the Keycloak of dc1, realm `happiest`, groups `happiest-users` and `happiest-admins`. The Keycloak user
   name is the happiest user name.
 
@@ -304,7 +311,7 @@ As agentbot:
 - `~/nixos-config`: `modules/nixos/k3s-addons/files/happiest.nix` (the input `happiest`) and the `requires`
   entry `happiest = [ "gvisor" ]`. happiest does not use the agent gateway of dc1: the credentials are personal
   (ADR-0011, question 17), and the gateway cannot filter push refs.
-- Secrets out of band, for each user, in the namespace `happiest`: the Happier credential, the setup token, the
+- Secrets out of band, for each user, in the namespace `happiest-<user>`: the Happier credential, the setup token, the
   git credentials.
 
 ## kagent fit (ADR-0009)

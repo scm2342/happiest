@@ -30,7 +30,7 @@ const usageText = `usage:
   happiest login claude  --user NAME [flags]   only the Claude login (renew the setup token)
   happiest logout [happier|claude] --user NAME   log out (both without an argument); the data stays
   happiest remove        --user NAME [--yes]   delete everything of the user, also the data (asks first)
-flags: --namespace happiest --kubectl kubectl --happier happier --claude claude --no-local-approve --no-verify
+flags: --namespace-prefix happiest --kubectl kubectl --happier happier --claude claude --no-local-approve --no-verify
 KUBECONFIG selects the cluster. Without --user: the only user of the cluster (status: all users).`
 
 func usage() {
@@ -65,7 +65,7 @@ func main() {
 	fs := flag.NewFlagSet("happiest "+cmd, flag.ExitOnError)
 	fs.Usage = usage
 	user := fs.String("user", os.Getenv("HAPPIEST_USER"), "the happiest user (the name in happier-daemon-NAME)")
-	ns := fs.String("namespace", "happiest", "namespace of happiest")
+	prefix := fs.String("namespace-prefix", "happiest", "the namespace of a user is PREFIX-USER")
 	kubectl := fs.String("kubectl", "kubectl", "the kubectl command")
 	happier := fs.String("happier", "happier", "the Happier CLI of this laptop (for the approval of the login)")
 	noLocal := fs.Bool("no-local-approve", false, "do not approve with the Happier login of this laptop; use the link")
@@ -87,13 +87,13 @@ func main() {
 			fmt.Fprintln(os.Stderr, "happiest remove: give --user NAME (remove deletes data; no default)")
 			os.Exit(2)
 		}
-		found, err := onboard.Users(ctx, nil, *kubectl, *ns)
+		found, err := onboard.Users(ctx, nil, *kubectl)
 		switch {
 		case err != nil:
 			fmt.Fprintln(os.Stderr, "happiest: give --user NAME; cannot list the users:", err)
 			os.Exit(1)
 		case len(found) == 0:
-			fmt.Fprintf(os.Stderr, "happiest: no user in namespace %s (no Deployment happier-daemon-NAME); is KUBECONFIG right?\n", *ns)
+			fmt.Fprintln(os.Stderr, "happiest: no user (no namespace with the label happiest.dev/user); is KUBECONFIG right?")
 			os.Exit(1)
 		case len(found) > 1 && cmd != "status":
 			fmt.Fprintf(os.Stderr, "happiest: more than one user (%s): give --user NAME\n", strings.Join(found, ", "))
@@ -110,7 +110,7 @@ func main() {
 			if len(users) > 1 {
 				fmt.Printf("== user %s\n", u)
 			}
-			t := &onboard.Tool{User: u, Namespace: *ns, Kubectl: *kubectl, Out: os.Stdout}
+			t := &onboard.Tool{User: u, Namespace: onboard.Namespace(*prefix, u), Kubectl: *kubectl, Out: os.Stdout}
 			st, err := t.Status(ctx)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "happiest:", err)
@@ -125,12 +125,13 @@ func main() {
 		return
 	}
 	*user = users[0]
+	ns := onboard.Namespace(*prefix, *user)
 
 	claudeLogin := func(ctx context.Context) error {
-		return login.Claude(ctx, login.Options{User: *user, Namespace: *ns, Claude: *claude, Kubectl: *kubectl,
+		return login.Claude(ctx, login.Options{User: *user, Namespace: ns, Claude: *claude, Kubectl: *kubectl,
 			Stdin: os.Stdin, Stdout: os.Stdout, Verify: !*noVerify})
 	}
-	t := &onboard.Tool{User: *user, Namespace: *ns, Kubectl: *kubectl, Happier: *happier, Out: os.Stdout,
+	t := &onboard.Tool{User: *user, Namespace: ns, Kubectl: *kubectl, Happier: *happier, Out: os.Stdout,
 		ClaudeLogin: claudeLogin}
 	if *noLocal {
 		t.Happier = ""

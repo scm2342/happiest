@@ -4,18 +4,44 @@
 #   packages.k3s-manifest = the defaults
 #
 # All documents are JSON (valid YAML). The manifest never contains a Secret: it lives in the world-readable store.
-# For each user: a daemon Deployment (containers `daemon`: Happier, and `proxy`: happiest-proxy), its service
-# account and RBAC, three PVCs, NetworkPolicies. Session pods are not in here: happiest-launch makes them.
+# Each user has a namespace `<namespacePrefix>-<user>` (ADR-0014): a daemon Deployment (containers `daemon`: Happier,
+# and `proxy`: happiest-proxy), its service account and RBAC, the session service account, three PVCs,
+# NetworkPolicies, a ResourceQuota. For all users: the StorageClass with Retain and the admission policy for the
+# pods that a daemon makes. Session pods are not in here: happiest-launch makes them.
 { self, lib, ... }:
 let
   mkK3sManifest =
     {
       pkgs,
       users ? [ "sven" ],
-      namespace ? "happiest",
+      # The namespace of a user is "<namespacePrefix>-<user>" (ADR-0014).
+      namespacePrefix ? "happiest",
       # "gvisor" needs the RuntimeClass (addon gvisor on dc1).
       runtimeClass ? "gvisor",
-      storageClass ? "local-path",
+      # The StorageClass of the manifest: local-path with the reclaim policy Retain. Then the deletion of a PVC (for
+      # example by k3s, when the user goes away from `users`) does not delete the data; `happiest remove` does.
+      storageClass ? "happiest-retain",
+      storageProvisioner ? "rancher.io/local-path",
+      # For each namespace. Requests only: each pod must give requests (the daemon and the session pods do).
+      quota ? {
+        pods = "20";
+        "requests.cpu" = "4";
+        "requests.memory" = "12Gi";
+        persistentvolumeclaims = "10";
+        "requests.storage" = "100Gi";
+      },
+      daemonResources ? {
+        requests = {
+          cpu = "100m";
+          memory = "512Mi";
+        };
+      },
+      proxyResources ? {
+        requests = {
+          cpu = "50m";
+          memory = "64Mi";
+        };
+      },
       workspacesSize ? "50Gi",
       claudeSize ? "5Gi",
       homeSize ? "1Gi",
@@ -51,12 +77,12 @@ let
         "app.kubernetes.io/name" = "happiest";
         "app.kubernetes.io/component" = component;
       };
-      meta =
-        name: component: extra:
-        {
-          inherit name namespace;
-          labels = appLabels component // extra;
-        };
+      nsOf = user: "${namespacePrefix}-${user}";
+      # Cluster objects (no namespace).
+      clusterMeta = name: component: {
+        inherit name;
+        labels = appLabels component;
+      };
       restricted = {
         allowPrivilegeEscalation = false;
         readOnlyRootFilesystem = true;
@@ -69,7 +95,7 @@ let
         valueFrom.fieldRef.fieldPath = path;
       };
       # The label of the user: `happiest remove` finds the objects of a user by it.
-      pvc = user: name: size: {
+      pvc = meta: user: name: size: {
         apiVersion = "v1";
         kind = "PersistentVolumeClaim";
         metadata = meta name "storage" { "happiest.dev/user" = user; };
@@ -111,12 +137,67 @@ let
       perUser =
         user:
         let
+          namespace = nsOf user;
+          meta =
+            name: component: extra:
+            {
+              inherit name namespace;
+              labels = appLabels component // extra;
+            };
+          userLabel = {
+            "happiest.dev/user" = user;
+          };
           daemonSA = "happier-daemon-${user}";
           ws = "happiest-workspaces-${user}";
           claude = "happiest-claude-${user}";
           home = "happier-home-${user}";
         in
         [
+          {
+            apiVersion = "v1";
+            kind = "Namespace";
+            metadata = {
+              name = namespace;
+              labels =
+                appLabels "namespace"
+                // userLabel
+                // {
+                  "pod-security.kubernetes.io/enforce" = "restricted";
+                  "pod-security.kubernetes.io/enforce-version" = "latest";
+                };
+            };
+          }
+          {
+            apiVersion = "v1";
+            kind = "ServiceAccount";
+            metadata = meta "happier-session" "session" userLabel;
+            # Session pods get no token for the k8s API.
+            automountServiceAccountToken = false;
+          }
+          # Only in this namespace (ADR-0014). The admission policy limits the pods that the daemon makes.
+          {
+            apiVersion = "rbac.authorization.k8s.io/v1";
+            kind = "Role";
+            metadata = meta "happier-daemon" "daemon" userLabel;
+            rules = [
+              {
+                apiGroups = [ "" ];
+                resources = [ "pods" ];
+                verbs = [
+                  "create"
+                  "get"
+                  "list"
+                  "delete"
+                ];
+              }
+            ];
+          }
+          {
+            apiVersion = "v1";
+            kind = "ResourceQuota";
+            metadata = meta "happiest" "namespace" userLabel;
+            spec.hard = quota;
+          }
           {
             apiVersion = "v1";
             kind = "ServiceAccount";
@@ -139,9 +220,9 @@ let
               }
             ];
           }
-          (pvc user ws workspacesSize)
-          (pvc user claude claudeSize)
-          (pvc user home homeSize)
+          (pvc meta user ws workspacesSize)
+          (pvc meta user claude claudeSize)
+          (pvc meta user home homeSize)
           {
             apiVersion = "apps/v1";
             kind = "Deployment";
@@ -193,6 +274,7 @@ let
                           (env "HAPPIEST_SESSION_RESOURCES" (builtins.toJSON sessionResources))
                           (env "HAPPIEST_SESSION_ENV" (builtins.toJSON sessionEnv))
                         ];
+                        resources = daemonResources;
                         securityContext = restricted;
                         volumeMounts = [
                           {
@@ -235,6 +317,7 @@ let
                             containerPort = 7001;
                           }
                         ];
+                        resources = proxyResources;
                         securityContext = restricted;
                         volumeMounts = [
                           run
@@ -342,41 +425,90 @@ let
           }
         ];
 
-      docs = [
-        {
-          apiVersion = "v1";
-          kind = "Namespace";
-          metadata = {
-            name = namespace;
-            labels = appLabels "namespace" // {
-              "pod-security.kubernetes.io/enforce" = "restricted";
-              "pod-security.kubernetes.io/enforce-version" = "latest";
-            };
-          };
-        }
-        {
-          apiVersion = "v1";
-          kind = "ServiceAccount";
-          metadata = meta "happier-session" "session" { };
-          # Session pods get no token for the k8s API.
-          automountServiceAccountToken = false;
-        }
-        {
-          apiVersion = "rbac.authorization.k8s.io/v1";
-          kind = "Role";
-          metadata = meta "happier-daemon" "daemon" { };
-          rules = [
+      # The pods that a daemon makes (ADR-0014): the daemon pod belongs to its user (the Happier terminal), thus the
+      # policy, not the daemon, decides what a session pod can be. It applies to requests of the service accounts
+      # happier-daemon-* in the namespaces of happiest.
+      sessionPodPolicy = {
+        apiVersion = "admissionregistration.k8s.io/v1";
+        kind = "ValidatingAdmissionPolicy";
+        metadata = clusterMeta "happiest-session-pods" "policy";
+        spec = {
+          failurePolicy = "Fail";
+          matchConstraints.resourceRules = [
             {
               apiGroups = [ "" ];
-              resources = [ "pods" ];
-              verbs = [
-                "create"
-                "get"
-                "list"
-                "delete"
+              apiVersions = [ "v1" ];
+              operations = [
+                "CREATE"
+                "UPDATE"
               ];
+              resources = [ "pods" ];
             }
           ];
+          matchConditions = [
+            {
+              name = "daemon";
+              expression = "request.userInfo.username.startsWith('system:serviceaccount:' + request.namespace + ':happier-daemon-')";
+            }
+          ];
+          variables = [
+            {
+              name = "user";
+              expression = "namespaceObject.metadata.labels[?'happiest.dev/user'].orValue('')";
+            }
+            {
+              name = "volumes";
+              expression = "has(object.spec.volumes) ? object.spec.volumes : []";
+            }
+          ];
+          validations = [
+            {
+              expression = "variables.user != ''";
+              message = "the namespace has no label happiest.dev/user";
+            }
+            {
+              expression = "object.metadata.labels[?'happiest.dev/user'].orValue('') == variables.user && object.metadata.labels[?'app.kubernetes.io/component'].orValue('') == 'session'";
+              message = "a session pod needs the labels of its user and component=session";
+            }
+            {
+              expression = "object.spec.?serviceAccountName.orValue('') == 'happier-session' && object.spec.?automountServiceAccountToken.orValue(true) == false";
+              message = "a session pod uses the service account happier-session, without token";
+            }
+            {
+              expression = "size(object.spec.containers) == 1 && object.spec.containers.all(c, c.image == '${ref sessionImage}') && size(object.spec.?initContainers.orValue([])) == 0 && size(object.spec.?ephemeralContainers.orValue([])) == 0";
+              message = "a session pod has one container with the session image";
+            }
+            {
+              expression = "variables.volumes.all(v, has(v.emptyDir) || (has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName in ['happiest-workspaces-' + variables.user, 'happiest-claude-' + variables.user]))";
+              message = "a session pod has only emptyDir volumes and the PVCs of its user";
+            }
+          ]
+          ++ lib.optional (runtimeClass != "") {
+            expression = "object.spec.?runtimeClassName.orValue('') == '${runtimeClass}'";
+            message = "a session pod runs with the RuntimeClass ${runtimeClass}";
+          };
+        };
+      };
+
+      docs = [
+        {
+          apiVersion = "storage.k8s.io/v1";
+          kind = "StorageClass";
+          metadata = clusterMeta storageClass "storage";
+          provisioner = storageProvisioner;
+          reclaimPolicy = "Retain";
+          volumeBindingMode = "WaitForFirstConsumer";
+        }
+        sessionPodPolicy
+        {
+          apiVersion = "admissionregistration.k8s.io/v1";
+          kind = "ValidatingAdmissionPolicyBinding";
+          metadata = clusterMeta "happiest-session-pods" "policy";
+          spec = {
+            policyName = "happiest-session-pods";
+            validationActions = [ "Deny" ];
+            matchResources.namespaceSelector.matchLabels = appLabels "namespace";
+          };
         }
       ]
       ++ lib.concatMap perUser users;
