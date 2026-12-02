@@ -30,7 +30,10 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
 
 - `mirror-claude-config` (02, "Claude configuration").
 - A second user (02, "Users"; ADR-0014), in this order:
-  1. A VM test: a saved secret of Happier reaches a custom backend as an environment variable.
+  1. A VM test: a saved secret of Happier reaches a custom backend as an environment variable. The test runs a
+     self-hosted Happier server in the VM (no redeploy of the user `sven` on dc1 for a manual test; user,
+     2026-12-02). To find out: how to run the server from Nix, how to make an account and the account settings
+     (saved secret, the backend `env`) without the app, and how to start a session through the RPC.
   2. A namespace for each user, the admission policy, the StorageClass with `Retain`, the quota.
   3. The tokens from the saved secrets to `happiest-proxy` (through the launcher); no Secrets for each user.
   4. The Keycloak realm `happiest` and the read-only portal for the pairing link.
