@@ -76,3 +76,12 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     **Decision (user, 2026-12-01):** the order must not matter. Consequence (agent): k3s deletes PVCs that go away
     from the manifest (VM test `k3s-prune`); thus `happiest setup` sets the volumes to `Retain`, and `remove` finds
     the volumes by their `claimRef` (02, "Onboarding").
+23. ~~**Several users: what separates them?**~~
+    **Decision (user, 2026-12-02):** a namespace for each user (`happiest-<user>`) with an own Role and quota, and
+    an admission policy for the pods of the daemon. Reason: the owner of the Happier account can run commands in
+    the daemon pod (terminal, bash RPC), thus the daemon pod belongs to the user (ADR-0014; 02, "Users").
+24. ~~**How does a user without access to the cluster do the onboarding?**~~
+    **Decision (user, 2026-12-02):** Keycloak (realm `happiest`, groups `happiest-users` and `happiest-admins`); a
+    small read-only portal shows the pairing link of the own daemon; the Claude token and the git credentials are
+    saved secrets in Happier, given to `happiest-launch` as environment variables. The user needs no kubectl
+    (ADR-0014; 02, "Users"). Open: the VM test that a saved secret reaches a custom backend.

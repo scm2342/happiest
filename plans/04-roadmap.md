@@ -29,7 +29,11 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
 ## Phase 2 – Daily use
 
 - `mirror-claude-config` (02, "Claude configuration").
-- A second user (02, "Users").
+- A second user (02, "Users"; ADR-0014), in this order:
+  1. A VM test: a saved secret of Happier reaches a custom backend as an environment variable.
+  2. A namespace for each user, the admission policy, the StorageClass with `Retain`, the quota.
+  3. The tokens from the saved secrets to `happiest-proxy` (through the launcher); no Secrets for each user.
+  4. The Keycloak realm `happiest` and the read-only portal for the pairing link.
 - The restriction of egress, with web access through MCP (IDEA-0003, IDEA-0005), when the user wants it.
 - Limits and budgets (`happiest-proxy` can count the model requests of each session).
 - An update procedure for Happier, the adapter and Claude Code.

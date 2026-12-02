@@ -126,6 +126,8 @@ Run it again to renew the token (valid for one year). The evidence that this use
 
 ## Onboarding: `happiest setup` and `happiest status`
 
+For more users, ADR-0014 replaces this section (section "Users"). It stays valid for the admin until then.
+
 Before 2026-12-01 the onboarding of a user had many manual steps: `kubectl exec … happier auth request --json`,
 `jq` for the links, the approval in the app, `kubectl exec … happier auth wait --public-key …`, then
 `happiest login claude`, then the custom backend in the app. The tool on the laptop of the user does all steps
@@ -236,15 +238,32 @@ The rest of the sandbox stays: gVisor, no credential in the pod, no k8s API toke
 
 ## Users
 
-One user first, more users later (question 5). Each user gets an own Happier daemon, because the daemon holds
-the Happier account and the setup token of one user:
+One user first, more users later (question 5). The design for more users is ADR-0014 (questions 23 and 24). It is
+not built yet; the sections above describe the state for one user.
 
-- The manifest builder takes a list of users. Each user gets a Deployment `happier-daemon-<user>`, the PVCs
-  `happier-home-<user>`, `happiest-workspaces-<user>`, `happiest-claude-<user>`, and the Secrets
-  `happier-<user>`, `claude-oauth-<user>` and `git-<user>` (one key for each git host; out of band).
-- Session pods carry the label of their user. The NetworkPolicy permits a session pod to reach only the daemon of
-  its user.
-- Phase 1 has one user, but all names contain the user from the start.
+The owner of a Happier account can run commands in the daemon pod (the machine terminal, the bash RPC). Thus the
+daemon pod belongs to its user, and the boundary between users is the namespace:
+
+- Each user gets the namespace `happiest-<user>`: the Deployment `happier-daemon`, the PVCs (StorageClass with the
+  reclaim policy `Retain`), a Role only for this namespace, a ResourceQuota and the NetworkPolicies.
+- An admission policy permits the daemon to create only session pods: `runtimeClassName: gvisor`, the session
+  ServiceAccount, the session image, no Secret volumes, only the PVCs of the namespace.
+- Identity: the Keycloak of dc1, realm `happiest`, groups `happiest-users` and `happiest-admins`. The Keycloak user
+  name is the happiest user name.
+
+The onboarding without access to the cluster:
+
+1. The admin adds the user in Keycloak and in the Nix list (`users`), and deploys.
+2. The user logs in to the portal (behind Keycloak). The portal shows only the pairing link and a QR code of the
+   daemon of this user, and the status. The user approves the link in the Happier app. The portal is read-only:
+   it stores no token, and it reads the link from the daemon over the network of the cluster.
+3. In the Happier app, the user saves the Claude setup token and the git credentials as saved secrets, and adds the
+   custom backend `happiest` with these secrets as environment variables. The daemon decrypts the secrets and gives
+   them to `happiest-launch` when a session starts. The launcher gives them to `happiest-proxy` when it registers
+   the session. The session pod does not get them.
+
+Logout: the user removes the machine and the saved secrets in the app. Removal of a user: the admin
+(`happiest remove`, then the Nix list). The `happiest` CLI is then a tool of the admin.
 
 ## Claude configuration
 
