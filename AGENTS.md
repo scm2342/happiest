@@ -33,6 +33,7 @@ workspaces (plan 04).
 | `test/` | `smoke-host.sh` (the real adapter on the host). |
 | `nix/` | Flake modules: `nixpkgs.nix` (unfree: only claude-code), `package.nix` (the Go binaries), `adapter.nix` and `adapter/` (the pinned claude-agent-acp, the manifest of the Agent SDK), `images.nix`, `k8s.nix` (`lib.mkK3sManifest`), devshell, checks; VM tests (`nix/tests/`), the git hook. |
 | `README.md` | The entry point: what happiest is, the honest status, how to use it. |
+| `docs/` | Documentation for users: `user-guide.md` (the steps for a new user, linked from the README). Keep it true to the portal, the backend values and the app when they change. |
 
 ## Writing rules
 

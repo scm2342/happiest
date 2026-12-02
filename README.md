@@ -30,6 +30,11 @@ token handling are built and tested in a VM, but no real Claude session has run 
 
 ## Use
 
+**New user?** Follow the step-by-step guide: [docs/user-guide.md](docs/user-guide.md) (from no Happier account to
+the first session; you need no access to the cluster).
+
+The rest of this section is for the admin and for development.
+
 The design is in `plans/02-architecture.md`. The open decisions are in `plans/05-open-questions.md`.
 
 ```sh
