@@ -158,11 +158,8 @@ only once (also for a new daemon).
    - Name: `HAPPIEST_CLAUDE_TOKEN`
    - Value: select **Saved secret** and the secret `Claude setup token` from step 6. Do not paste the token as plain
      text.
-4. Optional, for git (clone private repositories, push): for each git host, save a token as a saved secret (as in
-   step 6) and add a variable `HAPPIEST_GIT_TOKEN_<HOST>` with this saved secret. The names of the hosts come from
-   the admin (default: `GITHUB`, `GITLAB`). The value is the token, or `user:token` (Gitea). Give the token only
-   the repositories that the agent may use (a fine-grained token on GitHub, a project or group token on GitLab).
-   Optional plain variables: `HAPPIEST_GIT_NAME` and `HAPPIEST_GIT_EMAIL` (the author of the commits).
+4. Optional, for git (private repositories, push): add a variable `HAPPIEST_GIT_TOKEN_<HOST>` for each git host.
+   You can also do this later; the section [Git](#git) has the details.
 5. Save.
 
 ## Step 8: Start your first session
@@ -172,8 +169,8 @@ only once (also for a new daemon).
 3. Agent / backend: **happiest** (the generic ACP icon).
 4. Folder: a **workspace**, `/workspaces/<name>`. Each workspace has its own volume, and a session sees only its
    own workspace. Make one in the terminal of the machine (in the app): `happiest-workspace new first-steps`. The
-   daemon restarts once (about a minute); then start the session in `/workspaces/first-steps`. To clone a repository
-   into it: `git clone <url> /workspaces/first-steps/<repo>`, or ask the agent to clone it.
+   daemon restarts once (about a minute); then start the session in `/workspaces/first-steps`. To get a repository
+   into it, ask the agent to clone it (section [Git](#git)).
    A session in another folder works in a temporary folder, and its files are lost when the session ends.
 5. Send a first message, for example "Which folder are you in? List the files."
 
@@ -187,6 +184,120 @@ daemon also gets the Claude token from your saved secret.
 
 If the session says that there is no Claude token: check step 7 (the variable name must be exactly
 `HAPPIEST_CLAUDE_TOKEN`, the value a saved secret), then start a new session.
+
+## Git
+
+A session has no SSH keys and no token of its own. All git traffic to the hosts that the admin configured (default:
+GitHub and GitLab) goes through the happiest proxy of your daemon, which adds your token. The session never sees the
+token.
+
+### Set up a token (once for each host)
+
+1. Make a token at the host. Give it only the repositories that the agent may use:
+   - **GitHub:** a fine-grained personal access token. Repository access: "Only select repositories". Permissions:
+     **Contents: Read and write** (Metadata: Read is added automatically).
+   - **GitLab:** a project or group access token, role **Developer**, scopes **read_repository** and
+     **write_repository**.
+   - **Gitea (if the admin added it):** an access token with repository read and write.
+   For read-only use (clone, pull), give read permissions only; a push then fails at the host.
+2. Save it as a saved secret in Happier (as in step 6), for example `GitHub token`.
+3. In the backend **happiest** (step 7), add a variable: name `HAPPIEST_GIT_TOKEN_<HOST>` (for example
+   `HAPPIEST_GIT_TOKEN_GITHUB`, `HAPPIEST_GIT_TOKEN_GITLAB`; the admin tells you the names), value **Saved secret**
+   and your secret. The value is the token alone; for Gitea it is `user:token`.
+4. Optional plain variables: `HAPPIEST_GIT_NAME` and `HAPPIEST_GIT_EMAIL`, the author of the commits of the agent.
+   Without them the author is `<your name>` and `<your name>@happiest`.
+5. Start a **new** session. A running session keeps the variables it started with.
+
+### Use it
+
+- **Clone:** ask the agent, for example "Clone `git@github.com:me/app.git` into this workspace". The normal URL
+  works: `https://github.com/…`, `git@github.com:…` and `ssh://git@github.com/…` all go through the proxy.
+  Clone in a session, not in the terminal of the machine: the terminal has no token, thus only public repositories
+  work there.
+- **Fetch and pull:** all branches and tags, as usual.
+- **Push:** only to branches that start with `happiest/`, for example `happiest/fix-login`. A push to another branch
+  or a tag fails with `remote: happiest: push refused for …`. Tell the agent the branch name, or tell it to use a
+  `happiest/` branch. To get the work into `main`, open a pull request or merge request in the web interface of the
+  host and merge it there.
+- **Not available in a session:** pull requests, merge requests, issues and CI. They use the API of the host, not
+  git, and the session has no token for the API (`gh` and `glab` do not work).
+- **Other hosts** (not in the list of the admin): public repositories can be cloned directly; private repositories
+  and pushes do not work.
+- **Sync with your laptop:** Syncthing does not copy `.git`. Use git (push to `happiest/…`, fetch on the laptop) to
+  move commits.
+
+## Project tools (`.envrc` and `flake.nix`)
+
+A session starts with a small set of tools (git, Nix, direnv, the usual shell tools). The tools of a project come
+from the project itself, with the same files as on your laptop: a `.envrc` for [direnv](https://direnv.net), for
+example with a Nix flake.
+
+### With a flake
+
+1. In the repository, have a `flake.nix` with a devShell, for example:
+
+   ```nix
+   {
+     inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+     outputs = { nixpkgs, ... }:
+       let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+       in {
+         devShells.x86_64-linux.default = pkgs.mkShell {
+           packages = [ pkgs.go pkgs.golangci-lint ];
+         };
+       };
+   }
+   ```
+
+2. Next to it, a `.envrc` with one line: `use flake` (or `use flake .#name` for another devShell). Commit
+   `flake.lock` too: the session then gets the same versions as your laptop.
+3. Add `.direnv/` to `.gitignore`.
+4. Start a session in the repository folder (or a folder below it). The `.envrc` can be in the session folder or
+   in a folder above it, up to the workspace.
+
+What happens:
+
+- The session starts at once. The environment loads in the background. The **first** load builds or downloads the
+  devShell and can take some minutes. While it loads, each command of the agent shows a line that the environment is
+  not ready; the agent can wait or work on without the tools.
+- Then each Bash command of the agent has the tools and variables of the devShell.
+- Your daemon has **one Nix store** for all your sessions, and it stays. The next session with the same `flake.lock`
+  is ready in seconds.
+- After a change of `flake.nix`, `flake.lock` or `.envrc`, ask the agent to run `happiest-env-load`. New sessions
+  load the new state automatically.
+- The agent can also run `nix build`, `nix flake check`, `nix run` and `nix develop -c …` itself.
+
+Limits:
+
+- Packages come from `cache.nixos.org`, or are built on your Nix builder. The `nixConfig` of a flake (extra caches and
+  keys) is ignored, thus packages that only a private cache has are built from source (slow).
+- Flake inputs from public sources (`github:`, `https://` tarballs) work. Private inputs (a private repository as an
+  input) do not work yet: the token of the git proxy is not given to Nix.
+- Only `x86_64-linux`.
+- Builds run without the sandbox of Nix, but inside the gVisor sandbox of your Nix builder. A build can read all your
+  workspaces (not the workspaces of other users).
+
+### Without a flake
+
+A `.envrc` can also use `use devenv`, `use mise`, `dotenv`, or plain `export` lines. A workspace without `.envrc`
+gets only the tools of the session.
+
+### Parts that only work on your laptop
+
+In a session, `HAPPIEST=1` is set. Use it to skip parts of `.envrc` that need your laptop, for example a password
+manager:
+
+```sh
+use flake
+if [ -z "${HAPPIEST:-}" ]; then
+  export API_KEY=$(pass show my-app/api-key)
+fi
+```
+
+You do not need `direnv allow` in a session.
+
+If the environment fails, the agent says so, and the session works without it. The log is in
+`/tmp/happiest-env/log` of the session: ask the agent to show it.
 
 ## Later
 
@@ -205,13 +316,6 @@ If the session says that there is no Claude token: check step 7 (the variable na
   agent shows a message from happiest.
 - **MCP tools of Happier:** in a session, the agent can only change the title of its session. Other tools of Happier
   (start another session, send a message to another session) are off, because they reach other workspaces.
-- **Git:** clone with the normal URL (`https://github.com/…` or `git@github.com:…`); happiest sends it through its
-  proxy with your token from step 7. The agent can push only to branches that start with `happiest/` (for example
-  `happiest/fix-login`); you merge them in the web interface of the host.
-- **Tools of a project:** put a `.envrc` (direnv) into the repository, for example `use flake` with a devShell, or
-  `export` lines. A session in this folder gets the tools; the first time takes some minutes (the session works
-  while they load). In the session, `HAPPIEST=1` is set: an `.envrc` can test it and leave out parts that only work
-  on your laptop. After a change of `.envrc`, ask the agent to run `happiest-env-load`.
 - **A new token after one year:** do step 5 again, then change the value of the saved secret (step 6). The next
   session uses it.
 - **A new phone:** connect it to the same account (step 2) before you remove the old one.
@@ -230,6 +334,8 @@ If the session says that there is no Claude token: check step 7 (the variable na
 | Error page before the Keycloak login, or "not logged in" after it | A problem of the setup on dc1. Tell the admin. |
 | git: "no token for …" | Add the variable `HAPPIEST_GIT_TOKEN_<HOST>` (step 7), then start a new session. |
 | git: "push refused for refs/heads/main" | The agent may push only to `happiest/…` branches. |
+| git: "Authentication failed" or "403" from the host | The token is expired or has not enough permissions or repositories (section [Git](#git)). Change the value of the saved secret, then start a new session. |
+| `nix`: a flake input cannot be fetched | Private inputs do not work yet (section [Project tools](#project-tools-envrc-and-flakenix)). Use a public input, or vendor the code. |
 | The agent says: "the environment of .envrc failed" | The log is in `/tmp/happiest-env/log` of the session; fix `.envrc`. |
 
 For the admin: the commands for the cluster are in the [README](../README.md#use), the design in
