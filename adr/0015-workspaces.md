@@ -33,6 +33,9 @@ only for the providers of Happier (Claude, OpenCode, Codex), not for a custom AC
 5. **Sync with the laptop, as an option for each workspace** (question 25): Syncthing in the daemon pod syncs one
    workspace with one folder on the laptop. `.git` is not synced. The pairing uses the device ID of Syncthing (the
    portal of ADR-0014 shows it). The user needs no access to the cluster.
+6. **The user deletes a workspace** (questions 40 and 42): a command in the terminal of the daemon pod. It refuses
+   while a session uses the workspace. The data goes into a trash for 7 days; then a job deletes it. During this time
+   the admin can restore it (02, "Deletion").
 
 ## Consequences
 
@@ -48,6 +51,8 @@ only for the providers of Happier (Claude, OpenCode, Codex), not for a custom AC
   a session in any directory, send a prompt to another session, and read other sessions. happiest-proxy now
   permits only `change_title` (02, "MCP"; question 38).
 - Risk: the Nix builder of a user runs the builds of all workspaces and sees them (question 39).
+- Risk: the trash needs a job with rights on the PVs of the cluster (they are not in a namespace). An admission
+  policy limits it to the released workspace volumes of happiest, and to the reclaim policy.
 
 ## Related ideas
 

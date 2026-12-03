@@ -59,6 +59,12 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
   `sessionEgress = "restricted"` exists.
 - Done 2026-12-03 in the VM test `k3s`: limits of the model requests (02, "Limits"), off by default.
 - Done 2026-12-03: an update procedure (02, "Updates"), the devshell command `update-adapter`.
+- Planned 2026-12-03: deletion (02, "Deletion"; questions 40 to 42), in this order:
+  1. `happiest-workspace delete` and the changes to the Role and to the policy `happiest-daemon-changes`.
+  2. The trash: the CronJob `happiest-trash`, its policy, `happiest restore-workspace` (admin); the trash of the
+     directories of the old PVC.
+  3. `happiest-session` (`list`, `delete`, `prune`), the file `.happiest-session.json`, the option
+     `sessionRetention`.
 
 ## Phase 3 – kagent (when IDEA-0001 is promoted)
 

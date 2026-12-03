@@ -160,3 +160,12 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     - C. The sandbox of Nix in the builder (user namespaces under gVisor; a spike first). Closes both, if it works.
     - D. One store and one builder for each workspace. Closes both; more disk and more pods.
     Recommendation: A now, with a spike for C. Then decide between C and D.
+40. ~~**What happens to the data of a deleted workspace?**~~ (02, "Deletion")
+    **Decision (user, 2026-12-03):** a trash of 7 days (Nix option `workspaceTrashDays`). The workspace goes away at
+    once; the data stays on dc1 for 7 days, then the job `happiest-trash` deletes it. During this time the admin can
+    restore it. Rejected: deletion at once (no restore), and deletion only by the admin (the data piles up).
+41. ~~**How is the Claude data of old sessions deleted?**~~ (02, "Deletion")
+    **Decision (user, 2026-12-03):** the command `happiest-session` (`list`, `delete`, `prune --older-than`), and a
+    Nix option `sessionRetention` for an automatic prune, off by default.
+42. ~~**What does `happiest-workspace delete` do when a running session uses the workspace?**~~ (02, "Deletion")
+    **Decision (user, 2026-12-03):** it refuses and names the sessions. No `--force`.

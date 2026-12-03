@@ -268,8 +268,100 @@ kagent agents, use a workspace; it stays when they stop. Built on 2026-12-03 (VM
     pod has Syncthing: the session pods cannot reach its ports (NetworkPolicy). A new workspace also mounts in the
     container `sync`.
   - Risk: the user and the agent change the same file at the same time. Syncthing keeps a conflict copy.
-- No command deletes a workspace yet: the admin deletes the PVC and removes the volume from the two Deployments.
+- Deletion of a workspace: section "Deletion" (questions 40 and 42). Planned, not built.
 - Later: backup (IDEA-0007), large data (IDEA-0008).
+
+## Deletion
+
+Questions 40 to 42 (user, 2026-12-03). Planned, not built. The user deletes data of the user without the admin and
+without access to the cluster: commands in the terminal of the daemon pod. An agent cannot delete a workspace or the
+data of a session: the session pod has no rights in Kubernetes, and only sees its workspace.
+
+What exists, and what this section adds:
+
+| Data | Where | Deletion |
+|------|-------|----------|
+| A workspace | PVC `happiest-ws-<user>-<name>` | New: `happiest-workspace delete`, with a trash of 7 days |
+| A directory of the PVC from before | `happiest-workspaces-<user>`, `/workspaces/<name>` | New: the same command, the same trash |
+| The Claude data of a session | PVC `happiest-claude-<user>`, one directory for each session | New: `happiest-session` |
+| The Syncthing share of a workspace | home PVC of the daemon | Exists: `happiest-sync unshare`, `unpair` |
+| The Nix store | PVC `happiest-nix-<user>` | Exists: garbage collection of Nix (`min-free`) |
+| All data of a user | all PVCs and PVs of the user | Exists: `happiest remove` (the admin) |
+| Sessions, saved secrets, machines in Happier | the Happier server | Exists: the Happier app |
+
+### A workspace (questions 40 and 42)
+
+`happiest-workspace delete NAME` in the terminal of the daemon pod:
+
+1. The user types the name again to confirm (`--yes NAME` for scripts).
+2. The command refuses when a session pod of the user mounts the workspace (the claim of the PVC, or the `subPath`
+   of the old PVC). It shows the Happier session ID of each pod (annotation of the pod). The user stops or archives
+   these sessions in the app, then runs the command again (question 42).
+3. If the container `sync` is there and the workspace is shared: `happiest-sync unshare` (the folder ID
+   `ws-<name>`).
+4. The command deletes the PVC. Kubernetes keeps it in the state `Terminating` while the daemon pod and the builder
+   mount it (the finalizer `kubernetes.io/pvc-protection`). A new session pod cannot use a PVC in this state.
+5. A strategic merge patch removes the volume `ws-<name>` and its mounts from the Deployment of the Nix builder,
+   then from the Deployment of the daemon (`$patch: delete`; the merge key of `volumeMounts` is `mountPath`).
+   Kubernetes replaces the two pods (as for `new`); the terminal ends. Then the PVC goes away, and its PV goes into the
+   state `Released`. The data stays on the disk: the StorageClass has `Retain`.
+6. The command can run again when it stopped: a missing or `Terminating` PVC is not an error, and the patch removes
+   only what is there. `happiest-workspace list` shows a workspace in the state `Terminating`.
+
+The trash (question 40): a released workspace volume stays for `workspaceTrashDays` days (Nix, default 7), then the
+job `happiest-trash` deletes it:
+
+- A CronJob in the namespace `happiest-portal` (hourly), with the daemon image and a new command `happiest-trash`.
+  Its ClusterRole: `persistentvolumes` `get`, `list`, `patch`. It selects the PVs with the StorageClass of happiest,
+  the state `Released`, a `claimRef` in a namespace `happiest-<user>` and with a name `happiest-ws-…`. The time of
+  the release: `status.lastPhaseTransitionTime`; if the field is not there, the job writes the annotation
+  `happiest.dev/released-at` the first time it sees the PV.
+- After the trash time, the job sets `persistentVolumeReclaimPolicy` to `Delete`. Then the provisioner (local-path)
+  deletes the directory and the PV (the same step as `happiest remove`).
+- An admission policy `happiest-trash` limits the ServiceAccount of the job: only these PVs, only the reclaim policy
+  and this annotation change.
+- Restore during the trash time: the admin runs `happiest restore-workspace USER NAME` (the CLI of the admin,
+  kubectl). It removes the `claimRef` of the PV, makes the PVC with `volumeName`, and adds the volume to the two
+  Deployments (as `happiest-workspace new`). The daemon cannot do this: the policy `happiest-daemon-changes` refuses
+  `volumeName` (a daemon must not take a volume of another user).
+- `happiest remove` deletes the released volumes of the user at once (it does this now).
+
+A directory of the old PVC: the command moves it to `/workspaces/.happiest-trash/<name>.<time>` (the same PVC, thus
+fast). `happiest-workspace` deletes the entries older than the trash time each time it runs, and the daemon pod at
+the start. `happiest-workspace restore NAME` moves it back. `workspace.Resolve` refuses names that start with `.`:
+thus no session can start in the trash.
+
+Changes to the rights of the daemon:
+
+- Role: `persistentvolumeclaims` also `delete`.
+- Policy `happiest-daemon-changes`: the operation `DELETE` for PVCs, only for the workspace PVCs of the user (the
+  name and the labels of `oldObject`). A change of a Deployment can remove only the volumes `ws-…` and their mounts.
+  Now a removal of any volume passes (the check covers only new volumes): this change closes it.
+
+### The data of a session (question 41)
+
+Each session has a directory on the PVC `happiest-claude-<user>` (the `CLAUDE_CONFIG_DIR` of the session): the
+transcript and the context for resume. Nothing deletes it now. Happier does not tell the daemon when the user deletes a
+session in the app.
+
+- The launcher writes `.happiest-session.json` into the directory at each start: the Happier session ID, the
+  folder, the first and the last start.
+- `happiest-session list`: ID, folder, last use (the newest file), size, running or not.
+- `happiest-session delete ID…`: refuses a running session. A deletion is final (no trash: the user deletes the
+  data on purpose).
+- `happiest-session prune --older-than 30d [--dry-run]`: the sessions without use for this time, not running.
+- Nix option `sessionRetention` (default `null`: off). With a value (for example `"30d"`), the daemon container runs
+  the prune once a day.
+- After the deletion, a resume of the session in Happier starts Claude without the old context. The app still shows
+  the old messages (they are on the Happier server).
+
+### Tests
+
+- Unit tests: the patch with `$patch: delete`, the in-use check, the selection of the trash, the age of a session.
+- VM test `k3s`: delete a workspace that a session uses (refused), then after the end of the session (the PVC goes
+  away, the PV is `Released`, the pods restart without the volume); the policy refuses the deletion of another PVC
+  and the removal of another volume; `happiest-trash` with a trash time of 0 deletes the PV, and leaves the PVs of
+  other StorageClasses and other claims; restore of a directory of the old PVC; `happiest-session prune`.
 
 ## Environments
 
