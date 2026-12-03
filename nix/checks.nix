@@ -82,6 +82,11 @@
                   username = "tester";
                 }
               ];
+              # get_host_word of mcp-test-server; its session_spawn_new stays refused.
+              mcpAllowTools = [
+                "change_title"
+                "get_host_word"
+              ];
               reapInterval = "2s";
               reapGrace = "5s";
               # The VM has no network: fake-anthropic (in the same pod) takes the place of api.anthropic.com.

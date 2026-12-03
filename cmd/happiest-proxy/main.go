@@ -38,6 +38,9 @@ func main() {
 	pushPrefix := flag.String("git-push-prefix", proxy.DefaultPushPrefix, "the only ref prefix that a session may push to")
 	metricsListen := flag.String("metrics-listen", "", "address of GET /metrics (Prometheus), for example :7005; empty: off")
 	pairingFile := flag.String("pairing-file", "/run/happiest/pairing.json", "the pairing state of the daemon (written by its start script)")
+	var tools pathList
+	flag.Var(&tools, "mcp-allow-tool", "an MCP tool that a session may call (repeat; default: change_title)")
+	allTools := flag.Bool("mcp-all-tools", false, "permit all MCP tools (also the tools that reach other sessions)")
 	status := flag.Bool("status", false, "print GET /status of the running proxy (for `happiest login`) and exit")
 	flag.Parse()
 	if *status {
@@ -64,6 +67,15 @@ func main() {
 	if *portalListen != "" {
 		pairing = &proxy.Pairing{File: *pairingFile, Model: model, Log: log}
 	}
+	if len(tools) == 0 {
+		tools = append(tools, proxy.DefaultMCPTools...)
+	}
+	if !*allTools {
+		mcpTools = map[string]bool{}
+		for _, t := range tools {
+			mcpTools[t] = true
+		}
+	}
 	mx := metrics.New(map[string]string{"user": os.Getenv("HAPPIEST_USER")})
 	model.Metrics = mx
 	if git != nil {
@@ -74,6 +86,9 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// mcpTools are the MCP tools of --mcp-allow-tool; nil with --mcp-all-tools.
+var mcpTools map[string]bool
 
 type pathList []string
 
@@ -87,6 +102,7 @@ func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pa
 
 	reg := proxy.NewRegistry(log)
 	reg.Metrics = mx
+	reg.MCPTools = mcpTools
 	model.Registry = reg
 	mx.Counter("happiest_model_requests_total", "Requests of session pods to /model, by result (an HTTP status of the upstream, or the reason of a refusal).")
 	mx.Counter("happiest_git_requests_total", "Requests of session pods to /git, by host and result.")

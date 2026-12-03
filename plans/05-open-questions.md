@@ -135,3 +135,15 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     each host (`HAPPIEST_GIT_TOKEN_<NAME>`); a host without a token is not available to this user.
 37. ~~**Does the push filter (only `refs/heads/happiest/…`) stay for all users?**~~
     **Decision (user, 2026-12-02):** yes. The agent pushes branches; a person merges them.
+38. **Which MCP tools of Happier may an agent call?** (02, "MCP"; ADR-0015)
+    The MCP server of Happier (0.2.24) has no file tools, but some tools reach outside the session: `session_spawn_new`
+    starts a session in any directory, `session_message_send` sends a prompt to another session, `session_transcript_get`
+    and similar tools read other sessions, `execution_run_*` starts runs on the daemon. Thus an agent can reach another
+    workspace (against question 26). The default now: happiest-proxy permits only `change_title` (manifest option
+    `mcpAllowTools`). Options:
+    - A. Only `change_title` (now). The agent cannot start or control other sessions. Risk: the agent features of
+      Happier for sub-sessions do not work in happiest.
+    - B. Also the read tools of the own session (status, usage). Small gain; each tool must be checked first.
+    - C. All tools (`mcpAllowTools = null`), and the account setting `sessionAgentSpawnPolicyV1` of Happier for
+      the directories. Risk: the isolation of the workspaces depends on a setting in the app.
+    Recommendation: A. Add a tool only after a check of what it can reach.

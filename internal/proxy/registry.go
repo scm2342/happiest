@@ -51,6 +51,8 @@ type Registry struct {
 	Metrics       *metrics.Registry
 	// OnGitTokens gets the git tokens of a registration (Git.SetGitTokens).
 	OnGitTokens func(tokens map[string]string)
+	// MCPTools are the MCP tools that a session can call (mcpfilter.go). nil: all tools (tests only).
+	MCPTools map[string]bool
 }
 
 func NewRegistry(log *slog.Logger) *Registry {

@@ -9,7 +9,8 @@
 //	id                <uid>:<gid>
 //	env NAME          the value, or UNSET
 //	connect HOST:PORT OK if a TCP connection opens in 3 s, else ERR:<error>
-//	mcp NAME          the result of the tool get_host_word of the MCP server NAME (HTTP), or ERR:<error>
+//	mcp NAME [TOOL]   the result of the tool (default get_host_word) of the MCP server NAME (HTTP), or ERR:<error>
+//	mcp NAME -list    TOOLS <the names of tools/list>
 //	model [PATH]      POST $ANTHROPIC_BASE_URL<PATH> (default /v1/messages) with the token that Claude Code would
 //	                  send (CLAUDE_CODE_OAUTH_TOKEN): "HTTP <status> <body>"
 //	history           the earlier prompts of this session, separated by " | "
@@ -77,7 +78,7 @@ func save(id string) {
 
 func errText(err error) string { return "ERR:" + err.Error() }
 
-func callMCP(s mcpServer) (string, error) {
+func callMCP(s mcpServer, tool string) (string, error) {
 	post := func(id int, method string, params any) (map[string]any, error) {
 		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
 		req, _ := http.NewRequest("POST", s.URL, bytes.NewReader(body))
@@ -101,7 +102,22 @@ func callMCP(s mcpServer) (string, error) {
 		"clientInfo": map[string]any{"name": "stub", "version": "1"}}); err != nil {
 		return "", err
 	}
-	r, err := post(2, "tools/call", map[string]any{"name": "get_host_word", "arguments": map[string]any{}})
+	if tool == "" {
+		r, err := post(2, "tools/list", map[string]any{})
+		if err != nil {
+			return "", err
+		}
+		res, _ := r["result"].(map[string]any)
+		tools, _ := res["tools"].([]any)
+		var names []string
+		for _, t := range tools {
+			tm, _ := t.(map[string]any)
+			n, _ := tm["name"].(string)
+			names = append(names, n)
+		}
+		return "TOOLS " + strings.Join(names, ","), nil
+	}
+	r, err := post(2, "tools/call", map[string]any{"name": tool, "arguments": map[string]any{}})
 	if err != nil {
 		return "", err
 	}
@@ -197,9 +213,16 @@ func run(st *state, text string) string {
 		}
 		return strings.Join(h, " | ")
 	case "mcp":
+		server, tool, _ := strings.Cut(arg, " ")
+		if tool == "" {
+			tool = "get_host_word"
+		}
+		if tool == "-list" {
+			tool = ""
+		}
 		for _, s := range st.mcp {
-			if s.Name == arg {
-				r, err := callMCP(s)
+			if s.Name == server {
+				r, err := callMCP(s, tool)
 				if err != nil {
 					return errText(err)
 				}

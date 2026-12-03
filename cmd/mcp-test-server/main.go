@@ -1,5 +1,6 @@
 // mcp-test-server is an MCP server (streamable HTTP, JSON responses only) for the tests. It stands in for the MCP
-// server of Happier, which listens on the loopback interface of the daemon. One tool: get_host_word -> HOSTWORD-99.
+// server of Happier, which listens on the loopback interface of the daemon. Tools: get_host_word -> HOSTWORD-99, and
+// session_spawn_new -> SPAWNED (a name of Happier that happiest-proxy must refuse).
 //
 //	mcp-test-server [--listen 127.0.0.1:0]   prints the URL on stdout
 package main
@@ -25,12 +26,19 @@ func result(msg map[string]any) (any, bool) {
 		return map[string]any{"protocolVersion": v, "capabilities": map[string]any{"tools": map[string]any{}},
 			"serverInfo": map[string]any{"name": "loopback-test", "version": "1.0.0"}}, true
 	case "tools/list":
-		return map[string]any{"tools": []any{map[string]any{"name": "get_host_word",
-			"description": "Returns the host word. Call this when asked for the host word.",
-			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}}}}}, true
+		schema := map[string]any{"type": "object", "properties": map[string]any{}}
+		return map[string]any{"tools": []any{
+			map[string]any{"name": "get_host_word",
+				"description": "Returns the host word. Call this when asked for the host word.", "inputSchema": schema},
+			map[string]any{"name": "session_spawn_new", "description": "Starts a session.", "inputSchema": schema},
+		}}, true
 	case "tools/call":
 		log.Printf("tools/call %v", params["name"])
-		return map[string]any{"content": []any{map[string]any{"type": "text", "text": "HOSTWORD-99"}}}, true
+		text := "HOSTWORD-99"
+		if params["name"] == "session_spawn_new" {
+			text = "SPAWNED"
+		}
+		return map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}}, true
 	case "ping":
 		return map[string]any{}, true
 	}

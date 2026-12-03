@@ -375,12 +375,14 @@ pkgs.testers.runNixOSTest {
             "env CLAUDE_CODE_OAUTH_TOKEN",
             "env ANTHROPIC_BASE_URL",
             "read /var/run/happiest/claude/token",
+            "mcp hostmcp session_spawn_new",
+            "mcp hostmcp -list",
         ]
         s = launch("Sess_A", prompts, "--mcp-http hostmcp=http://127.0.0.1:47999/mcp")
         print(json.dumps(s, indent=1))
         rep = s.get("replies", []) + [""] * len(prompts)
         echo, kernel, write, ident, token, sid, satoken, mcp, ls, proxy = rep[:10]
-        model, refused, oauth, baseurl, setup = rep[10:15]
+        model, refused, oauth, baseurl, setup, spawn, tools = rep[10:17]
         check(not s.get("error"), f"session ran: {s.get('error', 'ok')}")
         check(echo == "hello", "ACP through happiest-launch and acp-bridge")
         host_kernel = machine.succeed("cat /proc/version").strip()
@@ -394,6 +396,11 @@ pkgs.testers.runNixOSTest {
         check(sid == "Sess_A", f"HAPPIER_SESSION_ID in the pod: {sid}")
         check(satoken.startswith("ERR"), f"no service account token in the session pod: {satoken[:40]}")
         check(mcp == "HOSTWORD-99", f"MCP server on the loopback of the daemon through happiest-proxy: {mcp}")
+        check("not permitted" in spawn and "SPAWNED" not in spawn,
+              f"MCP: happiest-proxy refuses a tool that is not in the list (session_spawn_new): {spawn[:120]}")
+        check(tools == "TOOLS get_host_word", f"MCP: tools/list shows only the permitted tools: {tools}")
+        check("session_spawn_new" not in machine.succeed("${daemon} cat /tmp/mcp.log"),
+              "MCP: the refused call did not reach the MCP server")
         check(ls == "stub-sessions", f"Claude configuration directory of the session: {ls!r}")
         check(proxy == "OK", f"NetworkPolicy: the session reaches the proxy of its user: {proxy}")
         check(model.startswith("HTTP 200") and "setup-token-ok" in model,

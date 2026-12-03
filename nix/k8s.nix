@@ -84,6 +84,9 @@ let
       # Metrics of happiest-proxy (plan 02, "Monitoring"): GET /metrics on port 7005 of the Service happier-daemon in
       # the namespace of each user, only for the pods of this namespace (the VictoriaMetrics of dc1). null: off.
       metricsNamespace ? "monitoring",
+      # The MCP tools that a session can call (plan 02, "MCP"). The other tools of the MCP server of Happier can reach
+      # other sessions and the daemon (start a session in any directory, send a prompt to another session). null: all.
+      mcpAllowTools ? [ "change_title" ],
       # Question 37: the only refs that a session may push to.
       gitPushPrefix ? "refs/heads/happiest/",
       # More arguments of happiest-proxy, for example [ "--model-allow-path" "/v1/…" ] (or a test upstream).
@@ -554,6 +557,15 @@ let
                           "--git-push-prefix"
                           gitPushPrefix
                         ]
+                        ++ (
+                          if mcpAllowTools == null then
+                            [ "--mcp-all-tools" ]
+                          else
+                            lib.concatMap (t: [
+                              "--mcp-allow-tool"
+                              t
+                            ]) mcpAllowTools
+                        )
                         ++ lib.optionals metricsOn [
                           "--metrics-listen"
                           ":${toString metricsPort}"

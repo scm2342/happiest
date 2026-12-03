@@ -201,6 +201,13 @@ Happier gives its own MCP server as a stdio command: `node …/happyMcpStdioBrid
 This command is in the daemon image only. Thus the launcher replaces this server with an HTTP server with the URL of
 the proxy route. Other stdio MCP servers stay as they are and run in the session pod.
 
+The proxy permits only the MCP tools of a list (manifest option `mcpAllowTools`, default `change_title`; question
+38). Other tools of the MCP server of Happier reach outside the session: start a session in any directory, send a
+prompt to another session, read another session, start runs on the daemon (found in Happier 0.2.24 on 2026-12-03).
+The proxy answers the call of another tool with a tool error, and removes the other tools from the answer to
+`tools/list` (JSON and SSE). A batch with a refused call gets HTTP 403. The metric
+`happiest_mcp_requests_total{result="refused_tool"}` counts the refusals.
+
 ## Storage
 
 The cluster has one node. Thus, `local-path` volumes with `ReadWriteOnce` can be mounted by the daemon and by

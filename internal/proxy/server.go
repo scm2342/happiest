@@ -1,7 +1,9 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
@@ -51,6 +53,29 @@ func mcp(reg *Registry, log *slog.Logger, w http.ResponseWriter, r *http.Request
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	list := false
+	if reg.MCPTools != nil && r.Method == http.MethodPost {
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxMCPBody+1))
+		r.Body.Close()
+		if err != nil || len(body) > maxMCPBody {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		var refused []rpcMessage
+		refused, list = mcpCheck(body, reg.MCPTools)
+		if len(refused) > 0 {
+			log.Warn("mcp tool refused", "key", key, "tool", refused[0].Params.Name)
+			reg.Metrics.Inc("happiest_mcp_requests_total", "result", "refused_tool")
+			if len(refused) == 1 && !bytes.HasPrefix(bytes.TrimSpace(body), []byte("[")) {
+				refuseTool(w, refused[0])
+				return
+			}
+			http.Error(w, "happiest: an MCP tool in the batch is not permitted", http.StatusForbidden)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		r.ContentLength = int64(len(body))
+	}
 	reg.Metrics.Inc("happiest_mcp_requests_total", "result", "ok")
 	prefix := "/mcp/" + key + "/" + strconv.Itoa(port)
 	target := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(port)}
@@ -66,6 +91,9 @@ func mcp(reg *Registry, log *slog.Logger, w http.ResponseWriter, r *http.Request
 			pr.Out.Header.Del(SessionHeader)
 		},
 		FlushInterval: -1, // MCP over SSE
+	}
+	if list {
+		rp.ModifyResponse = func(resp *http.Response) error { return filterToolsResponse(resp, reg.MCPTools) }
 	}
 	rp.ServeHTTP(w, r)
 }
