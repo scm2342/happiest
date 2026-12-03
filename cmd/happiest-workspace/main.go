@@ -6,7 +6,7 @@
 //
 // Environment (from the manifest): HAPPIEST_USER, HAPPIEST_NAMESPACE, HAPPIEST_WORKSPACE_STORAGE_CLASS,
 // HAPPIEST_WORKSPACE_SIZE (default size), HAPPIEST_WORKSPACES_PATH (default /workspaces), HAPPIEST_NIX_DEPLOYMENT
-// (the Nix builder; empty: none).
+// (the Nix builder; empty: none), HAPPIEST_SYNC (1: the container sync mounts the workspaces too).
 package main
 
 import (
@@ -67,7 +67,8 @@ func run(ctx context.Context, cmd string, args []string) error {
 		StorageClass:     env("HAPPIEST_WORKSPACE_STORAGE_CLASS", "happiest-retain"),
 		Root:             env("HAPPIEST_WORKSPACES_PATH", "/workspaces"),
 		DaemonDeployment: "happier-daemon-" + user,
-		NixDeployment:    os.Getenv("HAPPIEST_NIX_DEPLOYMENT")}
+		NixDeployment:    os.Getenv("HAPPIEST_NIX_DEPLOYMENT"),
+		SyncContainer:    os.Getenv("HAPPIEST_SYNC") == "1"}
 
 	switch cmd {
 	case "list":

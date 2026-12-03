@@ -13,7 +13,7 @@ daemon pod: happier ──spawn──▶ happiest-launch ──k8s API──▶ 
 
 ## Status
 
-**Early. Not ready for use.** Phase 1 is built and tested in VMs, not yet on dc1; refer to `plans/04-roadmap.md`. The Claude Code image and the
+**Early. Not ready for use.** Phase 1 and most of phase 2 are built and tested in VMs, not yet on dc1; refer to `plans/04-roadmap.md`. The Claude Code image and the
 token handling are built and tested in a VM, but no real Claude session has run on dc1 yet.
 
 | Part | Status |
@@ -29,6 +29,11 @@ token handling are built and tested in a VM, but no real Claude session has run 
 | Git through `happiest-proxy` (GitHub, GitLab, Gitea): the token from a saved secret, the push filter for `happiest/…` branches | Tested 2026-12-02 in the VM with a local git host; not on dc1 |
 | Environments: the `.envrc` of a repository (direnv, for example a Nix devShell), one Nix store for each user with a builder pod | Tested 2026-12-02 in the VM (offline build); not on dc1 |
 | Metrics of `happiest-proxy` for the VictoriaMetrics of dc1 | Tested 2026-12-02 in the VM; the scrape on dc1 is not set up |
+| Workspaces: one volume for each workspace, a session sees only its workspace (`happiest-workspace new`, ADR-0015) | Tested 2026-12-03 in the VM; not on dc1 |
+| Sync of a workspace with your laptop through Syncthing (`happiest-sync`) | Tested 2026-12-03 in the VM (direct connection); the relays on dc1 not yet |
+| Only the safe MCP tools of Happier (`change_title`) for an agent; the others reach other sessions (question 38) | Tested 2026-12-03 in the VM |
+| Your skills, agents, commands and `CLAUDE.md` in the sessions (Nix option `claudeConfig`, `happiest mirror-claude-config`) | Tested 2026-12-03 in the VM |
+| Limits of model requests for each session and day (off by default) | Tested 2026-12-03 in the VM |
 | `happiest setup`, `status`, `logout`, `remove` (the onboarding and the reverse, from the laptop) | Unit tests with a fake cluster; `remove` and the data protection (`Retain`) tested in the VM; **not tested on dc1** |
 
 ## Use

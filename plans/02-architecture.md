@@ -253,8 +253,21 @@ kagent agents, use a workspace; it stays when they stop. Built on 2026-12-03 (VM
 - The Nix builder of the user sees all workspaces read-only (the GC roots of nix-direnv). A build runs the code of an
   agent. Thus a build of workspace A can read workspace B, and change the store that B uses (question 39).
 - Files: the Happier app first (browse, edit, upload, download as zip). Git: section "Git".
-- Sync with the laptop, an option for each workspace: Syncthing in the daemon pod, one workspace with one folder on
-  the laptop, without `.git`. The pairing with the device ID of Syncthing (the portal shows it, ADR-0014). Not built.
+- Sync with the laptop, an option for each workspace (built 2026-12-03, VM test `k3s`): Syncthing in the container
+  `sync` of the daemon pod (manifest option `sync.enable`, default on). It has the workspaces, its state on the home
+  PVC, its REST API only on `127.0.0.1:8384` with a new API key at each start (`/run/happiest/sync`). The user, in
+  the terminal of the daemon pod:
+  - `happiest-sync id`: the device ID of the daemon (the portal shows it too). The user adds it in Syncthing on the
+    laptop.
+  - `happiest-sync pair <laptop device ID> [--name laptop]`: the daemon accepts the laptop. The laptop cannot add a
+    folder to the daemon (`autoAcceptFolders` off).
+  - `happiest-sync share <workspace> laptop`: one workspace with one folder on the laptop (folder ID `ws-<name>`),
+    without `.git` and `.direnv` (`.stignore`). The user accepts the folder on the laptop.
+  - `happiest-sync unshare <workspace>`, `unpair`, `status`.
+  - The connection: discovery and relays of Syncthing (the daemon pod has open egress; no ingress). Only the daemon
+    pod has Syncthing: the session pods cannot reach its ports (NetworkPolicy). A new workspace also mounts in the
+    container `sync`.
+  - Risk: the user and the agent change the same file at the same time. Syncthing keeps a conflict copy.
 - No command deletes a workspace yet: the admin deletes the PVC and removes the volume from the two Deployments.
 - Later: backup (IDEA-0007), large data (IDEA-0008).
 
@@ -507,6 +520,8 @@ The procedure:
 | Replay of a session after a reconnect | No |
 | Git through `happiest-proxy` (insteadOf rules in the sandbox) | Probably (git configuration in the image); to check |
 | The environment of the workspace (`CLAUDE_ENV_FILE`, the store of the user read-only, the Nix builder) | Unknown: a start command, a second volume and a network path in the pod of the agent; to check |
+| Only the workspace of the session (one PVC, or a `subPath` of the old PVC) | Probably (the PVC of the agent); `subPath`: to check |
+| The Claude configuration of the user (a ConfigMap, copied into the configuration directory by `acp-bridge`) | Unknown: a ConfigMap volume and a step before the start of the agent; to check |
 
 ## Local backend (ADR-0007, superseded, deleted)
 

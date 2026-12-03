@@ -298,6 +298,7 @@
           pkgs.git
           pkgs.gnugrep
           pkgs.procps
+          pkgs.syncthing
         ];
         extraCommands = "mkdir -p tmp run/happiest workspaces claude-sessions home/happier";
         config = {
@@ -334,6 +335,8 @@
           happiest
           nss
           pkgs.busybox
+          # The container sync (happiest-sync run).
+          pkgs.syncthing
         ];
         extraCommands = "mkdir -p tmp run/happiest workspaces claude-sessions";
         config = {

@@ -105,6 +105,8 @@ type Manager struct {
 	Root             string // /workspaces
 	DaemonDeployment string // happier-daemon-<user>, container "daemon"
 	NixDeployment    string // happiest-nix-<user>, container "nix"; empty: none
+	// SyncContainer is true when the daemon pod has the container "sync" (Syncthing); it mounts the workspace too.
+	SyncContainer bool
 	// Exists tells whether a path exists (os.Stat; tests replace it).
 	Exists func(p string) bool
 }
@@ -181,26 +183,34 @@ func (m *Manager) New(ctx context.Context, name, size string) error {
 	}
 	if m.NixDeployment != "" {
 		// First the builder: the daemon pod (with this command) goes away after its patch.
-		err := m.API.PatchDeployment(ctx, m.Namespace, m.NixDeployment, Patch("nix", name, claim, dir, true))
+		err := m.API.PatchDeployment(ctx, m.Namespace, m.NixDeployment, Patch([]string{"nix"}, name, claim, dir, true))
 		if err != nil && !kube.IsNotFound(err) {
 			return fmt.Errorf("add the workspace to %s: %w", m.NixDeployment, err)
 		}
 	}
-	if err := m.API.PatchDeployment(ctx, m.Namespace, m.DaemonDeployment, Patch("daemon", name, claim, dir, false)); err != nil {
+	containers := []string{"daemon"}
+	if m.SyncContainer {
+		containers = append(containers, "sync")
+	}
+	if err := m.API.PatchDeployment(ctx, m.Namespace, m.DaemonDeployment, Patch(containers, name, claim, dir, false)); err != nil {
 		return fmt.Errorf("add the workspace to %s: %w", m.DaemonDeployment, err)
 	}
 	return nil
 }
 
-// Patch is the strategic merge patch that adds the workspace volume to a Deployment and mounts it in container.
-func Patch(container, name, claim, dir string, readOnly bool) map[string]any {
+// Patch is the strategic merge patch that adds the workspace volume to a Deployment and mounts it in the containers.
+func Patch(containers []string, name, claim, dir string, readOnly bool) map[string]any {
 	mount := map[string]any{"name": VolumeName(name), "mountPath": dir}
 	if readOnly {
 		mount["readOnly"] = true
 	}
+	cs := make([]any, 0, len(containers))
+	for _, c := range containers {
+		cs = append(cs, map[string]any{"name": c, "volumeMounts": []any{mount}})
+	}
 	return map[string]any{"spec": map[string]any{"template": map[string]any{"spec": map[string]any{
 		"volumes": []any{map[string]any{"name": VolumeName(name),
 			"persistentVolumeClaim": map[string]any{"claimName": claim}}},
-		"containers": []any{map[string]any{"name": container, "volumeMounts": []any{mount}}},
+		"containers": cs,
 	}}}}
 }

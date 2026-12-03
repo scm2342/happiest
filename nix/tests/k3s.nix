@@ -260,11 +260,16 @@ pkgs.testers.runNixOSTest {
       cores = 4;
     };
     # git-test-server on the VM, for the pods (the proxy in the daemon pod).
-    networking.firewall.allowedTCPPorts = [ 48010 ];
+    # The Syncthing of the "laptop" (on the VM) for the sync of a workspace: 22001.
+    networking.firewall.allowedTCPPorts = [
+      48010
+      22001
+    ];
     environment.systemPackages = [
       pkgs.kubectl
       happiest
       pkgs.git
+      pkgs.syncthing
       pkgs.jq
       pkgs.curl
     ];
@@ -340,8 +345,13 @@ pkgs.testers.runNixOSTest {
     machine.succeed("kubectl apply -f ${manifest}")
     machine.succeed("kubectl -n ${ns} create secret generic claude-oauth-${user} --from-literal=token=sk-ant-oat01-vmtest")
     machine.succeed("kubectl -n ${ns} rollout restart deploy/happier-daemon-${user}")
-    machine.wait_until_succeeds(
-        "kubectl -n ${ns} rollout status deploy/happier-daemon-${user} --timeout=10s", timeout=400)
+    try:
+        machine.wait_until_succeeds(
+            "kubectl -n ${ns} rollout status deploy/happier-daemon-${user} --timeout=10s", timeout=400)
+    finally:
+        # The Syncthing of the daemon pod (container sync): its log, for the diagnosis of a start that fails.
+        print(machine.execute("kubectl -n ${ns} logs deploy/happier-daemon-${user} -c sync --tail=40; "
+                              "kubectl -n ${ns} logs deploy/happier-daemon-${user} -c sync --previous --tail=40")[1])
     daemon_ip = pods("app.kubernetes.io/component=daemon")[0]["status"]["podIP"]
     # The Nix builder of the user puts the closure of the session image into the store of the user; then the
     # launcher mounts the store into the session pods (plan 02, "Environments").
@@ -479,6 +489,9 @@ pkgs.testers.runNixOSTest {
         check(rc != 0, "an other pod cannot reach the Nix builder")
         rc, _ = machine.execute(f"kubectl -n ${ns} exec intruder -- nc -z -w 3 {daemon_ip} 7005")
         check(rc != 0, "an other pod cannot reach the metrics port")
+        for port in (22000, 8384):
+            rc, _ = machine.execute(f"kubectl -n ${ns} exec intruder -- nc -z -w 3 {daemon_ip} {port}")
+            check(rc != 0, f"an other pod cannot reach the Syncthing of the daemon (port {port})")
 
     # The portal of ADR-0014 (plan 02, "Portal"), without Envoy and Keycloak: it reaches the pairing port of a
     # daemon through its Service; nothing else does; without a token it shows nothing.
@@ -718,6 +731,55 @@ pkgs.testers.runNixOSTest {
         machine.succeed("kubectl apply -f ${manifest}")
         vols = machine.succeed("kubectl -n ${ns} get deploy/happier-daemon-${user} -o jsonpath='{.spec.template.spec.volumes[*].name}'").split()
         check("ws-w1" in vols, f"a new apply of the manifest keeps the workspace volume: {vols}")
+
+    # Sync of a workspace with a laptop (plan 02, "Workspaces"): Syncthing in the container sync of the daemon pod, and
+    # a Syncthing on the VM as the laptop. No network: a direct address instead of discovery and relays.
+    with subtest("sync with a laptop"):
+        machine.succeed("mkdir -p /tmp/laptop/w1 /tmp/laptop-st")
+        machine.succeed("systemd-run --unit laptop-st -E STGUIAPIKEY=laptop-key -E STNODEFAULTFOLDER=1 -E HOME=/tmp/laptop-st"
+                        " syncthing serve --home /tmp/laptop-st --no-browser --no-upgrade --gui-address http://127.0.0.1:8385")
+        lapc = "curl -sf -H 'X-API-Key: laptop-key'"
+        lapu = "http://127.0.0.1:8385"
+        lap = f"{lapc} {lapu}"
+        machine.wait_until_succeeds(f"{lap}/rest/system/status", timeout=120)
+        laptop_id = json.loads(machine.succeed(f"{lap}/rest/system/status"))["myID"]
+        opts = json.dumps({"listenAddresses": ["tcp://0.0.0.0:22001"], "globalAnnounceEnabled": False,
+                           "localAnnounceEnabled": False, "relaysEnabled": False, "urAccepted": -1})
+        machine.succeed(f"{lapc} -X PATCH -d {shlex.quote(opts)} {lapu}/rest/config/options")
+        if '"requiresRestart":true' in machine.succeed(f"{lap}/rest/config/restart-required").replace(" ", ""):
+            machine.succeed(f"{lapc} -X POST {lapu}/rest/system/restart")
+            time.sleep(3)
+            machine.wait_until_succeeds(f"{lap}/rest/system/status", timeout=120)
+        machine.wait_until_succeeds("${daemon} happiest-sync id", timeout=120)
+        daemon_id = machine.succeed("${daemon} happiest-sync id").strip()
+        check(len(daemon_id) > 50 and daemon_id != laptop_id, f"happiest-sync id gives the device ID of the daemon: {daemon_id}")
+        pairing = json.loads(machine.succeed("${daemon} wget -qO- http://127.0.0.1:7003/pairing"))
+        check(pairing.get("syncDeviceId") == daemon_id, f"the pairing port (the portal) shows the device ID: {pairing}")
+        out = machine.succeed(f"${daemon} happiest-sync pair {laptop_id} --name laptop --address tcp://192.168.1.1:22001")
+        print(out)
+        machine.succeed("${daemon} sh -c 'mkdir -p /workspaces/w1/.git && echo secret > /workspaces/w1/.git/config"
+                        " && echo from-daemon > /workspaces/w1/sync-me.txt'")
+        out = machine.succeed("${daemon} happiest-sync share w1 laptop")
+        print(out)
+        dev = json.dumps({"deviceID": daemon_id, "name": "daemon", "addresses": ["dynamic"]})
+        machine.succeed(f"{lapc} -X PUT -d {shlex.quote(dev)} {lapu}/rest/config/devices/{daemon_id}")
+        folder = json.dumps({"id": "ws-w1", "label": "w1", "path": "/tmp/laptop/w1", "type": "sendreceive",
+                             "devices": [{"deviceID": daemon_id}], "rescanIntervalS": 5})
+        machine.succeed(f"{lapc} -X PUT -d {shlex.quote(folder)} {lapu}/rest/config/folders/ws-w1")
+        rc, _ = machine.execute("timeout 180 sh -c 'until test -s /tmp/laptop/w1/sync-me.txt; do sleep 1; done'")
+        print(machine.execute("${daemon} happiest-sync status")[1])
+        print(machine.execute("kubectl -n ${ns} logs deploy/happier-daemon-${user} -c sync --tail=30")[1])
+        check(rc == 0 and machine.succeed("cat /tmp/laptop/w1/sync-me.txt").strip() == "from-daemon",
+              "a file of the workspace arrives on the laptop")
+        check(machine.execute("test -e /tmp/laptop/w1/.git")[0] != 0, ".git of the workspace is not synced")
+        machine.succeed("echo from-laptop > /tmp/laptop/w1/back.txt")
+        machine.succeed(f"{lapc} -X POST '{lapu}/rest/db/scan?folder=ws-w1'")
+        rc, _ = machine.execute("${daemon} timeout 120 sh -c 'until test -s /workspaces/w1/back.txt; do sleep 1; done'", timeout=150)
+        check(rc == 0, "a file of the laptop arrives in the workspace")
+        out = machine.succeed("${daemon} happiest-sync status")
+        check("laptop" in out and "true" in out and "w1" in out, "happiest-sync status: the laptop is connected, w1 is shared")
+        machine.succeed("${daemon} happiest-sync unshare w1")
+        machine.succeed("systemctl stop laptop-st")
 
     with subtest("leftovers"):
         left = pods("app.kubernetes.io/component=session")

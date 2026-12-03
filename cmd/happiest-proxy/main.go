@@ -68,7 +68,7 @@ func main() {
 	}
 	var pairing *proxy.Pairing
 	if *portalListen != "" {
-		pairing = &proxy.Pairing{File: *pairingFile, Model: model, Log: log}
+		pairing = &proxy.Pairing{File: *pairingFile, Model: model, Log: log, SyncIDFile: "/run/happiest/sync/id"}
 	}
 	if len(tools) == 0 {
 		tools = append(tools, proxy.DefaultMCPTools...)

@@ -34,7 +34,8 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
 
 ## Phase 2 – Daily use
 
-- `mirror-claude-config` (02, "Claude configuration").
+- Done 2026-12-03 in the VM test `k3s`: the Claude configuration (02, "Claude configuration"): the manifest option
+  `claudeConfig` and `happiest mirror-claude-config` (devshell: `mirror-claude-config`).
 - A second user (02, "Users"; ADR-0014), in this order:
   1. Done 2026-12-02: the VM test `happier-secrets` (plan 03) shows that a saved secret of Happier reaches a custom
      backend as an environment variable. It runs a self-hosted Happier server in the VM (no manual test on dc1;
@@ -47,13 +48,17 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
   4. Done 2026-12-02 in the VM tests, not on dc1: the Keycloak realm `happiest` and the read-only portal for the
      pairing link (02, "Portal"; questions 30 to 32). Not testable in a VM: the OIDC login through Envoy and
      Keycloak; the first test is on dc1.
-- Workspaces (02, "Workspaces"; ADR-0015): one PVC for each workspace, a session pod mounts only its workspace,
-  the start of a new workspace (question 29). Before: check whether the MCP tools of Happier reach the files of the
-  daemon.
-- Sync of a workspace with the laptop (Syncthing), as an option.
-- The restriction of egress, with web access through MCP (IDEA-0003, IDEA-0005), when the user wants it.
-- Limits and budgets (`happiest-proxy` can count the model requests of each session).
-- An update procedure for Happier, the adapter and Claude Code.
+- Done 2026-12-03 in the VM test `k3s`: workspaces (02, "Workspaces"; ADR-0015; question 29): one PVC for each
+  workspace, `happiest-workspace new|list` in the terminal of the daemon pod, a session pod mounts only its
+  workspace, the policy `happiest-daemon-changes`. The check of the MCP tools of Happier found tools that reach other
+  sessions: the proxy now permits only a list (02, "MCP"; question 38). Open: question 39 (the Nix builder and the
+  workspaces); on dc1: the deploy controller of k3s keeps the added volumes; a command to delete a workspace.
+- Done 2026-12-03 in the VM test `k3s`: sync of a workspace with the laptop (Syncthing in the daemon pod,
+  `happiest-sync`), as an option. On dc1: the connection through the relays of Syncthing.
+- The restriction of egress, with web access through MCP (IDEA-0003, IDEA-0005), when the user wants it. The option
+  `sessionEgress = "restricted"` exists.
+- Done 2026-12-03 in the VM test `k3s`: limits of the model requests (02, "Limits"), off by default.
+- Done 2026-12-03: an update procedure (02, "Updates"), the devshell command `update-adapter`.
 
 ## Phase 3 – kagent (when IDEA-0001 is promoted)
 

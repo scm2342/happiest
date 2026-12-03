@@ -99,7 +99,7 @@ func TestResolve(t *testing.T) {
 func TestNew(t *testing.T) {
 	api := &fakeAPI{pvcs: map[string]bool{}}
 	m := &Manager{API: api, Namespace: "ns", User: "u", StorageClass: "happiest-retain", Root: "/workspaces",
-		DaemonDeployment: "happier-daemon-u", NixDeployment: "happiest-nix-u",
+		DaemonDeployment: "happier-daemon-u", NixDeployment: "happiest-nix-u", SyncContainer: true,
 		Exists: func(p string) bool { return p == "/workspaces/old" }}
 	if err := m.New(context.Background(), "proj", "20Gi"); err != nil {
 		t.Fatal(err)
@@ -116,7 +116,8 @@ func TestNew(t *testing.T) {
 	}
 	d := api.patches["happier-daemon-u"]
 	if !strings.Contains(d, `"name":"daemon"`) || !strings.Contains(d, `"mountPath":"/workspaces/proj"`) ||
-		!strings.Contains(d, `"claimName":"happiest-ws-u-proj"`) || strings.Contains(d, "readOnly") {
+		!strings.Contains(d, `"claimName":"happiest-ws-u-proj"`) || strings.Contains(d, "readOnly") ||
+		!strings.Contains(d, `"name":"sync"`) {
 		t.Errorf("daemon patch: %s", d)
 	}
 	if n := api.patches["happiest-nix-u"]; !strings.Contains(n, `"name":"nix"`) || !strings.Contains(n, `"readOnly":true`) {

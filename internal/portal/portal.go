@@ -23,11 +23,12 @@ var userName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
 
 // Pairing is the answer of GET /pairing of a daemon (proxy.PairingState).
 type Pairing struct {
-	State       string `json:"state"`
-	WebURL      string `json:"webUrl"`
-	MobileURL   string `json:"mobileUrl"`
-	ExpiresAt   string `json:"expiresAt"`
-	ClaudeToken bool   `json:"claudeToken"`
+	State        string `json:"state"`
+	SyncDeviceID string `json:"syncDeviceId"`
+	WebURL       string `json:"webUrl"`
+	MobileURL    string `json:"mobileUrl"`
+	ExpiresAt    string `json:"expiresAt"`
+	ClaudeToken  bool   `json:"claudeToken"`
 }
 
 // Portal is the HTTP handler.
@@ -170,6 +171,8 @@ td,th{padding:.2rem .8rem;text-align:left}</style></head><body>
 <p>In the Happier app: save your Claude setup token (from <code>claude setup-token</code>) as a saved secret, and add the custom ACP backend
 <b>happiest</b> (command <code>/bin/happiest-launch</code>, session resume on) with the environment variable <code>HAPPIEST_CLAUDE_TOKEN</code> = that saved secret.
 The proxy gets the token at the first message of a session.</p>
+{{if .Pairing.SyncDeviceID}}<p>Sync of a workspace with your laptop (optional): in Syncthing on the laptop, add the device <code>{{.Pairing.SyncDeviceID}}</code>.
+Then, in the terminal of the daemon: <code>happiest-sync pair LAPTOP-DEVICE-ID</code> and <code>happiest-sync share WORKSPACE laptop</code>.</p>{{end}}
 {{else}}<p class="missing">The state of your daemon is not known yet. Try again in a minute.</p>{{end}}
 {{end}}
 {{if .Admin}}

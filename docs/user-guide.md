@@ -164,10 +164,11 @@ only once (also for a new daemon).
 1. In the Happier app, start a **new session**.
 2. Machine: your daemon (`happier-daemon-<your name>…`).
 3. Agent / backend: **happiest** (the generic ACP icon).
-4. Folder: a folder under **`/workspaces`**, for example `/workspaces/first-steps`. Only `/workspaces` keeps your
-   files. A session in another folder works in a temporary folder, and its files are lost when the session ends.
-   If the app wants an existing folder: open the terminal of the machine in the app and run
-   `mkdir -p /workspaces/first-steps` (or `git clone <url> /workspaces/<name>` for a repository).
+4. Folder: a **workspace**, `/workspaces/<name>`. Each workspace has its own volume, and a session sees only its
+   own workspace. Make one in the terminal of the machine (in the app): `happiest-workspace new first-steps`. The
+   daemon restarts once (about a minute); then start the session in `/workspaces/first-steps`. To clone a repository
+   into it: `git clone <url> /workspaces/first-steps/<repo>`, or ask the agent to clone it.
+   A session in another folder works in a temporary folder, and its files are lost when the session ends.
 5. Send a first message, for example "Which folder are you in? List the files."
 
 The first answer can take some seconds: happiest starts a sandbox for the session. With the first message, your
@@ -184,6 +185,20 @@ If the session says that there is no Claude token: check step 7 (the variable na
 ## Later
 
 - **Files:** the Happier app shows the files of a session: browse, edit, upload, download (also a folder as a zip).
+- **Workspaces:** `happiest-workspace list` shows them; `happiest-workspace new <name> --size 20Gi` makes a larger
+  one (default 10Gi). To move files from one workspace to another, use the terminal of the machine: an agent cannot.
+  The folders that you made under `/workspaces` before the workspaces existed still work.
+- **Sync with your laptop (optional):** install [Syncthing](https://syncthing.net) on the laptop. In Syncthing,
+  add the device ID that the portal shows (or `happiest-sync id` in the terminal of the machine). In the terminal of
+  the machine: `happiest-sync pair <the device ID of your laptop>`, then `happiest-sync share <workspace> laptop`.
+  Accept the folder in Syncthing on the laptop. `.git` and `.direnv` are not synced; use git for the history.
+  `happiest-sync status` shows the state; `happiest-sync unshare <workspace>` stops it.
+- **Your skills and CLAUDE.md:** ask the admin to copy them from your `~/.claude` (`happiest mirror-claude-config`):
+  skills, agents, commands, output styles, `CLAUDE.md`; not `settings.json`. New sessions get them.
+- **Limits:** the admin can set a limit of model requests for each session or day. When a limit is reached, the
+  agent shows a message from happiest.
+- **MCP tools of Happier:** in a session, the agent can only change the title of its session. Other tools of Happier
+  (start another session, send a message to another session) are off, because they reach other workspaces.
 - **Git:** clone with the normal URL (`https://github.com/…` or `git@github.com:…`); happiest sends it through its
   proxy with your token from step 7. The agent can push only to branches that start with `happiest/` (for example
   `happiest/fix-login`); you merge them in the web interface of the host.

@@ -62,6 +62,9 @@ let
           memory = "4Gi";
         };
       },
+      # Sync of workspaces with a laptop (plan 02, "Workspaces"; ADR-0015): Syncthing in the container "sync" of the
+      # daemon pod. The user pairs and shares with happiest-sync in the terminal of the daemon pod.
+      sync ? { },
       # The Claude configuration of the users (plan 02, "Claude configuration"): user -> a directory like ~/.claude
       # (skills, agents, commands, output-styles, CLAUDE.md; not settings.json). "*" is for all other users. Nix makes
       # the ConfigMap happiest-claude-config; acp-bridge copies it into the configuration directory of each session.
@@ -146,6 +149,14 @@ let
       }
       // portal;
       portalPort = 7003;
+      syncCfg = {
+        enable = true;
+        resources.requests = {
+          cpu = "20m";
+          memory = "128Mi";
+        };
+      }
+      // sync;
       limitsCfg = {
         perSession = 0;
         perDay = 0;
@@ -591,6 +602,7 @@ let
                           (env "HAPPIEST_WORKSPACE_STORAGE_CLASS" storageClass)
                           (env "HAPPIEST_WORKSPACE_SIZE" workspaceSize)
                         ]
+                        ++ lib.optional syncCfg.enable (env "HAPPIEST_SYNC" "1")
                         ++ lib.optionals nixCfg.enable [
                           (env "HAPPIEST_NIX_DEPLOYMENT" "happiest-nix-${user}")
                           (env "HAPPIEST_NIX_CLAIM" nixClaim)
@@ -624,6 +636,46 @@ let
                           readOnly = true;
                         };
                       })
+                    ]
+                    # Syncthing (happiest-sync run): the workspaces, its state on the home PVC, its API key and device ID
+                    # in /run/happiest/sync (the daemon and the proxy read them). Its REST API only on 127.0.0.1.
+                    ++ lib.optional syncCfg.enable {
+                      name = "sync";
+                      image = ref daemonImage;
+                      imagePullPolicy = "Never";
+                      command = [
+                        "/bin/happiest-sync"
+                        "run"
+                      ];
+                      env = [
+                        (env "HOME" "/home/happier")
+                        (env "TMPDIR" "/tmp")
+                      ];
+                      ports = [
+                        {
+                          name = "syncthing";
+                          containerPort = 22000;
+                        }
+                      ];
+                      inherit (syncCfg) resources;
+                      securityContext = restricted;
+                      volumeMounts = [
+                        {
+                          name = "workspaces";
+                          mountPath = "/workspaces";
+                        }
+                        {
+                          name = "home";
+                          mountPath = "/home/happier";
+                        }
+                        {
+                          name = "tmp";
+                          mountPath = "/tmp";
+                        }
+                        run
+                      ];
+                    }
+                    ++ [
                       {
                         name = "proxy";
                         image = ref daemonImage;

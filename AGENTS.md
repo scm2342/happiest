@@ -15,8 +15,9 @@ bridge and the proxy in Go, tested on k3s with gVisor in a VM), K0-1 (Happier in
 from the phone reaches the stub agent), K0-3 (a real Claude session on dc1 works, also the MCP tools of Happier).
 Built, not on dc1 yet: `happiest setup`, `status`, `logout`, `remove`; a namespace for each user with an admission
 policy (ADR-0014), the Claude token from a Happier saved secret, the portal (Keycloak); phase 1 of plan 04: git
-through the proxy, environments (`.envrc`, a Nix builder for each user), metrics. Next: the test on dc1,
-workspaces (plan 04).
+through the proxy, environments (`.envrc`, a Nix builder for each user), metrics; phase 2 of plan 04: workspaces
+(one PVC each, `happiest-workspace`), the list of MCP tools, the Claude configuration, limits, `update-adapter`.
+Syncthing (`happiest-sync`). Next: the test on dc1, questions 38 and 39.
 - For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
   `~/nixos-config` (the user).
 
@@ -29,8 +30,8 @@ workspaces (plan 04).
 | `plans/spikes/` | The results of the spikes (template: `plans/spikes/template.md`). |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time (ADR-0006). |
-| `cmd/` | Go programs: `happiest-launch`, `happiest-proxy`, `acp-bridge`, `happiest` (the CLI of the user: `setup`, `status`, `login`, `logout`, `remove`); `happiest-nix` (the Nix builder and its forwarder); test tools `acp-smoke`, `stub-agent`, `mcp-test-server`, `fake-anthropic`, `git-test-server`. |
-| `internal/` | Go packages: `session` (names), `acp` (the MCP rewrite), `kube` (pods), `runtime` (the seam of ADR-0009) and `runtime/k8spod`, `proxy` (registry, `/mcp`, `/model`, `/git`, reaper), `metrics`, `nixfwd` (Nix client to builder), `bridge`, `launch`, `login` (Claude), `onboard` (`setup`, `status`, Happier login, `logout`, `remove`). |
+| `cmd/` | Go programs: `happiest-launch`, `happiest-proxy`, `acp-bridge`, `happiest` (the CLI of the user: `setup`, `status`, `login`, `logout`, `remove`, `mirror-claude-config`); `happiest-nix` (the Nix builder and its forwarder); `happiest-workspace`, `happiest-sync` (in the daemon pod); test tools `acp-smoke`, `stub-agent`, `mcp-test-server`, `fake-anthropic`, `git-test-server`. |
+| `internal/` | Go packages: `session` (names), `acp` (the MCP rewrite), `kube` (pods), `runtime` (the seam of ADR-0009) and `runtime/k8spod`, `proxy` (registry, `/mcp` and its tool list, `/model` and its limits, `/git`, reaper), `metrics`, `nixfwd` (Nix client to builder), `workspace`, `claudeconfig`, `stsync` (Syncthing), `bridge`, `launch`, `login` (Claude), `onboard` (`setup`, `status`, Happier login, `logout`, `remove`). |
 | `test/` | `smoke-host.sh` (the real adapter on the host). |
 | `nix/` | Flake modules: `nixpkgs.nix` (unfree: only claude-code), `package.nix` (the Go binaries), `adapter.nix` and `adapter/` (the pinned claude-agent-acp, the manifest of the Agent SDK), `images.nix`, `k8s.nix` (`lib.mkK3sManifest`), devshell, checks; VM tests (`nix/tests/`), the git hook. |
 | `README.md` | The entry point: what happiest is, the honest status, how to use it. |
@@ -93,7 +94,8 @@ workspaces (plan 04).
   `check` (all checks, also the VM tests; the log in `.cache/check/`), `check-status` (the progress of the
   running or last check), `vm-test <name>` (one VM test), `install-adapter` (the pinned adapter into
   `.cache/adapter`), `smoke-host` (the adapter on the host with the login of the user; uses Claude turns),
-  `install-hooks` (pre-push hook that runs `check`), `happiest` (the CLI of the user, built from the checkout).
+  `install-hooks` (pre-push hook that runs `check`), `happiest` (the CLI of the user, built from the checkout),
+  `mirror-claude-config`, `update-adapter VERSION|latest` (plan 02, "Updates").
 - Run the devshell commands through `nix develop -c <command>` in a shell that may be older than the flake (for
   example the shell of an agent session). Else an old version of a command runs.
 - Nix sees only the files that git tracks. Run `git add` on new files before `check`.
@@ -123,5 +125,5 @@ workspaces (plan 04).
   over SSH; the lock uses the revision of `~/nixos`, which is in the local store.
 - Nix flake with flake-parts and devshell (ADR-0003). Linux only.
 - The adapter version is pinned in `nix/adapter/package-lock.json` (the session image) and `nix/devshells.nix`
-  (`adapterVersion`, for `smoke-host`). To change it: `npm install --package-lock-only` in `nix/adapter`, copy the
-  `manifest.json` of the Agent SDK to `nix/adapter/claude-runtime-manifest.json`, update `npmDepsHash`.
+  (`adapterVersion`, for `smoke-host`). To change it: `update-adapter VERSION` (devshell; it changes all three
+  pins), then `check` and `smoke-host`.
