@@ -124,9 +124,15 @@ log out the token in your Claude account.
 The Happier app encrypts a saved secret on your device. The Happier server cannot read it; only your devices and your
 daemon can.
 
-1. In the Happier app, open **Settings** and find **Secrets** (saved secrets).
-2. Add a secret. Name: `Claude setup token`. Value: the token from step 5.
-3. Save.
+The phone app and the web app have the same screens.
+
+1. In the Happier app, open **Settings** → **Features** and switch on **AI Profiles**. Without it, the app does
+   not show **Secrets**.
+2. Go back to **Settings**. Under **Profile & Account**, open **Secrets**.
+3. Add a secret. Name: `Claude setup token`. Value: the token from step 5.
+4. Save.
+
+Alternative: in step 7, when you select **Saved secret** for the variable, the picker can also add a new secret.
 
 ## Step 7: Add the backend "happiest"
 
