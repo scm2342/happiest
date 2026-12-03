@@ -169,3 +169,38 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     Nix option `sessionRetention` for an automatic prune, off by default.
 42. ~~**What does `happiest-workspace delete` do when a running session uses the workspace?**~~ (02, "Deletion")
     **Decision (user, 2026-12-03):** it refuses and names the sessions. No `--force`.
+43. ~~**Where are the credentials of the build machines?**~~ (02, "Build gate"; IDEA-0010)
+    **Decision (user, 2026-12-03):** in a build gate in `happiest-proxy`, a must of phase 2 (04). The Nix builder of
+    the user runs builds without the sandbox of Nix and as one user: a key there is not safe. Rejected: a key in the
+    builder pod.
+44. **Can the source code of a project go to nixbuild.net?** (IDEA-0010, option A)
+    nixbuild.net builds in Germany. The derivations and the sources go to the service. Options:
+    - A. Yes, for all projects of the user, with a limit of CPU hours each month. Risk: the source code is at a
+      third party.
+    - B. Yes, only for projects that the admin puts on a list. Risk: a list to maintain.
+    - C. No. Then option B or C of IDEA-0010 first (more work before the first VM test).
+    Recommendation: B, with magrathea on the list, as a trial for one month.
+45. **Do builds with KVM run on a node of the cluster or on separate machines?** (IDEA-0010, options B, C and D)
+    A build machine runs code of the user with KVM. A report of July 2026 describes a KVM flaw that lets a guest
+    escape. Options:
+    - A. Separate machines (EC2 instances outside dc1, or own hardware), no secrets, egress only to the gate, the
+      cache and cache.nixos.org. Risk: more machines to operate.
+    - B. A KVM node in k3s with a device plugin and `runc` pods. Risk: an escape reaches a node of the cluster.
+    Recommendation: A.
+46. **One cache key for all users, or one for each user?** (IDEA-0009, IDEA-0010)
+    Build machines build the derivations of the users. Results in a shared cache with one key are trusted by the
+    sessions of all users. Options:
+    - A. One key for each user (or one cache for each user). Risk: more configuration; no sharing between users.
+    - B. One key, but only trusted writers (a CI job, the admin), as in IDEA-0009. Risk: the results of the build
+      machines do not go into the cache.
+    - C. One key for all. Risk: a user can poison the cache of all users.
+    Recommendation: A for the results of the build machines, B for the closures of the images.
+47. **Which build machines for the long term?** (IDEA-0010)
+    Options: A. nixbuild.net only. B. A pool of EC2 instances with nested virtualization (self-build). C. Own
+    hardware (for example a Framework Desktop, Ryzen AI Max+ 395) for the base load, A or B for the peaks.
+    Recommendation: decide after one month with nixbuild.net and the measurements of IDEA-0010.
+48. **Do all builds leave gVisor, or only builds that need KVM?** (IDEA-0010)
+    - A. Only `kvm` (first step). Risk: normal builds stay slow under gVisor; question 39 stays.
+    - B. All builds (`max-jobs = 0` in the builder). Faster builds, and the sandbox of Nix on the machines closes
+      question 39. Risk: more cost; each build needs the network.
+    Recommendation: A now, B after the measurements.

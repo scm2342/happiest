@@ -113,6 +113,7 @@ credential); the proxy refuses a token of a session that is not registered. Rout
 - `/git/<host>/…` (section "Git"): git smart HTTP to the host, with the credential of the host.
 - `/mcp/<session>/<port>/…` (section "MCP"): to `127.0.0.1:<port>` of the daemon pod, only for the session of the
   token.
+- Planned: the build gate (section "Build gate"), a TCP port for the Nix builder of the user, not an HTTP route.
 
 Before 2026-12-01 the plan had a listener in each launcher process. Two sessions at the same time would use the
 same port; thus, one proxy for each user.
@@ -413,6 +414,21 @@ The Nix store (question 33: one for each user, never shared between users):
 - NetworkPolicy: only the session pods of the user reach the builder.
 - Later: a binary cache on dc1 (IDEA-0009).
 
+## Build gate (planned, IDEA-0010)
+
+The user decided (2026-12-03, question 43): builds that need KVM go through a build gate in `happiest-proxy` to
+build machines outside gVisor. The gate holds the credentials of the machines. The details are in IDEA-0010.
+
+- The Nix builder of the user has no `/dev/kvm`, thus no `kvm` feature. Its `builders` has one entry: the gate, with
+  the features `kvm` and `nixos-test` (`kvm` mandatory). Nix sends each derivation with `requiredSystemFeatures`
+  `kvm` (for example `runNixOSTest`) there. The projects need no change.
+- `ssh` for the host of the gate is a program of `happiest-nix`. It connects over TCP to the gate port of the proxy.
+  The builder pod has no key: a build there runs without the sandbox of Nix and as the same user.
+- The gate connects to a machine with its key and copies the bytes. One connection is one build. A queue in the
+  gate gives the number of waiting builds. Limits and metrics for each user.
+- NetworkPolicy: only the Nix builder of the user reaches the gate port.
+- The machines: a list in the manifest builder (`buildMachines`). First nixbuild.net (questions 44 to 48).
+
 ## Git
 
 The user decided: a session may push from the start (question 12), to the hosts Gitea (the private instance of the
@@ -614,6 +630,7 @@ The procedure:
 | The environment of the workspace (`CLAUDE_ENV_FILE`, the store of the user read-only, the Nix builder) | Unknown: a start command, a second volume and a network path in the pod of the agent; to check |
 | Only the workspace of the session (one PVC, or a `subPath` of the old PVC) | Probably (the PVC of the agent); `subPath`: to check |
 | The Claude configuration of the user (a ConfigMap, copied into the configuration directory by `acp-bridge`) | Unknown: a ConfigMap volume and a step before the start of the agent; to check |
+| Builds with KVM through the build gate (IDEA-0010) | Yes: the gate is in `happiest-proxy` and the Nix builder, not in the runtime |
 
 ## Local backend (ADR-0007, superseded, deleted)
 

@@ -3,6 +3,7 @@
 - Status: New
 - Date: 2026-12-02
 - Related ADRs: ADR-0014 (the boundary between users), ADR-0015 (workspaces)
+- Related ideas: IDEA-0010 (build machines outside gVisor: option B needs this cache)
 
 ## Idea
 
@@ -40,3 +41,29 @@ A Nix binary cache on dc1 for the environments of the workspaces (02, "Environme
 - To decide: who writes in A (only a CI job, or also an admin push of the closure of a devShell on request).
 - To decide: cache.nixos.org through the proxy now, or with the restriction of egress.
 - The environments work without this cache: the `/nix` PVC of the user is the cache of the user.
+
+## Substituters of the builder
+
+The mechanism exists in Nix: `substituters` and `trusted-public-keys` in the `nix.conf` of the Nix builder of the
+user. What is missing (2026-12-03):
+
+- The `nix.conf` of the builder is fixed in the image (`nix/images.nix`). It has only the default of Nix
+  (cache.nixos.org).
+- Proposal: a manifest option (for example `nixSubstituters = [ { url; key; } ]`). It writes `extra-substituters`
+  and `extra-trusted-public-keys` into a ConfigMap that the builder reads. A change then needs no new image.
+- Only the admin adds a cache. The sessions are untrusted clients of Nix, and `accept-flake-config = false`. Thus a
+  repository cannot add a cache or a key, also not through `nixConfig` in its flake. A project that needs its own
+  cache gets it only through the admin. (magrathea has no `nixConfig`.)
+- With the restriction of egress (IDEA-0003), the builder reads the caches through a route of `happiest-proxy`
+  (for example `/nix-cache`).
+- The build machines of IDEA-0010 have their own substituters (`builders-use-substitutes`), on the machines, not in
+  happiest.
+
+When the cache is necessary (IDEA-0010):
+
+- nixbuild.net (option A): no. It substitutes from cache.nixos.org and keeps the results in the account. The
+  builder copies the results into the store of the user.
+- Own hardware (option C): no. Its store stays.
+- Ephemeral EC2 machines (option B): yes. A new machine starts with an empty store.
+- Results that more users share: yes. Then "who writes" (above) decides the design (question 46).
+

@@ -14,3 +14,4 @@ This directory keeps ideas that we possibly examine at a later time. An idea is 
 | [IDEA-0007](0007-workspace-backup.md) | Backup of the workspaces | New | ADR-0015 |
 | [IDEA-0008](0008-large-data-in-workspaces.md) | Large data in workspaces | New | ADR-0015 |
 | [IDEA-0009](0009-nix-binary-cache.md) | A Nix binary cache on dc1 (niks3 on SeaweedFS) | New | ADR-0014, ADR-0015 |
+| [IDEA-0010](0010-build-machines-outside-gvisor.md) | Build machines outside gVisor, through a build gate | New (the gate: phase 2) | ADR-0008, ADR-0009, ADR-0012, ADR-0013, ADR-0015 |

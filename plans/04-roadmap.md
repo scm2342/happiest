@@ -66,6 +66,15 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
   3. `happiest-session` (`list`, `delete`, `prune`), the file `.happiest-session.json`, the option
      `sessionRetention`.
 
+- Must (user, 2026-12-03): the build gate in `happiest-proxy` (02, "Build gate"; IDEA-0010; question 43). The
+  Nix builder of the user sends builds that need `kvm` (NixOS VM tests) to build machines outside gVisor. The
+  projects need no change. In this order:
+  1. The gate: the route in `happiest-proxy` (a TCP port, a queue, the limits, the metrics), the `ssh` program of
+     `happiest-nix` in the builder image, the entry in `builders`, the manifest option `buildMachines` with the
+     credentials from Secrets out of band. VM test `k3s` with a second VM as the build machine (a test feature).
+  2. nixbuild.net as the first machine, only for `kvm`. On dc1: one full check of magrathea (time, CPU hours).
+  3. Then: questions 44 to 48 (all builds out of gVisor; the machines for the long term; the cache).
+
 ## Phase 3 – kagent (when IDEA-0001 is promoted)
 
 - The runtime `kagent` behind the launcher (ADR-0009), with the list "kagent fit" of 02.
