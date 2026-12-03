@@ -20,6 +20,38 @@
         echo "exit code: $rc" >> "$d/status.txt"
         exit "$rc"
       '';
+      # The update of the adapter and of Claude Code (plan 02, "Updates"): Claude Code is the version that the Agent SDK
+      # of the adapter expects (nix/adapter.nix).
+      updateAdapter = pkgs.writeShellScript "update-adapter" ''
+        set -euo pipefail
+        export PATH=${
+          pkgs.lib.makeBinPath [
+            pkgs.nodejs_22
+            pkgs.jq
+            pkgs.gnutar
+            pkgs.gzip
+            pkgs.gnused
+            pkgs.coreutils
+            pkgs.prefetch-npm-deps
+          ]
+        }:$PATH
+        v=''${1:?usage: update-adapter VERSION|latest (of @agentclientprotocol/claude-agent-acp)}
+        cd "$PRJ_ROOT/nix/adapter"
+        if [ "$v" = latest ]; then v=$(npm view @agentclientprotocol/claude-agent-acp version); fi
+        jq --arg v "$v" '.version = $v | .dependencies["@agentclientprotocol/claude-agent-acp"] = $v' package.json > package.json.new
+        mv package.json.new package.json
+        npm install --package-lock-only --ignore-scripts --no-audit --no-fund >/dev/null
+        sdk=$(jq -r '.packages["node_modules/@anthropic-ai/claude-agent-sdk"].version' package-lock.json)
+        tmp=$(mktemp -d)
+        (cd "$tmp" && npm pack --silent "@anthropic-ai/claude-agent-sdk@$sdk" >/dev/null && tar -xzf ./*.tgz package/manifest.json)
+        cp "$tmp/package/manifest.json" claude-runtime-manifest.json
+        rm -rf "$tmp"
+        hash=$(prefetch-npm-deps package-lock.json 2>/dev/null)
+        sed -i "s|npmDepsHash = \"sha256-[^\"]*\";|npmDepsHash = \"$hash\";|" ../adapter.nix
+        sed -i "s|adapterVersion = \"[^\"]*\";|adapterVersion = \"$v\";|" ../devshells.nix
+        echo "claude-agent-acp $v, Agent SDK $sdk, Claude Code $(jq -r .version claude-runtime-manifest.json)"
+        echo "next: git add; check; smoke-host (uses Claude turns); commit; then the update of happiest in ~/nixos-config"
+      '';
     in
     {
       devshells.default = {
@@ -81,9 +113,21 @@
         commands = [
           {
             name = "happiest";
-            help = "the CLI of the user from this checkout: happiest setup|status|login|logout|remove --user NAME (KUBECONFIG)";
+            help = "the CLI of the user from this checkout: happiest setup|status|login|logout|remove|mirror-claude-config --user NAME (KUBECONFIG)";
             command = ''
               go build -C "$PRJ_ROOT" -o "$PRJ_ROOT/.cache/bin/happiest" ./cmd/happiest && exec "$PRJ_ROOT/.cache/bin/happiest" "$@"
+            '';
+          }
+          {
+            name = "update-adapter";
+            help = "pin another claude-agent-acp (and its Claude Code): update-adapter VERSION|latest";
+            command = ''exec ${updateAdapter} "$@"'';
+          }
+          {
+            name = "mirror-claude-config";
+            help = "skills, agents, commands and CLAUDE.md of ~/.claude into the sessions: mirror-claude-config --user NAME";
+            command = ''
+              exec happiest mirror-claude-config "$@"
             '';
           }
           {

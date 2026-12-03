@@ -9,7 +9,9 @@
 //	HAPPIEST_PROXY_URL          default http://$HAPPIEST_POD_IP:7001
 //	HAPPIEST_SESSION_IMAGE      the image of the session pod
 //	HAPPIEST_RUNTIME_CLASS      default gvisor ("" for the default runtime)
-//	HAPPIEST_WORKSPACES_CLAIM, HAPPIEST_WORKSPACES_PATH (default /workspaces), HAPPIEST_CLAUDE_CLAIM
+//	HAPPIEST_WORKSPACES_PATH    default /workspaces; a session pod mounts only the workspace of its directory
+//	HAPPIEST_WORKSPACES_CLAIM   the PVC from before the workspaces (ADR-0015): its directories, with subPath
+//	HAPPIEST_CLAUDE_CLAIM       the PVC of the Claude configuration
 //	HAPPIEST_CLAUDE_ROOT        where the daemon pod mounts the HAPPIEST_CLAUDE_CLAIM volume
 //	HAPPIEST_SESSION_ENV        JSON object: more environment for the session pod
 //	HAPPIEST_SESSION_RESOURCES  JSON object: the "resources" of the session container
@@ -37,6 +39,7 @@ import (
 	"github.com/scm2342/happiest/internal/proxy"
 	"github.com/scm2342/happiest/internal/runtime/k8spod"
 	"github.com/scm2342/happiest/internal/session"
+	"github.com/scm2342/happiest/internal/workspace"
 )
 
 func main() {
@@ -107,14 +110,28 @@ func run(log *slog.Logger) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	cwd, _ := os.Getwd()
+	wsRoot := env("HAPPIEST_WORKSPACES_PATH", "/workspaces")
+	var ws *workspace.Mount
+	if !s.Probe {
+		m, ok, err := workspace.Resolve(ctx, api, ns, s.User, wsRoot, os.Getenv("HAPPIEST_WORKSPACES_CLAIM"), cwd)
+		if err != nil {
+			return 1, fmt.Errorf("workspace of %s: %w", cwd, err)
+		}
+		if ok {
+			ws = &m
+		} else {
+			log.Warn("the directory is not in a workspace: the session gets no workspace", "cwd", cwd)
+		}
+	}
 	rt := &k8spod.Runtime{API: api, Config: k8spod.Config{
 		Namespace:       ns,
 		Image:           image,
 		PullPolicy:      env("HAPPIEST_PULL_POLICY", "Never"),
 		RuntimeClass:    env("HAPPIEST_RUNTIME_CLASS", "gvisor"),
 		DaemonUID:       os.Getenv("HAPPIEST_POD_UID"),
-		WorkspacesClaim: os.Getenv("HAPPIEST_WORKSPACES_CLAIM"),
-		WorkspacesPath:  env("HAPPIEST_WORKSPACES_PATH", "/workspaces"),
+		Workspace:       ws,
+		WorkspacesPath:  wsRoot,
 		ConfigClaim:     os.Getenv("HAPPIEST_CLAUDE_CLAIM"),
 		ConfigRootLocal: os.Getenv("HAPPIEST_CLAUDE_ROOT"),
 		NixClaim:        nixClaim,
@@ -122,7 +139,6 @@ func run(log *slog.Logger) (int, error) {
 		Resources:       resources,
 		Env:             sessionEnv,
 	}}
-	cwd, _ := os.Getwd()
 	socket := env("HAPPIEST_PROXY_SOCKET", "/run/happiest/proxy.sock")
 	log = log.With("session", id, "pod", s.PodName())
 	log.Info("start", "cwd", cwd, "probe", s.Probe)

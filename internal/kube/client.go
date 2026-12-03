@@ -1,4 +1,4 @@
-// Package kube is a minimal client for the Kubernetes API: pods only, JSON over HTTPS, no dependencies.
+// Package kube is a minimal client for the Kubernetes API: pods, PVCs and Deployment patches, JSON over HTTPS, no dependencies.
 // The model of the calls is packages/agent-runtime/src/k8s.ts in agentbot.
 package kube
 
@@ -148,6 +148,10 @@ func IsNotFound(err error) bool {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+	return c.doType(ctx, method, path, "application/json", body, out)
+}
+
+func (c *Client) doType(ctx context.Context, method, path, contentType string, body, out any) error {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -162,7 +166,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	if c.Token != nil {
 		tok, err := c.Token()
@@ -227,4 +231,50 @@ func (c *Client) ListPods(ctx context.Context, ns, selector string) ([]Pod, erro
 	}
 	q := url.Values{"labelSelector": {selector}}
 	return out.Items, c.do(ctx, http.MethodGet, podsPath(ns)+"?"+q.Encode(), nil, &out)
+}
+
+// PVC is the part of a PersistentVolumeClaim that happiest reads.
+type PVC struct {
+	Metadata struct {
+		Name   string            `json:"name"`
+		Labels map[string]string `json:"labels"`
+	} `json:"metadata"`
+	Spec struct {
+		Resources struct {
+			Requests map[string]string `json:"requests"`
+		} `json:"resources"`
+	} `json:"spec"`
+	Status struct {
+		Phase string `json:"phase"`
+	} `json:"status"`
+}
+
+func pvcsPath(ns string) string {
+	return "/api/v1/namespaces/" + url.PathEscape(ns) + "/persistentvolumeclaims"
+}
+
+// GetPVC reads one PersistentVolumeClaim.
+func (c *Client) GetPVC(ctx context.Context, ns, name string) (*PVC, error) {
+	var out PVC
+	return &out, c.do(ctx, http.MethodGet, pvcsPath(ns)+"/"+url.PathEscape(name), nil, &out)
+}
+
+// CreatePVC creates a PersistentVolumeClaim.
+func (c *Client) CreatePVC(ctx context.Context, ns string, pvc any) error {
+	return c.do(ctx, http.MethodPost, pvcsPath(ns), pvc, nil)
+}
+
+// ListPVCs lists the PersistentVolumeClaims that match a label selector.
+func (c *Client) ListPVCs(ctx context.Context, ns, selector string) ([]PVC, error) {
+	var out struct {
+		Items []PVC `json:"items"`
+	}
+	q := url.Values{"labelSelector": {selector}}
+	return out.Items, c.do(ctx, http.MethodGet, pvcsPath(ns)+"?"+q.Encode(), nil, &out)
+}
+
+// PatchDeployment changes a Deployment with a strategic merge patch.
+func (c *Client) PatchDeployment(ctx context.Context, ns, name string, patch any) error {
+	return c.doType(ctx, http.MethodPatch, "/apis/apps/v1/namespaces/"+url.PathEscape(ns)+"/deployments/"+
+		url.PathEscape(name), "application/strategic-merge-patch+json", patch, nil)
 }

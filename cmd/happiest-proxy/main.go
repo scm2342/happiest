@@ -38,6 +38,8 @@ func main() {
 	pushPrefix := flag.String("git-push-prefix", proxy.DefaultPushPrefix, "the only ref prefix that a session may push to")
 	metricsListen := flag.String("metrics-listen", "", "address of GET /metrics (Prometheus), for example :7005; empty: off")
 	pairingFile := flag.String("pairing-file", "/run/happiest/pairing.json", "the pairing state of the daemon (written by its start script)")
+	perSession := flag.Int("model-max-session-requests", 0, "model requests (POST /v1/messages) for each session; 0: no limit")
+	perDay := flag.Int("model-max-day-requests", 0, "model requests of the user for each UTC day; 0: no limit")
 	var tools pathList
 	flag.Var(&tools, "mcp-allow-tool", "an MCP tool that a session may call (repeat; default: change_title)")
 	allTools := flag.Bool("mcp-all-tools", false, "permit all MCP tools (also the tools that reach other sessions)")
@@ -52,7 +54,8 @@ func main() {
 		os.Exit(2)
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil)).With("component", "happiest-proxy")
-	model := &proxy.Model{TokenFile: *tokenFile, Upstream: u, Paths: append(append([]string{}, proxy.DefaultModelPaths...), extra...), Log: log}
+	model := &proxy.Model{TokenFile: *tokenFile, Upstream: u, Paths: append(append([]string{}, proxy.DefaultModelPaths...), extra...), Log: log,
+		Limits: proxy.Limits{PerSession: *perSession, PerDay: *perDay}}
 	hosts, err := proxy.ParseGitHosts(*gitHosts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "happiest-proxy: bad --git-hosts:", err)
@@ -116,6 +119,8 @@ func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pa
 		}
 		return 0
 	})
+	mx.Gauge("happiest_model_requests_today", "Model requests (POST /v1/messages) of the user since 00:00 UTC; counted only with a limit.",
+		func() float64 { return float64(model.Today()) })
 	reg.OnClaudeToken = model.SetClaudeToken
 	if git != nil {
 		git.Registry = reg

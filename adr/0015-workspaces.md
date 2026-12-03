@@ -44,8 +44,10 @@ only for the providers of Happier (Claude, OpenCode, Codex), not for a custom AC
   pod makes the PVC, then a rollout of the daemon pod (question 29). Each new workspace is a short interruption.
 - Risk: with sync, the user and the agent can change the same file at the same time. Syncthing keeps a conflict
   copy; the user must merge it.
-- Risk: the MCP tools of Happier in a session can possibly use file functions of the daemon. Then an agent can
-  reach other workspaces through them. To check before this ADR becomes Accepted.
+- Risk (checked on 2026-12-03, Happier 0.2.24): the MCP server of Happier has no file tools, but tools that start
+  a session in any directory, send a prompt to another session, and read other sessions. happiest-proxy now
+  permits only `change_title` (02, "MCP"; question 38).
+- Risk: the Nix builder of a user runs the builds of all workspaces and sees them (question 39).
 
 ## Related ideas
 

@@ -32,6 +32,10 @@ type Model struct {
 	Metrics *metrics.Registry
 	// GitTokenNames lists the git hosts with a token, for /status (Git.TokenNames).
 	GitTokenNames func() []string
+	// Limits of the model requests (plan 02, "Limits"). Zero values: no limit.
+	Limits Limits
+	// Now is the clock of the limits (tests replace it).
+	Now func() time.Time
 
 	mu       sync.Mutex
 	token    string
@@ -41,6 +45,75 @@ type Model struct {
 	// file. It lives only in memory: after a restart the first session gives it again.
 	session   string
 	sessionAt time.Time
+
+	// The counts of the limits: POST /v1/messages for each session key, and for the user on the current UTC day.
+	perSession map[string]int
+	day        string
+	today      int
+}
+
+// Limits are budgets of model requests (POST /v1/messages). They count since the start of the proxy (each session)
+// or since 00:00 UTC (the user). They protect the subscription from an agent in a loop.
+type Limits struct {
+	PerSession int
+	PerDay     int
+}
+
+// LimitPath is the path that the limits count.
+const LimitPath = "/v1/messages"
+
+// spend counts one request of the session key. It gives the reason of a refusal, or "".
+func (m *Model) spend(key string) string {
+	if m.Limits.PerSession <= 0 && m.Limits.PerDay <= 0 {
+		return ""
+	}
+	now := time.Now
+	if m.Now != nil {
+		now = m.Now
+	}
+	day := now().UTC().Format("2006-01-02")
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.perSession == nil {
+		m.perSession = map[string]int{}
+	}
+	if day != m.day {
+		m.day, m.today = day, 0
+	}
+	switch {
+	case m.Limits.PerSession > 0 && m.perSession[key] >= m.Limits.PerSession:
+		return "limit_session"
+	case m.Limits.PerDay > 0 && m.today >= m.Limits.PerDay:
+		return "limit_day"
+	}
+	m.perSession[key]++
+	m.today++
+	return ""
+}
+
+// Today gives the count of the model requests of the user on the current UTC day (for the metrics).
+func (m *Model) Today() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.day != time.Now().UTC().Format("2006-01-02") {
+		return 0
+	}
+	return m.today
+}
+
+// refuseLimit answers in the error format of the Anthropic API, so that Claude Code shows the message. Not 429:
+// Claude Code would try again and again.
+func refuseLimit(w http.ResponseWriter, reason string, l Limits) {
+	msg := "happiest: the limit of model requests of this session is reached (" + strconv.Itoa(l.PerSession) +
+		"); start a new session, or ask the admin to change modelLimits"
+	if reason == "limit_day" {
+		msg = "happiest: the daily limit of model requests of this user is reached (" + strconv.Itoa(l.PerDay) +
+			"); it resets at 00:00 UTC"
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusForbidden)
+	_ = json.NewEncoder(w).Encode(map[string]any{"type": "error",
+		"error": map[string]any{"type": "permission_error", "message": msg}})
 }
 
 // SetClaudeToken takes the token of a registration (Registry.OnClaudeToken).
@@ -102,6 +175,14 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.Metrics.Inc("happiest_model_requests_total", "result", "refused_path")
 		http.Error(w, "path not permitted by happiest-proxy", http.StatusForbidden)
 		return
+	}
+	if path == LimitPath {
+		if reason := m.spend(entry.Key); reason != "" {
+			m.Log.Warn("model refused: limit", "pod", entry.Pod, "reason", reason)
+			m.Metrics.Inc("happiest_model_requests_total", "result", reason)
+			refuseLimit(w, reason, m.Limits)
+			return
+		}
 	}
 	token, err := m.currentToken()
 	if err != nil || token == "" {

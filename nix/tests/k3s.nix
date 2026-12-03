@@ -123,6 +123,33 @@ let
         ];
       } p
     );
+    # ADR-0015: one workspace; the old PVC only with subPath.
+    two-workspaces = podVariant "two-workspaces" (
+      p:
+      setSpec {
+        volumes = p.spec.volumes ++ [
+          {
+            name = "ws";
+            persistentVolumeClaim.claimName = "happiest-ws-${user}-w1";
+          }
+        ];
+      } p
+    );
+    old-without-subpath = podVariant "old-without-subpath" (
+      p:
+      setSpec {
+        containers = [
+          ((lib.head p.spec.containers) // {
+            volumeMounts = [
+              {
+                name = "workspaces";
+                mountPath = "/workspaces";
+              }
+            ];
+          })
+        ];
+      } p
+    );
     other-ns = podVariant "other-ns" (
       p:
       p
@@ -342,13 +369,17 @@ pkgs.testers.runNixOSTest {
         check(rc == 0, f"a session pod can mount the Nix store of its user read-only: {out.strip()}")
         for name, case in [("no-gvisor", "${policyCases.no-gvisor}"), ("secret-volume", "${policyCases.secret-volume}"),
                            ("other-image", "${policyCases.other-image}"), ("other-pvc", "${policyCases.other-pvc}"),
-                           ("token", "${policyCases.token}"), ("nix-rw", "${policyCases.nix-rw}")]:
+                           ("token", "${policyCases.token}"), ("nix-rw", "${policyCases.nix-rw}"),
+                           ("two-workspaces", "${policyCases.two-workspaces}"),
+                           ("old-without-subpath", "${policyCases.old-without-subpath}")]:
             rc, out = create(case)
             check(rc != 0 and "happiest-session-pods" in out, f"the policy refuses a pod ({name}): {out.strip()[:160]}")
         rc, out = create("${policyCases.other-ns}")
         check(rc != 0 and "forbidden" in out.lower(), f"the daemon cannot make pods in the namespace of another user: {out.strip()[:160]}")
-        for verb, where in [("get secrets", "${ns}"), ("create persistentvolumeclaims", "${ns}"),
-                            ("get pods", "${otherNs}"), ("delete pods", "${otherNs}")]:
+        for verb, where in [("get secrets", "${ns}"), ("delete persistentvolumeclaims", "${ns}"),
+                            ("get pods", "${otherNs}"), ("delete pods", "${otherNs}"),
+                            ("patch deployments/happiest-portal", "happiest-portal"),
+                            ("create persistentvolumeclaims", "${otherNs}"), ("create deployments", "${ns}")]:
             ans = machine.execute(f"kubectl auth can-i {verb} {shlex.quote('${daemonAs}')} -n {where}")[1].strip()
             check(ans == "no", f"the daemon cannot: {verb} in {where} ({ans})")
 
@@ -377,12 +408,14 @@ pkgs.testers.runNixOSTest {
             "read /var/run/happiest/claude/token",
             "mcp hostmcp session_spawn_new",
             "mcp hostmcp -list",
+            "read /claude/skills/hello/SKILL.md",
+            "model",
         ]
         s = launch("Sess_A", prompts, "--mcp-http hostmcp=http://127.0.0.1:47999/mcp")
         print(json.dumps(s, indent=1))
         rep = s.get("replies", []) + [""] * len(prompts)
         echo, kernel, write, ident, token, sid, satoken, mcp, ls, proxy = rep[:10]
-        model, refused, oauth, baseurl, setup, spawn, tools = rep[10:17]
+        model, refused, oauth, baseurl, setup, spawn, tools, skill, limited = rep[10:19]
         check(not s.get("error"), f"session ran: {s.get('error', 'ok')}")
         check(echo == "hello", "ACP through happiest-launch and acp-bridge")
         host_kernel = machine.succeed("cat /proc/version").strip()
@@ -401,7 +434,11 @@ pkgs.testers.runNixOSTest {
         check(tools == "TOOLS get_host_word", f"MCP: tools/list shows only the permitted tools: {tools}")
         check("session_spawn_new" not in machine.succeed("${daemon} cat /tmp/mcp.log"),
               "MCP: the refused call did not reach the MCP server")
-        check(ls == "stub-sessions", f"Claude configuration directory of the session: {ls!r}")
+        check(ls.split() == [".happiest-managed.json", "CLAUDE.md", "skills", "stub-sessions"],
+              f"Claude configuration directory of the session, with the configuration of the user: {ls!r}")
+        check(limited.startswith("HTTP 403") and "limit of model requests" in limited,
+              f"/model: the limit for each session (modelLimits.perSession = 1): {limited[:120]}")
+        check(skill.endswith("skill-from-nix"), f"a skill of the Nix configuration (ConfigMap) in the session: {skill!r}")
         check(proxy == "OK", f"NetworkPolicy: the session reaches the proxy of its user: {proxy}")
         check(model.startswith("HTTP 200") and "setup-token-ok" in model,
               f"/model: the proxy sends the setup token upstream: {model[:80]}")
@@ -604,6 +641,84 @@ pkgs.testers.runNixOSTest {
         check('"claudeTokenSource":"session"' in status and "oat01" not in status, f"/status: {status.strip()}")
         check(gone("happiest.dev/session", 30), "the session pod is gone")
 
+    # Workspaces (ADR-0015, question 29): happiest-workspace in the terminal of the daemon pod makes the PVC and adds it
+    # to the Deployments of the daemon and of the Nix builder. A session pod mounts only its workspace.
+    with subtest("workspaces"):
+        out = machine.succeed("${daemon} happiest-workspace new w1 --size 1Gi 2>&1")
+        print(out)
+        time.sleep(3)
+        for d in ("happier-daemon-${user}", "happiest-nix-${user}"):
+            machine.wait_until_succeeds(f"kubectl -n ${ns} rollout status deploy/{d} --timeout=10s", timeout=400)
+        out = machine.succeed("${daemon} happiest-workspace list")
+        print(out)
+        check("w1" in out and "Bound" in out and "true" in out, "happiest-workspace list shows the new workspace, mounted")
+        rc, out = machine.execute("${daemon} sh -c 'echo from-daemon > /workspaces/w1/f && ls /workspaces'")
+        check(rc == 0 and "w1" in out.split() and "p1" in out.split(), f"the daemon pod sees all workspaces: {out.split()}")
+        nix = "kubectl -n ${ns} exec deploy/happiest-nix-${user} -c nix --"
+        rc, _ = machine.execute(f"{nix} test -e /workspaces/w1/f")
+        check(rc == 0, "the Nix builder sees the new workspace (the GC roots of nix-direnv)")
+        rc, _ = machine.execute(f"{nix} touch /workspaces/w1/g")
+        check(rc != 0, "the Nix builder cannot write the workspace")
+        rc, out = machine.execute("${daemon} happiest-workspace new p1 2>&1")
+        check(rc != 0 and "exists" in out, f"a name of a directory of the old volume is refused: {out.strip()[-120:]}")
+
+        def ws_session(sid, cwd):
+            start_held(sid, cwd)
+            pod = pods(f"happiest.dev/session={sid}")[0]["metadata"]["name"]
+            rc, out = machine.execute(f"kubectl -n ${ns} exec {pod} -- sh -c "
+                                      + shlex.quote("pwd; ls /workspaces | tr '\n' ' '; echo; echo s > ./from-session && echo w-ok") + " 2>&1")
+            machine.succeed(f"${daemon} sh -c 'kill -TERM $(cat /tmp/{sid}.pid)'")
+            gone(f"happiest.dev/session={sid}", 30)
+            return [x.strip() for x in out.strip().split("\n")]
+
+        out = ws_session("ws1", "/workspaces/w1")
+        print(out)
+        check(out[:3] == ["/workspaces/w1", "w1", "w-ok"], f"a session in w1 sees only w1 and writes there: {out}")
+        check(machine.succeed("${daemon} cat /workspaces/w1/from-session").strip() == "s", "the daemon sees the file of the session")
+        out = ws_session("ws0", "/workspaces/p1")
+        check(out[:3] == ["/workspaces/p1", "p1", "w-ok"], f"a session in the old volume sees only its directory: {out}")
+
+        # The policy happiest-daemon-changes (server dry run: no change if a case passes by mistake).
+        def as_daemon(args):
+            return machine.execute(f"kubectl -n ${ns} ${daemonAs} {args} --dry-run=server 2>&1")
+        def pvc(name, size="1Gi", sc="happiest-retain", ws=None):
+            return json.dumps({"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+                               "metadata": {"name": name, "labels": {"app.kubernetes.io/component": "workspace",
+                                            "happiest.dev/user": "${user}", "happiest.dev/workspace": ws or name.split("-")[-1]}},
+                               "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": sc,
+                                        "resources": {"requests": {"storage": size}}}})
+        rc, out = machine.execute(f"echo {shlex.quote(pvc('happiest-ws-${user}-w2'))} | kubectl -n ${ns} ${daemonAs} create -f - --dry-run=server 2>&1")
+        check(rc == 0, f"the daemon can make a workspace PVC: {out.strip()[-120:]}")
+        for name, body in [("other name", pvc("happiest-claude-x", ws="x")), ("too large", pvc("happiest-ws-${user}-w3", size="500Gi")),
+                           ("other StorageClass", pvc("happiest-ws-${user}-w4", sc="local-path"))]:
+            rc, out = machine.execute(f"echo {shlex.quote(body)} | kubectl -n ${ns} ${daemonAs} create -f - --dry-run=server 2>&1")
+            check(rc != 0 and "happiest-daemon-changes" in out, f"the policy refuses a PVC ({name}): {out.strip()[-140:]}")
+
+        def patch(d, p):
+            return as_daemon(f"patch deploy/{d} --type=strategic -p {shlex.quote(json.dumps(p))}")
+        def tpl(spec):
+            return {"spec": {"template": {"spec": spec}}}
+        rc, out = patch("happier-daemon-${user}", tpl({
+            "volumes": [{"name": "ws-w9", "persistentVolumeClaim": {"claimName": "happiest-ws-${user}-w9"}}],
+            "containers": [{"name": "daemon", "volumeMounts": [{"name": "ws-w9", "mountPath": "/workspaces/w9"}]}]}))
+        check(rc == 0, f"the daemon can add a workspace volume to its Deployment: {out.strip()[-120:]}")
+        for name, d, p in [
+            ("an other image", "happier-daemon-${user}", tpl({"containers": [{"name": "daemon", "image": "docker.io/library/busybox:latest"}]})),
+            ("a Secret volume", "happier-daemon-${user}", tpl({"volumes": [{"name": "ws-s", "secret": {"secretName": "claude-oauth-${user}"}}]})),
+            ("an other PVC", "happiest-nix-${user}", tpl({"volumes": [{"name": "ws-x", "persistentVolumeClaim": {"claimName": "happier-home-${user}"}}]})),
+            ("a mount at another path", "happiest-nix-${user}", tpl({"containers": [{"name": "nix", "volumeMounts": [{"name": "ws-w1", "mountPath": "/etc/x"}]}]})),
+            ("the runtime class", "happiest-nix-${user}", tpl({"runtimeClassName": None})),
+            ("the command", "happiest-nix-${user}", tpl({"containers": [{"name": "nix", "command": ["/bin/sh"]}]})),
+            ("the service account", "happiest-nix-${user}", tpl({"serviceAccountName": "happier-daemon-${user}"})),
+        ]:
+            rc, out = patch(d, p)
+            check(rc != 0 and ("happiest-daemon-changes" in out or "forbidden" in out.lower()),
+                  f"the policy refuses a change of the Deployment ({name}): {out.strip()[-140:]}")
+        # k3s applies the manifest again (for example after a deploy): the workspace volume stays.
+        machine.succeed("kubectl apply -f ${manifest}")
+        vols = machine.succeed("kubectl -n ${ns} get deploy/happier-daemon-${user} -o jsonpath='{.spec.template.spec.volumes[*].name}'").split()
+        check("ws-w1" in vols, f"a new apply of the manifest keeps the workspace volume: {vols}")
+
     with subtest("leftovers"):
         left = pods("app.kubernetes.io/component=session")
         check(left == [], f"no session pods left: {[p['metadata']['name'] for p in left]}")
@@ -617,7 +732,7 @@ pkgs.testers.runNixOSTest {
             return {p["spec"]["claimRef"]["name"]: p for p in out
                     if p["spec"].get("claimRef", {}).get("namespace") == "${ns}"}
         before = pvs()
-        check(len(before) == 4, f"four volumes of the user: {sorted(before)}")
+        check(len(before) == 5, f"five volumes of the user (one workspace): {sorted(before)}")
         check(all(p["spec"]["persistentVolumeReclaimPolicy"] == "Retain" for p in before.values()),
               "the StorageClass of happiest gives the volumes the reclaim policy Retain")
         paths = {c: p["spec"].get("hostPath", {}).get("path") or p["spec"].get("local", {}).get("path")

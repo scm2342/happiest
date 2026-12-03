@@ -202,7 +202,7 @@ func (s Status) Done() bool {
 }
 
 func (d DataState) protected() bool {
-	return d.Err == nil && d.All == len(Claims("")) && d.Retained == d.All
+	return d.Err == nil && d.All >= len(Claims("")) && d.Retained == d.All
 }
 
 // Print writes the status for a human.

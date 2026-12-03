@@ -186,3 +186,60 @@ func TestModelTokenFromTheRegistration(t *testing.T) {
 		t.Fatalf("after a registration without token: %q", a)
 	}
 }
+
+// The limits (plan 02, "Limits"): a session gets PerSession requests to /v1/messages, the user PerDay each UTC day;
+// count_tokens does not count. A refusal is a 403 in the error format of the API.
+func TestModelLimits(t *testing.T) {
+	got := make(chan seen, 20)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- seen{path: r.URL.Path}
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer upstream.Close()
+	reg, sock := startRegistry(t)
+	a, err := Register(sock, Registration{Key: "ka", Pod: "pa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := Register(sock, Registration{Key: "kb", Pod: "pb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	u, _ := url.Parse(upstream.URL)
+	day := time.Date(2026, 12, 3, 23, 0, 0, 0, time.UTC)
+	m := &Model{Registry: reg, Upstream: u, Paths: DefaultModelPaths, Log: quiet(),
+		Limits: Limits{PerSession: 2, PerDay: 3}, Now: func() time.Time { return day }}
+	m.SetClaudeToken("tok")
+	front := httptest.NewServer(Handler(reg, m, quiet()))
+	defer front.Close()
+	msg := front.URL + "/model/v1/messages"
+
+	for i := 0; i < 2; i++ {
+		if code, _ := post(t, msg, a.Token, nil); code != 200 {
+			t.Fatalf("a %d: %d", i, code)
+		}
+	}
+	if code, _ := post(t, front.URL+"/model/v1/messages/count_tokens", a.Token, nil); code != 200 {
+		t.Fatalf("count_tokens: %d", code)
+	}
+	code, body := post(t, msg, a.Token, nil)
+	if code != http.StatusForbidden || !strings.Contains(body, "permission_error") || !strings.Contains(body, "this session") {
+		t.Fatalf("session limit: %d %s", code, body)
+	}
+	if code, _ := post(t, msg, b.Token, nil); code != 200 {
+		t.Fatalf("b: %d", code)
+	}
+	code, body = post(t, msg, b.Token, nil)
+	if code != http.StatusForbidden || !strings.Contains(body, "daily limit") {
+		t.Fatalf("day limit: %d %s", code, body)
+	}
+	day = day.Add(2 * time.Hour) // the next UTC day
+	if code, _ := post(t, msg, b.Token, nil); code != 200 {
+		t.Fatalf("next day: %d", code)
+	}
+	if n := len(got); n != 5 {
+		t.Fatalf("upstream got %d requests, want 5", n)
+	}
+}

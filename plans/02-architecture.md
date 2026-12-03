@@ -38,8 +38,8 @@ ADR-0011 (the subscription). The answers of the user of 2026-12-01 are in 05.
   namespace; the new daemon can get the PID that the file names, and Happier then refuses to start
   (`DaemonStopIncompleteError`, found on dc1 on 2026-12-01 after a restart).
 - The daemon registers `happiest-launch` as a custom ACP backend, with "Supports session resume" on.
-- The daemon sees the workspaces at `/workspaces` (PVC `happiest-workspaces`): Happier reads files, diffs and the
-  git state of a session directory.
+- The daemon sees all workspaces of its user below `/workspaces` (section "Workspaces"): Happier reads files, diffs
+  and the git state of a session directory.
 - Spike K0-1 must show that the daemon runs in the pod, starts after a restart, keeps its machine identity, and
   starts `happiest-launch` as a custom ACP backend (the backend is in the account settings of Happier: Settings →
   AI backends → Add ACP backend, command `/bin/happiest-launch`).
@@ -80,7 +80,8 @@ the current one, and pods older than the maximum age.
 | Process | `acp-bridge` (Go, TCP :7000 to stdio) starts `claude-agent-acp` for one connection | The adapter speaks only stdio |
 | Image | `image-session`: `acp-bridge`, `claude-agent-acp` 0.112.0 (`nix/adapter`, lock file), bash, coreutils, git, ripgrep, curl, jq | `nix/images.nix` |
 | Claude Code | `claude-code` from nixpkgs with the manifest of the pinned Agent SDK (2.1.331), `CLAUDE_CODE_EXECUTABLE`; npm installs the SDK without its unpatched binary | As in agentbot (`nix/adapter.nix`) |
-| Workspace | PVC `happiest-workspaces-<user>` at `/workspaces` | The same path as in the daemon (R2) |
+| Workspace | Only the workspace of the session directory, at `/workspaces/<name>` (section "Workspaces") | The same path as in the daemon (R2); ADR-0015 |
+| Claude configuration of the user | ConfigMap `happiest-claude-config` at `/etc/happiest/claude-config`, copied into `/claude` | Section "Claude configuration" |
 | Claude configuration | PVC `happiest-claude-<user>`, `subPath: <session key>`, at `/claude` (`CLAUDE_CONFIG_DIR`). The launcher makes the directory first (else the kubelet makes it as root) | Resume (R4) |
 | Egress | open for now; the manifest option `sessionEgress` (section "Egress") | Question 13 |
 | Ingress | NetworkPolicy: only the daemon pod of the user, port 7000 | Only the launcher talks ACP |
@@ -213,27 +214,48 @@ The proxy answers the call of another tool with a tool error, and removes the ot
 The cluster has one node. Thus, `local-path` volumes with `ReadWriteOnce` can be mounted by the daemon and by
 the session pods at the same time. With more nodes, this needs `ReadWriteMany` or one node for the namespace.
 
-- `happiest-workspaces`: one directory for each project, `/workspaces/<project>`. Clone and push: section "Git".
-  ADR-0015 replaces it (section "Workspaces").
+- `happiest-workspaces`: one directory for each project, `/workspaces/<project>` (before ADR-0015). It stays; new
+  workspaces have their own PVC (section "Workspaces"). Clone and push: section "Git".
 - `happiest-claude`: one directory for each session.
 - `happier-home`: the state of the daemon.
 
-## Workspaces (ADR-0015, not built yet)
+## Workspaces (ADR-0015)
 
 Questions 25 to 29. A workspace is an object of its own: a name, one PVC, a size, a life cycle. Sessions, and later
-kagent agents, use a workspace; it stays when they stop.
+kagent agents, use a workspace; it stays when they stop. Built on 2026-12-03 (VM test `k3s`), not on dc1 yet.
 
-- One PVC for each workspace. The daemon pod mounts all workspaces of the user at `/workspaces/<name>` (Happier
-  reads the files there). A session pod mounts only its workspace, at the same path.
+- One PVC for each workspace: `happiest-ws-<user>-<name>` (labels `app.kubernetes.io/component=workspace`,
+  `happiest.dev/workspace=<name>`). The daemon pod mounts each workspace at `/workspaces/<name>` (Happier reads the
+  files there).
+- A session pod mounts only the workspace of its directory, at the same path (`internal/workspace`, `Resolve`). The
+  workspace is the first path element below `/workspaces`. A directory outside a workspace (also `/workspaces`
+  itself) gives a session without a workspace, in `/tmp`.
+- The PVC from before (`happiest-workspaces-<user>`) stays: the daemon pod mounts it at `/workspaces`, and a session
+  pod mounts only the directory of its session from it (`subPath`). A workspace PVC has priority over a directory
+  with the same name; `happiest-workspace new` refuses the name of an existing directory.
+- A new workspace (question 29): `happiest-workspace new <name> [--size 10Gi]` in the terminal of the daemon pod (the
+  Happier app). The command makes the PVC and adds its volume to the Deployments of the daemon and of the Nix builder
+  (a strategic merge patch). Kubernetes then replaces both pods; the sessions continue with resume.
+  `happiest-workspace list` shows the workspaces. A new apply of the manifest (k3s) keeps the added volumes: the
+  three-way merge changes only the fields of the manifest (VM test; on dc1 to check, its deploy controller).
+- Limits for the daemon (its user owns it, but the daemon must not weaken the sandbox of the agents):
+  - Role: PVCs `create`, `get`, `list`; Deployments `get`, `patch` only for `happier-daemon-<user>` and
+    `happiest-nix-<user>`. No `delete` of a PVC.
+  - The policy `happiest-daemon-changes`: a PVC only with the name and labels of a workspace, the StorageClass of
+    happiest, no data source, at most `workspaceMaxSize` (100Gi). A change of the two Deployments can only add the
+    volume `ws-<name>` of the PVC `happiest-ws-<user>-<name>`, mounted at `/workspaces/<name>`. The runtime class,
+    the service account, the security context, the images, the commands, the environment and the other volumes do
+    not change.
+  - The policy `happiest-session-pods`: at most one workspace in a session pod, and the old PVC only with `subPath`.
 - Only the user moves data from one workspace to another (the Happier app, the terminal of the daemon pod). An agent
-  cannot.
+  cannot: the session pod has only its workspace, and the proxy refuses the MCP tools of Happier that reach other
+  sessions (section "MCP", question 38).
+- The Nix builder of the user sees all workspaces read-only (the GC roots of nix-direnv). A build runs the code of an
+  agent. Thus a build of workspace A can read workspace B, and change the store that B uses (question 39).
 - Files: the Happier app first (browse, edit, upload, download as zip). Git: section "Git".
 - Sync with the laptop, an option for each workspace: Syncthing in the daemon pod, one workspace with one folder on
-  the laptop, without `.git`. The pairing with the device ID of Syncthing (the portal shows it, ADR-0014).
-- A new workspace (question 29): the user runs `happiest workspace new <name>` in the terminal of the daemon pod.
-  The daemon makes the PVC (the admission policy limits the StorageClass and the size), then a rollout of its own
-  pod. Running sessions continue with resume. To check: whether the MCP tools of Happier in a session can use
-  file functions of the daemon (then an agent can reach other workspaces).
+  the laptop, without `.git`. The pairing with the device ID of Syncthing (the portal shows it, ADR-0014). Not built.
+- No command deletes a workspace yet: the admin deletes the PVC and removes the volume from the two Deployments.
 - Later: backup (IDEA-0007), large data (IDEA-0008).
 
 ## Environments
@@ -339,6 +361,19 @@ The rest of the sandbox stays: gVisor, no credential in the pod, no k8s API toke
   `happiest remove` removes the pods of a user that goes away. A CronJob would only help when the Deployment of a
   daemon stays at zero pods.
 
+## Limits
+
+Built on 2026-12-03 (VM test `k3s`). The proxy can limit the model requests (`POST /v1/messages`; `count_tokens`
+does not count), as a protection of the subscription from an agent in a loop. Manifest option `modelLimits`:
+
+- `perSession`: the requests of one session, since the start of the proxy (a resume counts on).
+- `perDay`: the requests of the user from 00:00 UTC.
+- Default: 0 (no limit) for both. The subscription has its own limits; a value comes from the first weeks of use.
+- A refusal is HTTP 403 in the error format of the Anthropic API (`permission_error`), with the reason. Not 429:
+  Claude Code would try again. The metrics: `happiest_model_requests_total{result="limit_session"|"limit_day"}`,
+  `happiest_model_requests_today`.
+- The other limits stay: CPU and memory of each session pod (`sessionResources`), the ResourceQuota of the namespace.
+
 ## Users
 
 One user first, more users later (question 5). The design for more users is ADR-0014 (questions 23 and 24). Built:
@@ -353,9 +388,11 @@ daemon pod belongs to its user, and the boundary between users is the namespace:
 - An admission policy (`ValidatingAdmissionPolicy` `happiest-session-pods`, for the service accounts
   `happier-daemon-*`) permits the daemon to create only session pods: the labels of its user and `component=session`,
   `runtimeClassName: gvisor`, the ServiceAccount `happier-session` without token, one container with the session
-  image, only `emptyDir` volumes and the PVCs `happiest-workspaces-<user>` and `happiest-claude-<user>`, and
-  `happiest-nix-<user>` read-only.
-- The Role of the daemon: pods (create, get, list, delete) only in its namespace. No Secrets, no PVCs.
+  image, only `emptyDir` volumes, the ConfigMap `happiest-claude-config`, the PVCs `happiest-claude-<user>`, one
+  workspace (`happiest-ws-<user>-<name>`, or `happiest-workspaces-<user>` with `subPath`), and `happiest-nix-<user>`
+  read-only.
+- The Role of the daemon: pods (create, get, list, delete) only in its namespace; PVCs (create, get, list) and the
+  patch of its own Deployment and of its Nix builder for the workspaces (section "Workspaces"). No Secrets.
 - The ResourceQuota counts requests (pods, CPU, memory, PVCs, storage); the daemon containers have requests too.
 - The StorageClass `happiest-retain` (local-path, reclaim policy `Retain`): the deletion of a PVC does not delete
   the data. `happiest setup` does not need to patch the volumes any more (it still checks them).
@@ -407,13 +444,19 @@ A small read-only web page for the first Happier login of a daemon, for users wi
 
 ## Claude configuration
 
-A session pod sees no home directory. Its Claude configuration (question 16):
+A session pod sees no home directory. Its Claude configuration (question 16), built on 2026-12-03 (VM test `k3s`):
 
-- A list in the manifest builder: skills, agents, commands and a `CLAUDE.md` as Nix paths. Nix makes a ConfigMap
-  of them; the session pod mounts it read-only into `/claude` (beside the session directory on the PVC).
-- Optional: a devshell command `mirror-claude-config` makes the same ConfigMap from `~/.claude` of the laptop
-  (skills, agents, commands, `CLAUDE.md`; symlinks resolved). `settings.json` is not mirrored: its hooks and MCP
-  servers refer to the laptop.
+- The ConfigMap `happiest-claude-config` in the namespace of the user has skills, agents, commands, output styles and
+  `CLAUDE.md` (`internal/claudeconfig`). ConfigMap keys cannot hold a path: the keys are `f0`, `f1`, …, and
+  `index.json` maps each key to its path.
+- From Nix: the manifest option `claudeConfig` (user, or `"*"` for all users, to a directory like `~/.claude`).
+- From a laptop: `happiest mirror-claude-config --user <name> [--from ~/.claude]` (devshell: `mirror-claude-config`)
+  makes the same ConfigMap with kubectl (the admin). Symlinks are resolved; files that are not text are left out;
+  at most 900 KiB. A ConfigMap from Nix replaces it at the next deploy: use one of the two for a user.
+- `settings.json` is not copied: its hooks and MCP servers refer to the laptop.
+- The session pod mounts the ConfigMap read-only (optional) at `/etc/happiest/claude-config`. Before the agent
+  starts, `acp-bridge` copies the files into `CLAUDE_CONFIG_DIR`, and removes the files of an earlier copy that the
+  ConfigMap no longer has (`.happiest-managed.json`). Other files of the session directory stay.
 - The `.claude/` directory and `CLAUDE.md` of the repository come with the workspace.
 
 ## Delivery
@@ -427,6 +470,28 @@ As agentbot:
   (ADR-0011, question 17), and the gateway cannot filter push refs.
 - Secrets out of band, for each user, in the namespace `happiest-<user>`: the Happier credential, the setup token, the
   git credentials.
+
+## Updates
+
+The versions come from the flake of happiest; a deploy of `~/nixos-config` brings them to dc1.
+
+| Part | Where it is pinned | How to update |
+|------|--------------------|---------------|
+| Happier (daemon image) | the input `mypackages` (`nixpackages`) in `flake.lock` | update the package in nixpackages, then `nix flake update mypackages` |
+| claude-agent-acp and Claude Code (session image) | `nix/adapter/` (lock file, the manifest of the Agent SDK), `npmDepsHash` | devshell: `update-adapter VERSION` (or `latest`); Claude Code is the version that the Agent SDK expects |
+| nixpkgs (Nix, git, the tools) | `flake.lock` | `nix flake update nixpkgs` |
+| happiest itself | the input `happiest` in `~/nixos-config` | `nix flake update happiest` there |
+
+The procedure:
+
+1. Change the pin in happiest. Then `check` (all checks, also the VM tests).
+2. When the adapter or the ACP client changes: `smoke-host` (uses Claude turns of the user).
+3. Commit. Update the input `happiest` in `~/nixos-config`, and deploy (the user).
+4. On dc1, k3s applies the new manifest. The Deployments get the new images: the daemon pod restarts (strategy
+   `Recreate`), and the running sessions continue with resume. The Nix builder copies the closure of the new session
+   image into the store; until its marker exists, new sessions start without the store of the user (section
+   "Environments"). The old store paths stay until the GC of the builder (`min-free`).
+5. Check: `happiest status --user <name>` (the admin), a session from the app.
 
 ## kagent fit (ADR-0009)
 

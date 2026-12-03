@@ -76,7 +76,7 @@ func (f *fake) pv(name string) *fakePV {
 
 func volumesOf(reclaim string) []*fakePV {
 	var vs []*fakePV
-	for i, c := range Claims("u") {
+	for i, c := range append(Claims("u"), WorkspaceClaimPrefix("u")+"w1") {
 		vs = append(vs, &fakePV{name: "pv-" + strconv.Itoa(i), claim: c, reclaim: reclaim, claimExists: true})
 	}
 	return vs

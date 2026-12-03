@@ -16,9 +16,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/scm2342/happiest/internal/claudeconfig"
 	"github.com/scm2342/happiest/internal/kube"
 	"github.com/scm2342/happiest/internal/runtime"
 	"github.com/scm2342/happiest/internal/session"
+	"github.com/scm2342/happiest/internal/workspace"
 )
 
 // Config of the runtime. The launcher reads it from its environment (cmd/happiest-launch).
@@ -30,10 +32,11 @@ type Config struct {
 	ServiceAccount string
 	DaemonUID      string // UID of the daemon pod, for the reaper
 
-	WorkspacesClaim string
-	WorkspacesPath  string // the same path as in the daemon pod (R2)
-	ConfigClaim     string // Claude configuration, one subPath for each session
-	ConfigPath      string
+	// Workspace is the one workspace that the session pod mounts, at WorkspacesPath/<name> (ADR-0015). nil: none.
+	Workspace      *workspace.Mount
+	WorkspacesPath string // the same path as in the daemon pod (R2)
+	ConfigClaim    string // Claude configuration, one subPath for each session
+	ConfigPath     string
 	// ConfigRootLocal is where the launcher sees the ConfigClaim volume (in the daemon pod). The launcher makes
 	// the directory of the session there before the pod starts: else the kubelet makes the subPath as root, and
 	// the session (not root) cannot write to it.
@@ -268,9 +271,14 @@ func PodSpec(cfg Config, req runtime.Request) map[string]any {
 		envList = append(envList, map[string]any{"name": k, "value": env[k]})
 	}
 
+	// The working directory must be in the workspace of the pod; else /tmp.
 	workDir := "/tmp"
-	if req.Cwd != "" && (req.Cwd == cfg.WorkspacesPath || strings.HasPrefix(path.Clean(req.Cwd), cfg.WorkspacesPath+"/")) {
-		workDir = path.Clean(req.Cwd)
+	var wsDir string
+	if cfg.Workspace != nil {
+		wsDir = path.Join(cfg.WorkspacesPath, cfg.Workspace.Name)
+		if c := path.Clean(req.Cwd); req.Cwd != "" && (c == wsDir || strings.HasPrefix(c, wsDir+"/")) {
+			workDir = c
+		}
 	}
 
 	mounts := []any{
@@ -285,6 +293,10 @@ func PodSpec(cfg Config, req runtime.Request) map[string]any {
 	} else {
 		volumes = append(volumes, map[string]any{"name": "claude", "emptyDir": map[string]any{}})
 	}
+	// The Claude configuration of the user (ConfigMap, optional; acp-bridge copies it into CLAUDE_CONFIG_DIR).
+	mounts = append(mounts, map[string]any{"name": "claude-config", "mountPath": claudeconfig.MountPath, "readOnly": true})
+	volumes = append(volumes, map[string]any{"name": "claude-config",
+		"configMap": map[string]any{"name": claudeconfig.ConfigMapName, "optional": true}})
 	if cfg.NixClaim != "" {
 		// The store of the user also has the closure of the session image (the builder puts it there), thus it can
 		// hide the /nix of the image.
@@ -292,10 +304,14 @@ func PodSpec(cfg Config, req runtime.Request) map[string]any {
 		volumes = append(volumes, map[string]any{"name": "nix",
 			"persistentVolumeClaim": map[string]any{"claimName": cfg.NixClaim, "readOnly": true}})
 	}
-	if cfg.WorkspacesClaim != "" {
-		mounts = append(mounts, map[string]any{"name": "workspaces", "mountPath": cfg.WorkspacesPath})
-		volumes = append(volumes, map[string]any{"name": "workspaces",
-			"persistentVolumeClaim": map[string]any{"claimName": cfg.WorkspacesClaim}})
+	if ws := cfg.Workspace; ws != nil {
+		m := map[string]any{"name": "workspace", "mountPath": wsDir}
+		if ws.SubPath != "" {
+			m["subPath"] = ws.SubPath
+		}
+		mounts = append(mounts, m)
+		volumes = append(volumes, map[string]any{"name": "workspace",
+			"persistentVolumeClaim": map[string]any{"claimName": ws.Claim}})
 	}
 
 	container := map[string]any{

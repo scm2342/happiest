@@ -82,11 +82,15 @@
                   username = "tester";
                 }
               ];
+              # The Claude configuration of the user (plan 02): a CLAUDE.md and a skill.
+              claudeConfig.sven = ./tests/claude-config;
               # get_host_word of mcp-test-server; its session_spawn_new stays refused.
               mcpAllowTools = [
                 "change_title"
                 "get_host_word"
               ];
+              # One model request for each session: the second one of the session "a session" is refused.
+              modelLimits.perSession = 1;
               reapInterval = "2s";
               reapGrace = "5s";
               # The VM has no network: fake-anthropic (in the same pod) takes the place of api.anthropic.com.

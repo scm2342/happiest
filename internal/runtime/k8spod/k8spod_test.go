@@ -16,6 +16,7 @@ import (
 	"github.com/scm2342/happiest/internal/kube"
 	"github.com/scm2342/happiest/internal/runtime"
 	"github.com/scm2342/happiest/internal/session"
+	"github.com/scm2342/happiest/internal/workspace"
 )
 
 // fakeAPI keeps pods in memory. A created pod becomes ready after readyAfter reads, unless problem is set.
@@ -90,7 +91,7 @@ func listener(t *testing.T) (net.Listener, int) {
 
 func cfg(port int) Config {
 	return Config{Namespace: "happiest", Image: "session:1", RuntimeClass: "gvisor", DaemonUID: "uid-1",
-		WorkspacesClaim: "ws", ConfigClaim: "claude", ACPPort: port, ReadyTimeout: 5 * time.Second}
+		Workspace: &workspace.Mount{Name: "p1", Claim: "happiest-ws-sven-p1"}, ConfigClaim: "claude", ACPPort: port, ReadyTimeout: 5 * time.Second}
 }
 
 func TestStartConnectsAndStopDeletes(t *testing.T) {
@@ -301,6 +302,40 @@ func TestNixStoreIsReadOnly(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %s in %s", want, s)
 		}
+	}
+}
+
+// A session pod mounts only its workspace, at /workspaces/<name>; a directory of the old PVC with subPath. A working
+// directory outside the workspace becomes /tmp.
+func TestOnlyItsWorkspace(t *testing.T) {
+	c := cfg(7000)
+	req := runtime.Request{Session: session.Session{ID: "S6", User: "u"}, Cwd: "/workspaces/p1/src"}
+	s := mustJSON(t, PodSpec(c, req))
+	for _, want := range []string{
+		`{"mountPath":"/workspaces/p1","name":"workspace"}`,
+		`{"name":"workspace","persistentVolumeClaim":{"claimName":"happiest-ws-sven-p1"}}`,
+		`"workingDir":"/workspaces/p1/src"`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %s in %s", want, s)
+		}
+	}
+	if strings.Contains(s, `"mountPath":"/workspaces"`) {
+		t.Error("the pod mounts all of /workspaces")
+	}
+	c.Workspace = &workspace.Mount{Name: "old", Claim: "happiest-workspaces-u", SubPath: "old"}
+	req.Cwd = "/workspaces/old"
+	s = mustJSON(t, PodSpec(c, req))
+	if !strings.Contains(s, `{"mountPath":"/workspaces/old","name":"workspace","subPath":"old"}`) {
+		t.Errorf("old PVC: %s", s)
+	}
+	req.Cwd = "/workspaces/p1"
+	if s = mustJSON(t, PodSpec(c, req)); !strings.Contains(s, `"workingDir":"/tmp"`) {
+		t.Errorf("a directory outside the workspace: %s", s)
+	}
+	c.Workspace = nil
+	if s = mustJSON(t, PodSpec(c, req)); strings.Contains(s, "workspace") || !strings.Contains(s, `"workingDir":"/tmp"`) {
+		t.Errorf("no workspace: %s", s)
 	}
 }
 

@@ -147,3 +147,16 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     - C. All tools (`mcpAllowTools = null`), and the account setting `sessionAgentSpawnPolicyV1` of Happier for
       the directories. Risk: the isolation of the workspaces depends on a setting in the app.
     Recommendation: A. Add a tool only after a check of what it can reach.
+39. **Can a build of one workspace reach another workspace of the same user?** (02, "Workspaces" and
+    "Environments"; questions 26 and 33; ADR-0015)
+    Now yes. One Nix builder and one store for each user (question 33). The builder runs builds without the sandbox
+    of Nix (`sandbox = false` under gVisor), as one user, and sees all workspaces read-only (the GC roots of
+    nix-direnv). A build runs code of the `.envrc` of a workspace. Thus a build of workspace A can read the files of
+    workspace B, and change store paths that the environment of B uses. Options:
+    - A. Accept: all workspaces of one user are one trust domain for environments. The agent in a session still sees
+      only its workspace. Risk: a bad `.envrc` (for example from a cloned repository) reaches all workspaces of the user.
+    - B. The builder does not mount the workspaces; the GC roots go to a directory of each workspace on the store PVC.
+      Closes the read of B; the change of the store stays.
+    - C. The sandbox of Nix in the builder (user namespaces under gVisor; a spike first). Closes both, if it works.
+    - D. One store and one builder for each workspace. Closes both; more disk and more pods.
+    Recommendation: A now, with a spike for C. Then decide between C and D.

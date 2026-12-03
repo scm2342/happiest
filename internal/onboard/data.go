@@ -11,6 +11,19 @@ func Claims(user string) []string {
 	return []string{"happiest-workspaces-" + user, "happiest-claude-" + user, "happier-home-" + user, "happiest-nix-" + user}
 }
 
+// WorkspaceClaimPrefix is the start of the names of the workspace PVCs of a user (internal/workspace, ADR-0015).
+func WorkspaceClaimPrefix(user string) string { return "happiest-ws-" + user + "-" }
+
+// isClaim is true for a PVC of the user: the PVCs of the manifest and the workspaces.
+func isClaim(user, name string) bool {
+	for _, c := range Claims(user) {
+		if c == name {
+			return true
+		}
+	}
+	return strings.HasPrefix(name, WorkspaceClaimPrefix(user))
+}
+
 // Volume is a PV that a PVC of the user has (or had).
 type Volume struct {
 	Name, Claim, Phase, Reclaim string
@@ -43,14 +56,10 @@ func (t *Tool) volumes(ctx context.Context) ([]Volume, error) {
 	if err := jsonObject(out, &list); err != nil {
 		return nil, fmt.Errorf("kubectl get pv: %w", err)
 	}
-	want := map[string]bool{}
-	for _, c := range Claims(t.User) {
-		want[c] = true
-	}
 	var vs []Volume
 	for _, it := range list.Items {
 		ref := it.Spec.ClaimRef
-		if ref == nil || ref.Namespace != t.Namespace || !want[ref.Name] {
+		if ref == nil || ref.Namespace != t.Namespace || !isClaim(t.User, ref.Name) {
 			continue
 		}
 		vs = append(vs, Volume{Name: it.Metadata.Name, Claim: ref.Name, Phase: it.Status.Phase, Reclaim: it.Spec.Reclaim})

@@ -27,8 +27,8 @@ let
         pods = "20";
         "requests.cpu" = "4";
         "requests.memory" = "12Gi";
-        persistentvolumeclaims = "10";
-        "requests.storage" = "200Gi";
+        persistentvolumeclaims = "20";
+        "requests.storage" = "300Gi";
       },
       daemonResources ? {
         requests = {
@@ -42,7 +42,12 @@ let
           memory = "64Mi";
         };
       },
+      # The PVC from before the workspaces (ADR-0015). A session pod mounts only one directory of it (subPath).
       workspacesSize ? "50Gi",
+      # A new workspace (`happiest-workspace new NAME [--size …]` in the terminal of the daemon pod): one PVC. The
+      # admission policy refuses a size above workspaceMaxSize.
+      workspaceSize ? "10Gi",
+      workspaceMaxSize ? "100Gi",
       claudeSize ? "5Gi",
       homeSize ? "1Gi",
       # Question 13: "open" now; "restricted" = DNS and the proxy of the user only.
@@ -57,6 +62,11 @@ let
           memory = "4Gi";
         };
       },
+      # The Claude configuration of the users (plan 02, "Claude configuration"): user -> a directory like ~/.claude
+      # (skills, agents, commands, output-styles, CLAUDE.md; not settings.json). "*" is for all other users. Nix makes
+      # the ConfigMap happiest-claude-config; acp-bridge copies it into the configuration directory of each session.
+      # Without an entry, `happiest mirror-claude-config` can make the ConfigMap from ~/.claude of a laptop.
+      claudeConfig ? { },
       # Extra environment for each session pod.
       sessionEnv ? { },
       # The environments (plan 02, "Environments"): a Nix builder for each user owns the /nix store of the user (a
@@ -89,6 +99,9 @@ let
       mcpAllowTools ? [ "change_title" ],
       # Question 37: the only refs that a session may push to.
       gitPushPrefix ? "refs/heads/happiest/",
+      # Limits of the model requests (plan 02, "Limits"): POST /v1/messages for each session (since the start of the
+      # proxy) and for each user and UTC day. 0: no limit.
+      modelLimits ? { },
       # More arguments of happiest-proxy, for example [ "--model-allow-path" "/v1/…" ] (or a test upstream).
       proxyArgs ? [ ],
       # Proxy timing (the VM test makes the reaper fast).
@@ -133,6 +146,11 @@ let
       }
       // portal;
       portalPort = 7003;
+      limitsCfg = {
+        perSession = 0;
+        perDay = 0;
+      }
+      // modelLimits;
       nixCfg = {
         enable = true;
         size = "50Gi";
@@ -208,6 +226,47 @@ let
           }
         ];
       };
+
+      # The same encoding as internal/claudeconfig: keys f0, f1, … and index.json (key -> path).
+      claudeConfigMap =
+        user: namespace: dir:
+        let
+          root = toString dir;
+          tops = [
+            "skills"
+            "agents"
+            "commands"
+            "output-styles"
+            "CLAUDE.md"
+          ];
+          rel = f: lib.removePrefix (root + "/") (toString f);
+          visible = r: !(lib.any (part: lib.hasPrefix "." part) (lib.splitString "/" r));
+          paths = lib.sort (a: b: a < b) (
+            lib.filter (r: visible r && lib.elem (lib.head (lib.splitString "/" r)) tops) (
+              map rel (lib.filesystem.listFilesRecursive dir)
+            )
+          );
+          keyed = lib.imap0 (i: p: {
+            key = "f${toString i}";
+            path = p;
+          }) paths;
+        in
+        {
+          apiVersion = "v1";
+          kind = "ConfigMap";
+          metadata = {
+            name = "happiest-claude-config";
+            inherit namespace;
+            labels = appLabels "claude-config" // {
+              "happiest.dev/user" = user;
+            };
+          };
+          data =
+            lib.listToAttrs (map (k: lib.nameValuePair k.key (builtins.readFile "${root}/${k.path}")) keyed)
+            // {
+              "index.json" = builtins.toJSON (lib.listToAttrs (map (k: lib.nameValuePair k.key k.path) keyed));
+            };
+        };
 
       perUser =
         user:
@@ -382,6 +441,7 @@ let
               };
             }
           ];
+          userClaudeConfig = claudeConfig.${user} or claudeConfig."*" or null;
         in
         [
           {
@@ -419,6 +479,29 @@ let
                   "get"
                   "list"
                   "delete"
+                ];
+              }
+              # Workspaces (ADR-0015): the PVC of a new workspace, and its volume in the two Deployments. The
+              # policy happiest-daemon-changes limits both.
+              {
+                apiGroups = [ "" ];
+                resources = [ "persistentvolumeclaims" ];
+                verbs = [
+                  "create"
+                  "get"
+                  "list"
+                ];
+              }
+              {
+                apiGroups = [ "apps" ];
+                resources = [ "deployments" ];
+                resourceNames = [
+                  "happier-daemon-${user}"
+                  "happiest-nix-${user}"
+                ];
+                verbs = [
+                  "get"
+                  "patch"
                 ];
               }
             ];
@@ -505,8 +588,11 @@ let
                           (env "HAPPIEST_SESSION_RESOURCES" (builtins.toJSON sessionResources))
                           (env "HAPPIEST_SESSION_ENV" (builtins.toJSON allSessionEnv))
                           (env "HAPPIEST_GIT_HOSTS" (builtins.toJSON gitHosts))
+                          (env "HAPPIEST_WORKSPACE_STORAGE_CLASS" storageClass)
+                          (env "HAPPIEST_WORKSPACE_SIZE" workspaceSize)
                         ]
                         ++ lib.optionals nixCfg.enable [
+                          (env "HAPPIEST_NIX_DEPLOYMENT" "happiest-nix-${user}")
                           (env "HAPPIEST_NIX_CLAIM" nixClaim)
                           (env "HAPPIEST_NIX_SEED_MARKER" "/nix-user/nix/var/happiest/seeded/${sessionImage.nixSeedId}")
                         ];
@@ -566,6 +652,12 @@ let
                               t
                             ]) mcpAllowTools
                         )
+                        ++ [
+                          "--model-max-session-requests"
+                          (toString limitsCfg.perSession)
+                          "--model-max-day-requests"
+                          (toString limitsCfg.perDay)
+                        ]
                         ++ lib.optionals metricsOn [
                           "--metrics-listen"
                           ":${toString metricsPort}"
@@ -741,6 +833,7 @@ let
           }
         ]
         ++ lib.optionals nixCfg.enable nixDocs
+        ++ lib.optional (userClaudeConfig != null) (claudeConfigMap user namespace userClaudeConfig)
         ++ lib.optional (portalCfg.enable || metricsOn) {
           apiVersion = "v1";
           kind = "Service";
@@ -1036,6 +1129,18 @@ let
               name = "volumes";
               expression = "has(object.spec.volumes) ? object.spec.volumes : []";
             }
+            {
+              name = "legacy";
+              expression = "'happiest-workspaces-' + variables.user";
+            }
+            {
+              name = "wsVolumes";
+              expression = "variables.volumes.filter(v, has(v.persistentVolumeClaim) && (v.persistentVolumeClaim.claimName == variables.legacy || v.persistentVolumeClaim.claimName.startsWith('happiest-ws-' + variables.user + '-')))";
+            }
+            {
+              name = "legacyVolumes";
+              expression = "variables.volumes.filter(v, has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == variables.legacy).map(v, v.name)";
+            }
           ];
           validations = [
             {
@@ -1055,14 +1160,107 @@ let
               message = "a session pod has one container with the session image";
             }
             {
-              expression = "variables.volumes.all(v, has(v.emptyDir) || (has(v.persistentVolumeClaim) && (v.persistentVolumeClaim.claimName in ['happiest-workspaces-' + variables.user, 'happiest-claude-' + variables.user] || (v.persistentVolumeClaim.claimName == 'happiest-nix-' + variables.user && v.persistentVolumeClaim.?readOnly.orValue(false) == true))))";
-              message = "a session pod has only emptyDir volumes and the PVCs of its user (the Nix store read-only)";
+              expression = "variables.volumes.all(v, has(v.emptyDir) || (has(v.configMap) && v.configMap.name == 'happiest-claude-config') || (has(v.persistentVolumeClaim) && (v.persistentVolumeClaim.claimName in [variables.legacy, 'happiest-claude-' + variables.user] || v.persistentVolumeClaim.claimName.startsWith('happiest-ws-' + variables.user + '-') || (v.persistentVolumeClaim.claimName == 'happiest-nix-' + variables.user && v.persistentVolumeClaim.?readOnly.orValue(false) == true))))";
+              message = "a session pod has only emptyDir volumes, the ConfigMap happiest-claude-config and the PVCs of its user (the Nix store read-only)";
+            }
+            # ADR-0015: one workspace; a directory of the old PVC only with subPath.
+            {
+              expression = "size(variables.wsVolumes) <= 1";
+              message = "a session pod mounts at most one workspace";
+            }
+            {
+              expression = "object.spec.containers.all(c, c.?volumeMounts.orValue([]).all(m, !(m.name in variables.legacyVolumes) || m.?subPath.orValue('') != ''))";
+              message = "a session pod mounts only one directory (subPath) of the PVC happiest-workspaces";
             }
           ]
           ++ lib.optional (runtimeClass != "") {
             expression = "object.spec.?runtimeClassName.orValue('') == '${runtimeClass}'";
             message = "a session pod runs with the RuntimeClass ${runtimeClass}";
           };
+        };
+      };
+
+      # The workspaces (ADR-0015): the daemon makes the PVC of a workspace and adds its volume to its own Deployment
+      # and to the Deployment of the Nix builder. The Role permits only these two Deployments; this policy permits
+      # only the new volume. The rest of the pod templates (runtime class, service account, images, other volumes)
+      # stays as the manifest made it.
+      daemonChangesPolicy = {
+        apiVersion = "admissionregistration.k8s.io/v1";
+        kind = "ValidatingAdmissionPolicy";
+        metadata = clusterMeta "happiest-daemon-changes" "policy";
+        spec = {
+          failurePolicy = "Fail";
+          matchConstraints.resourceRules = [
+            {
+              apiGroups = [ "" ];
+              apiVersions = [ "v1" ];
+              operations = [
+                "CREATE"
+                "UPDATE"
+              ];
+              resources = [ "persistentvolumeclaims" ];
+            }
+            {
+              apiGroups = [ "apps" ];
+              apiVersions = [ "v1" ];
+              operations = [ "UPDATE" ];
+              resources = [ "deployments" ];
+            }
+          ];
+          matchConditions = [
+            {
+              name = "daemon";
+              expression = "request.userInfo.username.startsWith('system:serviceaccount:' + request.namespace + ':happier-daemon-')";
+            }
+          ];
+          variables = [
+            {
+              name = "user";
+              expression = "namespaceObject.metadata.labels[?'happiest.dev/user'].orValue('')";
+            }
+            {
+              name = "pvc";
+              expression = "request.kind.kind == 'PersistentVolumeClaim'";
+            }
+            {
+              name = "prefix";
+              expression = "'happiest-ws-' + variables.user + '-'";
+            }
+          ];
+          validations = [
+            {
+              expression = "variables.user != ''";
+              message = "the namespace has no label happiest.dev/user";
+            }
+            {
+              expression = "!variables.pvc || (request.operation == 'CREATE' && object.metadata.name.startsWith(variables.prefix) && object.metadata.labels[?'happiest.dev/user'].orValue('') == variables.user && object.metadata.labels[?'app.kubernetes.io/component'].orValue('') == 'workspace' && object.metadata.name == variables.prefix + object.metadata.labels[?'happiest.dev/workspace'].orValue(''))";
+              message = "the daemon makes only workspace PVCs: happiest-ws-<user>-<name>, with the labels of the workspace";
+            }
+            {
+              expression = "!variables.pvc || (object.spec.?storageClassName.orValue('') == '${storageClass}' && !has(object.spec.dataSource) && !has(object.spec.dataSourceRef) && !has(object.spec.volumeName) && quantity(object.spec.resources.requests[?'storage'].orValue('0')).compareTo(quantity('${workspaceMaxSize}')) <= 0)";
+              message = "a workspace PVC has the StorageClass ${storageClass}, no data source, and at most ${workspaceMaxSize}";
+            }
+            {
+              expression = "variables.pvc || object.metadata.name in ['happier-daemon-' + variables.user, 'happiest-nix-' + variables.user]";
+              message = "the daemon changes only its own Deployment and the Deployment of its Nix builder";
+            }
+            {
+              expression = "variables.pvc || (object.spec.template.spec.?runtimeClassName.orValue('') == oldObject.spec.template.spec.?runtimeClassName.orValue('') && object.spec.template.spec.?serviceAccountName.orValue('') == oldObject.spec.template.spec.?serviceAccountName.orValue('') && object.spec.template.spec.?automountServiceAccountToken == oldObject.spec.template.spec.?automountServiceAccountToken && object.spec.template.spec.?securityContext == oldObject.spec.template.spec.?securityContext && object.spec.template.spec.?hostNetwork == oldObject.spec.template.spec.?hostNetwork && object.spec.template.spec.?hostPID == oldObject.spec.template.spec.?hostPID && object.spec.template.spec.?hostIPC == oldObject.spec.template.spec.?hostIPC && object.spec.template.metadata == oldObject.spec.template.metadata && object.spec.replicas == oldObject.spec.replicas)";
+              message = "the daemon cannot change the runtime class, service account, security context, labels or replicas";
+            }
+            {
+              expression = "variables.pvc || (object.spec.template.spec.containers.map(c, [c.name, c.image]) == oldObject.spec.template.spec.containers.map(c, [c.name, c.image]) && object.spec.template.spec.?initContainers.orValue([]) == oldObject.spec.template.spec.?initContainers.orValue([]) && object.spec.template.spec.containers.all(c, oldObject.spec.template.spec.containers.exists(o, o.name == c.name && o.?command == c.?command && o.?args == c.?args && o.?env == c.?env && o.?envFrom == c.?envFrom && o.?securityContext == c.?securityContext && o.?resources == c.?resources && o.?ports == c.?ports && o.?workingDir == c.?workingDir && o.?lifecycle == c.?lifecycle && o.?livenessProbe == c.?livenessProbe && o.?readinessProbe == c.?readinessProbe && o.?startupProbe == c.?startupProbe && o.?volumeDevices == c.?volumeDevices)))";
+              message = "the daemon can only add volume mounts to the containers";
+            }
+            {
+              expression = "variables.pvc || object.spec.template.spec.?volumes.orValue([]).all(v, v in oldObject.spec.template.spec.?volumes.orValue([]) || (v.name.startsWith('ws-') && has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == variables.prefix + v.name.substring(3)))";
+              message = "the daemon can only add the volume ws-<name> of the PVC happiest-ws-<user>-<name>";
+            }
+            {
+              expression = "variables.pvc || object.spec.template.spec.containers.all(c, c.?volumeMounts.orValue([]).all(m, !m.name.startsWith('ws-') || (m.mountPath == '/workspaces/' + m.name.substring(3) && m.?subPath.orValue('') == '' && m.?subPathExpr.orValue('') == '')) && c.?volumeMounts.orValue([]).all(m, m.name.startsWith('ws-') || oldObject.spec.template.spec.containers.exists(o, o.name == c.name && m in o.?volumeMounts.orValue([]))))";
+              message = "a workspace volume ws-<name> mounts at /workspaces/<name>; other mounts do not change";
+            }
+          ];
         };
       };
 
@@ -1082,6 +1280,17 @@ let
           metadata = clusterMeta "happiest-session-pods" "policy";
           spec = {
             policyName = "happiest-session-pods";
+            validationActions = [ "Deny" ];
+            matchResources.namespaceSelector.matchLabels = appLabels "namespace";
+          };
+        }
+        daemonChangesPolicy
+        {
+          apiVersion = "admissionregistration.k8s.io/v1";
+          kind = "ValidatingAdmissionPolicyBinding";
+          metadata = clusterMeta "happiest-daemon-changes" "policy";
+          spec = {
+            policyName = "happiest-daemon-changes";
             validationActions = [ "Deny" ];
             matchResources.namespaceSelector.matchLabels = appLabels "namespace";
           };

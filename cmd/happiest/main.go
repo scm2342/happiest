@@ -8,17 +8,24 @@
 //	happiest login claude  --user NAME  only the Claude login (renews the setup token; valid for one year)
 //	happiest logout [happier|claude] --user NAME   log out (both without an argument); the data stays
 //	happiest remove       --user NAME [--yes]   delete everything of the user, also the data (asks first)
+//	happiest mirror-claude-config --user NAME [--from ~/.claude]   the skills, agents, commands and CLAUDE.md of
+//	                                    this laptop into the sessions of the user (plan 02, "Claude configuration")
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
+	"github.com/scm2342/happiest/internal/claudeconfig"
 	"github.com/scm2342/happiest/internal/login"
 	"github.com/scm2342/happiest/internal/onboard"
 )
@@ -30,6 +37,8 @@ const usageText = `usage:
   happiest login claude  --user NAME [flags]   only the Claude login (renew the setup token)
   happiest logout [happier|claude] --user NAME   log out (both without an argument); the data stays
   happiest remove        --user NAME [--yes]   delete everything of the user, also the data (asks first)
+  happiest mirror-claude-config --user NAME [--from DIR]   skills, agents, commands, output styles, CLAUDE.md of
+                         DIR (default ~/.claude) into the sessions of the user; not settings.json
 flags: --namespace-prefix happiest --kubectl kubectl --happier happier --claude claude --no-local-approve --no-verify
 KUBECONFIG selects the cluster. Without --user: the only user of the cluster (status: all users).`
 
@@ -54,7 +63,7 @@ func main() {
 		logoutWhat, rest = rest[0], rest[1:]
 	}
 	switch cmd {
-	case "setup", "status", "login happier", "login claude", "logout", "remove":
+	case "setup", "status", "login happier", "login claude", "logout", "remove", "mirror-claude-config":
 	case "-h", "--help", "help":
 		fmt.Println(usageText)
 		return
@@ -72,6 +81,8 @@ func main() {
 	claude := fs.String("claude", "claude", "the Claude Code command")
 	noVerify := fs.Bool("no-verify", false, "login claude: do not wait for happiest-proxy")
 	yes := fs.Bool("yes", false, "remove: do not ask")
+	home, _ := os.UserHomeDir()
+	from := fs.String("from", filepath.Join(home, ".claude"), "mirror-claude-config: the Claude configuration directory")
 	_ = fs.Parse(rest)
 	if fs.NArg() > 0 {
 		usage()
@@ -161,9 +172,37 @@ func main() {
 		}
 	case "remove":
 		err = t.Remove(ctx, *yes, os.Stdin)
+	case "mirror-claude-config":
+		err = mirrorClaudeConfig(ctx, *kubectl, ns, *user, *from)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "happiest:", err)
 		os.Exit(1)
 	}
+}
+
+// mirrorClaudeConfig makes the ConfigMap happiest-claude-config of the user from dir (internal/claudeconfig). The next
+// session of the user gets the files. A ConfigMap that Nix makes (claudeConfig of lib.mkK3sManifest) replaces it at
+// the next deploy.
+func mirrorClaudeConfig(ctx context.Context, kubectl, ns, user, dir string) error {
+	files, skipped, err := claudeconfig.Collect(dir)
+	if err != nil {
+		return err
+	}
+	for _, s := range skipped {
+		fmt.Printf("left out (not text): %s\n", s)
+	}
+	b, err := json.Marshal(claudeconfig.ConfigMap(ns, user, files))
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, kubectl, "apply", "-f", "-")
+	cmd.Stdin = bytes.NewReader(b)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("kubectl apply: %w", err)
+	}
+	fmt.Printf("%d files of %s are in the ConfigMap %s/%s. New sessions get them.\n", len(files), dir,
+		ns, claudeconfig.ConfigMapName)
+	return nil
 }
