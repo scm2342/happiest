@@ -299,17 +299,82 @@ You do not need `direnv allow` in a session.
 If the environment fails, the agent says so, and the session works without it. The log is in
 `/tmp/happiest-env/log` of the session: ask the agent to show it.
 
+## Sync a workspace with your laptop
+
+Optional. Your daemon runs [Syncthing](https://syncthing.net). It can keep a workspace and a folder on your laptop
+the same, in both directions: you edit in your IDE, the agent sees the change, and the other way around. The files
+go directly between the two devices (or through a public Syncthing relay, encrypted); the Happier server does not
+see them.
+
+You run the `happiest-sync` commands in the **terminal of the machine** (Happier app: your machine → terminal).
+
+### Once: pair the laptop
+
+1. Install Syncthing on the laptop and open its web interface (usually <http://127.0.0.1:8384>).
+2. Get the device ID of your daemon: the portal shows it under **Your daemon**, or run `happiest-sync id`.
+3. In Syncthing on the laptop: **Add Remote Device**. Device ID: the ID from step 2. Name: for example
+   `happiest`. Save.
+4. Get the device ID of the laptop: in Syncthing on the laptop, **Actions** → **Show ID**.
+5. In the terminal of the machine:
+
+   ```sh
+   happiest-sync pair <device ID of the laptop> --name laptop
+   ```
+
+6. After about a minute, `happiest-sync status` shows the laptop with `CONNECTED true`, and Syncthing on the laptop
+   shows the device `happiest` as connected.
+
+For a second laptop, do the same with another `--name`.
+
+### For each workspace: share it
+
+1. In the terminal of the machine:
+
+   ```sh
+   happiest-sync share <workspace> laptop
+   ```
+
+   For example `happiest-sync share first-steps laptop`. You can name more than one device.
+2. Syncthing on the laptop shows a message that `happiest` wants to share the folder `ws-<workspace>`. Select
+   **Add**, choose a folder path on the laptop (best an empty folder, or a copy of the same files), and save.
+3. The first sync starts. Syncthing on the laptop shows "Up to Date" when it is done.
+
+What is synced and what is not:
+
+- All files of the workspace, **except `.git` and `.direnv`**. The git history stays on each side; move commits with
+  git (section [Git](#git)). `.direnv` contains links into the Nix store of dc1 and is useless on the laptop.
+- `happiest-sync share` writes the file `.stignore` in the workspace with these rules (and writes it again at each
+  `share`). Syncthing does not sync `.stignore`. On the laptop, put the same two lines into the `.stignore` of the
+  folder too, otherwise Syncthing on the laptop shows these files as "out of sync".
+- Both sides can change files. When you and the agent change the **same** file at the same time, Syncthing keeps
+  both versions: the other one gets the name `<file>.sync-conflict-<date>-<device>.<ext>`. Do not edit a file that
+  the agent works on.
+- A delete is synced too: a file that you delete on the laptop is deleted in the workspace.
+
+### Other commands
+
+| Command | What it does |
+|---------|--------------|
+| `happiest-sync status` | the device ID of the daemon, the paired devices (connected or not), the shared workspaces |
+| `happiest-sync unshare <workspace>` | stop the sync of this workspace; the files stay on both sides |
+| `happiest-sync unpair laptop` | remove the laptop |
+
+Notes:
+
+- The daemon pod does not take connections from the internet. The two devices find each other through the public
+  discovery of Syncthing and connect through a public relay. This is slower than a direct connection, but enough for
+  source code. Large files (data sets, builds) are better in git LFS or outside the workspace.
+- The pairing stays when the daemon pod restarts (also after `happiest-workspace new`).
+- The admin can switch the sync off for all users. Then the portal shows no device ID, and `happiest-sync` fails
+  with "the API key of Syncthing: … (is the container sync running?)".
+
 ## Later
 
 - **Files:** the Happier app shows the files of a session: browse, edit, upload, download (also a folder as a zip).
 - **Workspaces:** `happiest-workspace list` shows them; `happiest-workspace new <name> --size 20Gi` makes a larger
   one (default 10Gi). To move files from one workspace to another, use the terminal of the machine: an agent cannot.
   The folders that you made under `/workspaces` before the workspaces existed still work.
-- **Sync with your laptop (optional):** install [Syncthing](https://syncthing.net) on the laptop. In Syncthing,
-  add the device ID that the portal shows (or `happiest-sync id` in the terminal of the machine). In the terminal of
-  the machine: `happiest-sync pair <the device ID of your laptop>`, then `happiest-sync share <workspace> laptop`.
-  Accept the folder in Syncthing on the laptop. `.git` and `.direnv` are not synced; use git for the history.
-  `happiest-sync status` shows the state; `happiest-sync unshare <workspace>` stops it.
+- **Sync with your laptop:** see [Sync a workspace with your laptop](#sync-a-workspace-with-your-laptop).
 - **Your skills and CLAUDE.md:** ask the admin to copy them from your `~/.claude` (`happiest mirror-claude-config`):
   skills, agents, commands, output styles, `CLAUDE.md`; not `settings.json`. New sessions get them.
 - **Limits:** the admin can set a limit of model requests for each session or day. When a limit is reached, the
