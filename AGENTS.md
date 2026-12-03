@@ -17,7 +17,8 @@ Built, not on dc1 yet: `happiest setup`, `status`, `logout`, `remove`; a namespa
 policy (ADR-0014), the Claude token from a Happier saved secret, the portal (Keycloak); phase 1 of plan 04: git
 through the proxy, environments (`.envrc`, a Nix builder for each user), metrics; phase 2 of plan 04: workspaces
 (one PVC each, `happiest-workspace`), the list of MCP tools, the Claude configuration, limits, `update-adapter`.
-Syncthing (`happiest-sync`). Next: the test on dc1, questions 38 and 39.
+Syncthing (`happiest-sync`). Next: deletion (questions 40 to 42) and the build gate (IDEA-0010), the test on dc1,
+questions 38 and 39.
 - For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
   `~/nixos-config` (the user).
 

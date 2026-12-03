@@ -1,6 +1,7 @@
 # IDEA-0010: Build machines outside gVisor, through a build gate
 
-- Status: New. The build gate: promoted to phase 2 of 04 (user, 2026-12-03). The machines behind the gate: New.
+- Status: New. The build gate: promoted to phase 2 of 04 and 02, "Build gate" (user, 2026-12-03). The machines
+  behind the gate: New (first nixbuild.net; questions 46 and 47 open).
 - Date: 2026-12-03
 - Related ADRs: ADR-0008 (the gateway as the only way out: the gate is a route of `happiest-proxy`), ADR-0009 (no
   effect: the gate is not part of the runtime), ADR-0012 (the proxy holds the credentials), ADR-0013 (two conflicts,
@@ -150,7 +151,8 @@ and Cachix (no hosted builder with KVM).
 - Measurements before a decision on B or C: one full check of magrathea on nixbuild.net (time and CPU hours), one on
   a c8i.4xlarge with nested virtualization, the start time of a NixOS AMI (new and stopped), and, for C, one on a
   machine with 16 cores.
-- Questions 43 to 48 (05).
+- Questions 43 to 49 (05). Decided 2026-12-03: 43, 44 (a list of workspaces), 45 (no KVM in the cluster: option D
+  rejected), 48 (`kvm` first), 49 (the token of the user, else the account of the admin). Open: 46, 47.
 - `preferLocalBuild = true`, the evaluation and import-from-derivation stay in the builder, under gVisor.
 - Nix has no API for a list of machines that changes (Nix issue #523). The gate with one fixed address avoids this.
 - Nix 2.32 has the experimental setting `external-builders`. It is for local helper programs (for example

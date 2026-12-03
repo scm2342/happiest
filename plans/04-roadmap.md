@@ -66,14 +66,18 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
   3. `happiest-session` (`list`, `delete`, `prune`), the file `.happiest-session.json`, the option
      `sessionRetention`.
 
-- Must (user, 2026-12-03): the build gate in `happiest-proxy` (02, "Build gate"; IDEA-0010; question 43). The
-  Nix builder of the user sends builds that need `kvm` (NixOS VM tests) to build machines outside gVisor. The
-  projects need no change. In this order:
-  1. The gate: the route in `happiest-proxy` (a TCP port, a queue, the limits, the metrics), the `ssh` program of
-     `happiest-nix` in the builder image, the entry in `builders`, the manifest option `buildMachines` with the
-     credentials from Secrets out of band. VM test `k3s` with a second VM as the build machine (a test feature).
-  2. nixbuild.net as the first machine, only for `kvm`. On dc1: one full check of magrathea (time, CPU hours).
-  3. Then: questions 44 to 48 (all builds out of gVisor; the machines for the long term; the cache).
+- Must (user, 2026-12-03): the build gate in `happiest-proxy` (02, "Build gate"; IDEA-0010; questions 43 to 45,
+  48 and 49). The Nix builder of the user sends builds that need `kvm` (NixOS VM tests) to build machines outside
+  the cluster. The projects need no change. In this order:
+  1. The gate: port 7006 of `happiest-proxy` (the queue, the limits, the metrics), the credentials (the saved secret
+     `HAPPIEST_NIXBUILD_TOKEN`, else the Secret `happiest-build-<user>`), the IP of the session pod in the registry,
+     the `ssh` program of `happiest-nix` and the entry in `builders` for the workspaces of `buildWorkspaces`, the
+     manifest options `buildMachines` and `buildWorkspaces`. VM test `k3s`: a second VM as the build machine with a
+     test feature; a workspace on the list builds there, a workspace not on the list does not; no key in the
+     builder pod; only the builder reaches port 7006; the queue at the limit.
+  2. nixbuild.net as the first machine. On dc1 (the user): the account, the Secret or the saved secret, magrathea
+     in `buildWorkspaces`, one full check of magrathea (time and CPU hours).
+  3. After one month: questions 46 and 47, and again 48 (all builds out of gVisor).
 
 ## Phase 3 – kagent (when IDEA-0001 is promoted)
 

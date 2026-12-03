@@ -173,20 +173,16 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     **Decision (user, 2026-12-03):** in a build gate in `happiest-proxy`, a must of phase 2 (04). The Nix builder of
     the user runs builds without the sandbox of Nix and as one user: a key there is not safe. Rejected: a key in the
     builder pod.
-44. **Can the source code of a project go to nixbuild.net?** (IDEA-0010, option A)
-    nixbuild.net builds in Germany. The derivations and the sources go to the service. Options:
-    - A. Yes, for all projects of the user, with a limit of CPU hours each month. Risk: the source code is at a
-      third party.
-    - B. Yes, only for projects that the admin puts on a list. Risk: a list to maintain.
-    - C. No. Then option B or C of IDEA-0010 first (more work before the first VM test).
-    Recommendation: B, with magrathea on the list, as a trial for one month.
-45. **Do builds with KVM run on a node of the cluster or on separate machines?** (IDEA-0010, options B, C and D)
-    A build machine runs code of the user with KVM. A report of July 2026 describes a KVM flaw that lets a guest
-    escape. Options:
-    - A. Separate machines (EC2 instances outside dc1, or own hardware), no secrets, egress only to the gate, the
-      cache and cache.nixos.org. Risk: more machines to operate.
-    - B. A KVM node in k3s with a device plugin and `runc` pods. Risk: an escape reaches a node of the cluster.
-    Recommendation: A.
+44. ~~**Can the source code of a project go to nixbuild.net?**~~ (02, "Build gate"; IDEA-0010, option A)
+    **Decision (user, 2026-12-03):** only for the workspaces on a list of the admin (manifest option
+    `buildWorkspaces`; first magrathea), as a trial for one month with a limit of CPU hours. Rejected: all projects
+    (all source code can reach a third party), none (own machines first, more work before the first VM test).
+    Note: the list prevents a mistake, not an attack. A build in the builder can read all workspaces of the user
+    (question 39) and can connect to the gate.
+45. ~~**Do builds with KVM run on a node of the cluster or on separate machines?**~~ (IDEA-0010, options B to D)
+    **Decision (user, 2026-12-03):** only on separate machines outside the k3s cluster (nixbuild.net, EC2 instances
+    outside dc1, own hardware): no secrets on them, egress only to the gate, the cache and cache.nixos.org. Rejected:
+    a KVM node in k3s (an escape from KVM reaches a node of the cluster).
 46. **One cache key for all users, or one for each user?** (IDEA-0009, IDEA-0010)
     Build machines build the derivations of the users. Results in a shared cache with one key are trusted by the
     sessions of all users. Options:
@@ -199,8 +195,14 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     Options: A. nixbuild.net only. B. A pool of EC2 instances with nested virtualization (self-build). C. Own
     hardware (for example a Framework Desktop, Ryzen AI Max+ 395) for the base load, A or B for the peaks.
     Recommendation: decide after one month with nixbuild.net and the measurements of IDEA-0010.
-48. **Do all builds leave gVisor, or only builds that need KVM?** (IDEA-0010)
-    - A. Only `kvm` (first step). Risk: normal builds stay slow under gVisor; question 39 stays.
-    - B. All builds (`max-jobs = 0` in the builder). Faster builds, and the sandbox of Nix on the machines closes
-      question 39. Risk: more cost; each build needs the network.
-    Recommendation: A now, B after the measurements.
+48. ~~**Do all builds leave gVisor, or only builds that need KVM?**~~ (IDEA-0010)
+    **Decision (user, 2026-12-03):** first only `kvm` (`kvm` is a mandatory feature of the entry of the gate). After
+    the measurements, a new decision about all builds (`max-jobs = 0`). Rejected for now: all builds at once (cost,
+    each build needs the network); only `kvm` for good (question 39 needs another solution).
+49. ~~**Where does the credential for nixbuild.net come from?**~~ (02, "Build gate"; IDEA-0010)
+    nixbuild.net cannot stop a build token from reading all store paths of its account.
+    **Decision (user, 2026-12-03):** both. A token of the user in a Happier saved secret (`HAPPIEST_NIXBUILD_TOKEN`,
+    the account of the user) has priority. Else the account of the admin (a Secret out of band, only in the
+    container `proxy`). Risk, accepted: users without their own token share one store at nixbuild.net and can read
+    the store paths of the other users. Rejected: only accounts of the users (each user must open an account), only
+    the account of the admin (no isolation between users at nixbuild.net).
