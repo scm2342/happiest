@@ -1,6 +1,7 @@
 # 06 – Work funnel
 
-Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The open points are questions 50 to 64 of 05.
+Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The user answered questions 50, 51, 53 and 61 on
+2026-12-05. The open points are the other questions from 52 to 64 of 05.
 
 The source is the document "Agent work funnel: build spec v1" of the user (2026-12-05), the file
 `Agent work funnel build spec v1.md` at the top of this repository (not in git yet). This plan calls it "the funnel
@@ -38,12 +39,12 @@ at the same time.
 | # | Decision of the funnel specification | Status there | In happiest |
 |---|--------------------------------------|--------------|-------------|
 | D1 | The service is the only writer of the coordination state | Settled | Kept. The service is `happiest-funnel`, one for each user |
-| D2 | The state is in a private git repository of the service | Settled | Kept. A PVC of the user that no session pod mounts. Which documents are state: question 51 |
+| D2 | The state is in a private git repository of the service | Settled | Kept. A PVC of the user that no session pod mounts. The state has tasks and questions; ADRs and ideas stay in the project (question 51) |
 | D3 | Git stores the state but is not the sync channel | Settled | Kept. A session reaches the service only through `happiest-proxy` |
-| D4 | Claude Code through its real CLI; other harnesses too | Settled | Changed. Claude Code through `claude-agent-acp`, which starts the real binary (ADR-0011). The rules of the subscription: question 50. Other harnesses: IDEA-0011, question 56 |
+| D4 | Claude Code through its real CLI; other harnesses too | Settled | Changed. Claude Code through `claude-agent-acp`, which starts the real binary (ADR-0017). The credential is a setting (question 50). Other harnesses: IDEA-0011, question 56 |
 | D5 | A question parks one item; the agent continues | Settled | Kept |
 | D6 | MCP over local HTTP, and a CLI for hooks | Provisional | Kept, with another transport: routes of `happiest-proxy` |
-| D7 | One Markdown file with YAML frontmatter for each item | Provisional | Kept for the items in the state repository. Existing registers of a project: questions 51 and 63 |
+| D7 | One Markdown file with YAML frontmatter for each item | Provisional | Kept for the items in the state repository. Existing registers of a project: question 63 |
 | D8 | Publishing squashes the state into `docs/` on a release branch | Provisional | Kept; the branch is `happiest/publish-<tag>` (the push filter). Question 58 |
 | D9 | The user answers in a local inbox page, later in Happier | Provisional | Changed. Happier from the start, without a change of Happier. Question 54 |
 | D10 | Go | Settled | Kept (ADR-0010). The service is a part of the Go module of happiest |
@@ -98,7 +99,8 @@ Parts of the funnel specification that this plan does not take (questions 59 and
   not on it.
 - **The service mounts no workspace and runs no git command on the files of a project.** An agent can write
   `.git/config` and `.git/hooks` of its workspace. A git command of the service there would run the code of an agent
-  outside the sandbox, beside the state. The sessions do the git work; the service records commit IDs. Question 61.
+  outside the sandbox, beside the state. The sessions do the git work; the service records commit IDs (the user,
+  question 61).
 - One state repository for each project. A project is one workspace (ADR-0015) at first.
 - The service commits each operation: one commit for each operation, with the session in the commit trailer.
 - The service has no credential: no model token, no git token, no Happier credential.
@@ -112,8 +114,11 @@ Parts of the funnel specification that this plan does not take (questions 59 and
 
 ## Work items
 
-The model of the funnel specification stays: the item types `idea`, `adr`, `task` and `question`, the leases and the
-Definition of Ready. Magrathea shows what must change (07):
+The model of the funnel specification stays: tasks, questions, the leases and the Definition of Ready. ADRs, ideas
+and plans are files of the project repository, not items of the state (the user, question 51). A task refers to an
+ADR by its ID. The Definition of Ready needs the status of each linked ADR: the session that calls `mark_ready`
+reports it from the integration branch, because the service reads no workspace. The verifier checks it.
+Magrathea shows what else must change (07):
 
 | Change | Reason |
 |--------|--------|
@@ -127,8 +132,7 @@ Definition of Ready. Magrathea shows what must change (07):
 | A task has a `base` and a `target` branch | A fix for a release branch does not start from the newest state (07) |
 | A task names its checks (`checks`) | Refer to "Checks" |
 
-Plans (long design documents such as this one) are not items. They stay files in the project repository. A task of
-the role `spec` changes them.
+A task of the role `spec` changes a plan, an ADR or an idea on its branch, as each other change of the project.
 
 ### Task states
 
@@ -167,9 +171,9 @@ when an answer is against the guess of a task that is `done`.
 ### Amendments
 
 `propose_amendment(target, change, rationale)` is for a gap that an agent finds in a specification. The target is
-an item, or a file of the project repository (a plan, an ADR). The service stores the proposal as an item of the
-type `idea` with the state `proposed` and the target. The inbox shows it with the questions. The user rejects it,
-or makes it a task of the role `spec`. A metric counts questions and amendments: many questions on one subject show
+an item, or a file of the project repository (a plan, an ADR). The service stores the proposal as a task of the
+role `spec` in the state `draft`, with the target. The inbox shows it with the questions. The user rejects it,
+or marks it ready. A metric counts questions and amendments: many questions on one subject show
 a gap in a specification.
 
 ### Leases
@@ -256,7 +260,7 @@ first steps.
 - When a task becomes ready later, nothing starts the session again. The user sends a message. The same applies
   after a rollout of the daemon pod.
 
-The **dispatcher** is the equivalent of `funnel run` (step F7 of 04; questions 50 and 55):
+The **dispatcher** is the equivalent of `funnel run` (step F7 of 04; question 55):
 
 - A program in the container `daemon`, where the Happier CLI and its credential are. It is trusted code outside
   the sandboxes. The agents get no new tool (question 38 does not change).
@@ -287,7 +291,8 @@ Happier stays as it is. Happier 0.2.24 has no extension point for a new type of 
 ## Code: branches, worktrees, integration
 
 The funnel specification has one branch and one worktree for each task, made by the service. It keeps the merge
-manual in v1, and asks the user if `approve` merges to `main` (question 53).
+manual in v1, and asks the user if `approve` merges to `main`. The user decided for an integration branch
+(question 53).
 
 - **Branch.** `happiest/<task ID>`, for example `happiest/T-0042`. The push filter of the proxy permits it
   (question 37 does not change). The base is the field `base` of the task; the default is the integration branch.
@@ -307,11 +312,11 @@ manual in v1, and asks the user if `approve` merges to `main` (question 53).
   day; a person cannot merge each task. Thus, after `approve`, the verifier session puts the approved commit onto
   the target branch of the task (default `happiest/integration`) and reports the new commit ID. A project sets the
   method; for Magrathea: rebase, one commit for each task. A conflict sends the task back to `ready`. The user
-  merges `happiest/integration` into `main` (a task of the role `human`). Question 53.
+  merges `happiest/integration` into `main` (a task of the role `human`).
 - **Push.** The service pushes nothing. A session pushes `happiest/…` branches through the route `/git`.
 - **Registers.** A file that many tasks change causes a conflict at almost each integration: a list of findings
   with a mark "done", a questions file, a status section. Thus the state of a finding and the answer to a question
-  are state of the service, not a change of a file on a task branch (questions 51 and 63).
+  are state of the service, not a change of a file on a task branch (question 63).
 
 ## Checks
 
@@ -330,19 +335,25 @@ check does not run for each task: it costs CPU hours at the build machines (IDEA
 
 `happiest-funnel publish --release <tag>` writes the items of a project as files to its standard output. A session
 (or the user in the terminal) puts them into a directory of the project repository, on the branch
-`happiest/publish-<tag>`, in one commit. The IDs do not change. The export has the ideas, the ADRs, the tasks and
-the answered questions that are in the state repository (question 51). It leaves out the configuration and each
+`happiest/publish-<tag>`, in one commit. The IDs do not change. The export has the tasks and the answered questions
+(the ADRs and the ideas are in the project already, question 51). It leaves out the configuration and each
 item with `private: true`. The directory is a setting of the project. Question 58.
 
-## The model credential of a role
+## The model credential
 
-Today `happiest-proxy` has one model credential for each user: the setup token of the subscription (ADR-0011). The
-documents of Anthropic do not say clearly that unattended sessions and a coordinator are permitted with a
-subscription (question 50). If the user decides that some sessions use an API key, this is new work:
+The user decided (question 50, ADR-0017): the credential of a session is a setting, `subscription` or `api-key`.
 
-- A new ADR that supersedes ADR-0011 (the credential is a setup token there), and a change of R10.
-- The credential kind (`subscription` or `api-key`) in the entry of a session in the registry of the proxy. The
-  route `/model` selects for each session, and sends `x-api-key` for the kind `api-key`.
+| Session | Default |
+|---------|---------|
+| Without a role | `subscription` |
+| With a role, started by the user (the Stop hook continues it) | `subscription` |
+| Started by the dispatcher | `api-key` |
+
+The configuration of the user can set the kind for each role and for each of the two ways to start a session.
+Today `happiest-proxy` has one model credential for each user. The new work (step F2 of 04):
+
+- The credential kind in the entry of a session in the registry of the proxy. The route `/model` selects for each
+  session, and sends `x-api-key` for the kind `api-key`.
 - A saved secret `HAPPIEST_ANTHROPIC_API_KEY`. The launcher sets the environment of the pod for the kind.
 - To check: Claude Code in the pod operates with a placeholder for an API key, as it does with the session token.
 - A test with `fake-anthropic`: two sessions with different kinds at the same time.

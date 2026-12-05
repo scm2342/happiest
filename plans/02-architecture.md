@@ -1,7 +1,8 @@
 # 02 – Architecture
 
 The decisions are in ADR-0008 (Kubernetes on dc1, Proposed), ADR-0009 (the way to kagent), ADR-0010 (Go) and
-ADR-0011 (the subscription). The answers of the user of 2026-12-01 are in 05.
+ADR-0017 (the model credential; it supersedes ADR-0011, the subscription). The answers of the user of 2026-12-01 are
+in 05.
 
 ## Overview
 

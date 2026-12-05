@@ -99,8 +99,7 @@ Spikes:
 | F0-4 | On dc1 (the user): how the app shows a turn that the Stop hook continues; the abort; a message during the turn; the files of a worktree | Open |
 | F0-5 | One session, two worktrees of Magrathea in sequence: `happiest-env-load` in each worktree, then `go test` | Open |
 
-Steps. F1 does not depend on the spikes. It needs the answer to question 51 only for the item types `idea` and
-`adr`. F2 needs F0-3 for the role, and the answers to questions 57 and 61.
+Steps. F1 does not depend on the spikes. F2 needs F0-3 for the role, and the answer to question 57.
 
 - F1 (M1): the core of `happiest-funnel`: the store with one commit for each operation, the item types `task` and
   `question`, each transition of the table of 06, the Definition of Ready, leases, the role `human`, the field
@@ -109,11 +108,12 @@ Steps. F1 does not depend on the spikes. It needs the answer to question 51 only
   session in the trailer; a lease ends; each item has an owner.
 - F2 (M2): the MCP server; the routes `/funnel/mcp` and `/funnel/hook` of the proxy; the role from the launcher;
   the container `funnel`, its socket and its PVC in the manifest; the `may` lists; the lease follows the
-  registration of the session.
+  registration of the session; the credential kind of a session in the proxy (ADR-0017).
   Accept (VM test `k3s`, a stub agent): two roles claim, ask, submit with a commit ID, approve; a blocking `ask`
   parks the first task and gives the second; a session without a role gets no server; the service refuses a tool
   outside `may`; a session that sends its own identity headers does not change its role; the route `/mcp` does not
-  reach the service; no session pod can mount the state.
+  reach the service; no session pod can mount the state; two sessions with different credential kinds at the same
+  time (`fake-anthropic`).
 - F3 (M3): `happiest-funnel-hook` and the managed settings in the session image; the loop guard;
   `tasks_per_session`. After F0-1 and F0-2.
   Accept: a session does two tasks in sequence without a message; a session without a role stops as today; the
@@ -126,10 +126,11 @@ Steps. F1 does not depend on the spikes. It needs the answer to question 51 only
   Accept: the verifier rejects a task with findings, and the implementer takes it again; a conflict at the
   integration sends the task back.
 - F6: Magrathea (07): the gaps 1 to 3 and 7 to 10, the workspace, the configuration of the project, the changes in
-  the Magrathea repository (question 63). Needs the build gate of phase 2, the answer to question 50, and values
-  for the limits of the model requests (06).
+  the Magrathea repository (question 63). Needs the build gate of phase 2, and values for the limits of the model
+  requests (06).
   Accept: the exit test of 07.
-- F7: the dispatcher (questions 50 and 55), `happier notify` for blocking questions. After F0-3.
+- F7: the dispatcher (question 55; its sessions use an API key by default, ADR-0017), `happier notify` for blocking
+  questions. After F0-3.
   Accept: a parked task that gets its answer continues without the user.
 - F8 (M6): the publish step (question 58).
   Accept: a branch `happiest/publish-<tag>` with the items, the IDs not changed, no configuration, no private item.

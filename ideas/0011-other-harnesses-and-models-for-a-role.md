@@ -2,8 +2,8 @@
 
 - Status: New
 - Date: 2026-12-05
-- Related ADRs: ADR-0011 (prevents it now: only Claude Code), ADR-0012 (makes it easier: the proxy holds the
-  credentials), ADR-0016 (a role can get a field for the harness)
+- Related ADRs: ADR-0017 (prevents it now: only Claude Code; it supersedes ADR-0011), ADR-0012 (makes it easier:
+  the proxy holds the credentials), ADR-0016 (a role can get a field for the harness)
 
 ## Idea
 
@@ -22,8 +22,8 @@ example a verifier on OpenCode or Pi with a model from OpenRouter, and a fallbac
 
 ## Notes
 
-- ADR-0011 is Accepted: this needs a new ADR that supersedes it.
+- ADR-0017 is Accepted: this needs a new ADR that supersedes it.
 - The hooks of 06 are hooks of Claude Code. Another harness needs its own stop event, or the dispatcher (06).
-- Until a new ADR replaces ADR-0011, a verifier can be Claude Code with another model of Anthropic and its own
+- Until a new ADR replaces ADR-0017, a verifier can be Claude Code with another model of Anthropic and its own
   brief.
 - Question 56 of 05.

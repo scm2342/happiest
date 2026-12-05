@@ -23,27 +23,29 @@ Happier starts a session (ADR-0008). The session pod has no secret and reaches t
 - A session reaches the service only through routes of `happiest-proxy`: an MCP server and the hooks of Claude
   Code. The proxy sets the identity, the role and the project of the session. A session does not select its role.
 - The service is the only place of enforcement. The hooks and the settings in a session pod are not a boundary.
-- The harness stays Claude Code through `claude-agent-acp` (ADR-0011). The hooks SessionStart and Stop replace the
+- The harness stays Claude Code through `claude-agent-acp` (ADR-0017). The hooks SessionStart and Stop replace the
   "please continue" of the user.
 - The service starts no sandbox. Only the launcher knows the runtime (ADR-0009).
 - The push filter stays (question 37): task branches are `happiest/<task ID>`.
 - Happier stays as it is.
+- ADRs, ideas and plans of a project stay in the project repository. The state has tasks, questions, sessions and
+  the configuration (question 51).
+- The service mounts no workspace and runs no git command on the files of a project. The sessions do the git work;
+  the service records branch names and commit IDs (question 61).
+- An approved commit goes onto the branch `happiest/integration`. The user merges it into `main` (question 53).
+- The model credential of a session is a setting (ADR-0017; question 50).
 
 Proposed with this ADR, and open in a question of 05; the answer of the user can change each point:
 
 | Point | Question |
 |-------|----------|
-| The model credential of sessions with a role | 50 |
-| ADRs and ideas stay in the project repository; the state has tasks and questions | 51 |
 | One worktree for each task in the workspace of the project | 52 |
-| An approved commit goes onto an integration branch; the user merges into `main` | 53 |
 | The user answers through a session with the role `inbox`, and in the terminal | 54 |
 | The user starts the sessions; a dispatcher later | 55 |
 | One service for each user, a container in the daemon pod | 57 |
 | The service stores no credential | 59 |
-| The service mounts no workspace; the sessions do the git work | 61 |
 
-This ADR stays Proposed until the spikes F0-1 to F0-5 pass, the user has answered questions 50 to 55, 57 and 61,
+This ADR stays Proposed until the spikes F0-1 to F0-5 pass, the user has answered questions 52, 54, 55 and 57,
 and the exit test of 07 passes on dc1 (04, phase 3).
 
 ## Consequences
@@ -54,8 +56,7 @@ and the exit test of 07 passes on dc1 (04, phase 3).
   ADR-0005 stays valid for happiest itself until the user decides to manage happiest with the funnel.
 - A project that the funnel manages must change its own rules for agents (07: the AGENTS.md of Magrathea).
 - Some sessions run at the same time: more load on the quota, the Nix builder and the limits of the subscription.
-- The rules of the subscription for unattended sessions are not clear (question 50). An API key for some sessions
-  needs a new ADR that supersedes ADR-0011.
+- The rules of the subscription for unattended sessions are not clear. ADR-0017 makes the credential a setting.
 - A role has a `may` list that the service enforces. This is a second boundary beside the sandbox.
 - A project has one user. A project that some users share is not possible with one service for each user.
 - New rows in the table "kagent fit" (02).
@@ -66,7 +67,7 @@ and the exit test of 07 passes on dc1 (04, phase 3).
   sandbox of kagent.
 - IDEA-0006 (merge requests through the proxy): makes it more useful. A request for the integration branch.
 - IDEA-0010 (build machines): the funnel depends on it for the checks of Magrathea, and raises the load.
-- IDEA-0011 (other harnesses and models for a role): a role can get a field for the harness; ADR-0011 prevents it
+- IDEA-0011 (other harnesses and models for a role): a role can get a field for the harness; ADR-0017 prevents it
   now.
 - IDEA-0012 (shared grants and token exchange): the part of the funnel specification that this decision does not
   take.

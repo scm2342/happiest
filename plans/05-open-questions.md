@@ -1,8 +1,8 @@
 # 05 – Open questions
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
-6 and 9 to 17 on 2026-12-01. Questions 50 to 64 are for the work funnel (06, ADR-0016; 2026-12-05). Open: 38, 39,
-46, 47 and 50 to 64.
+6 and 9 to 17 on 2026-12-01. Questions 50 to 64 are for the work funnel (06, ADR-0016; 2026-12-05). The user
+answered 50, 51, 53 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 52, 54 to 60 and 62 to 64.
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -207,7 +207,7 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     container `proxy`). Risk, accepted: users without their own token share one store at nixbuild.net and can read
     the store paths of the other users. Rejected: only accounts of the users (each user must open an account), only
     the account of the admin (no isolation between users at nixbuild.net).
-50. **Which model credential do the sessions of the work funnel use?** (06, "The model credential of a role";
+50. ~~**Which model credential do the sessions of the work funnel use?**~~ (06, "The model credential";
     ADR-0011; question 10)
     The work funnel (06) gives tasks to sessions that have a role. A hook of Claude Code (the Stop hook) gives such
     a session its next task at the end of a turn, without the user. Later a program (the dispatcher) starts sessions.
@@ -233,7 +233,12 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     adapter by `claude -p` does not change the question, and Happier needs ACP.
     Recommendation: D. The steps F1 to F5 of 04 use a stub agent and a small number of attended turns. Thus the
     answer is necessary only before step F6.
-51. **Where are the ADRs and the ideas of a project that the funnel manages?** (06, "Work items"; 07)
+    **Decision (user, 2026-12-05):** B as the default, and the credential is a setting: the subscription for
+    sessions that the user starts, also when the Stop hook continues them; an API key for sessions that the
+    dispatcher starts. Each role, and each of the two ways to start a session, can use `subscription` or `api-key`;
+    all four options must be possible (ADR-0017, which supersedes ADR-0011; 06, "The model credential"). The user
+    accepts the risk of B.
+51. ~~**Where are the ADRs and the ideas of a project that the funnel manages?**~~ (06, "Work items"; 07)
     The funnel specification (06) puts ADRs and ideas into the state repository of the service, and copies them
     into the project at a release. Magrathea and happiest have them in the project repository, in one history with
     the code; plans cite them by number. Plans stay files of the project in each option.
@@ -247,6 +252,9 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     - C. Build both; each project selects. Risk: two code paths for the Definition of Ready and the publish step;
       only B has a user now.
     Recommendation: B. Add A when a new project needs it.
+    **Decision (user, 2026-12-05):** B. ADRs, ideas and plans stay in the project repository. The state repository
+    has tasks, questions, sessions and the configuration (ADR-0016). Rejected: the state repository for all (two
+    histories, an import), and both ways (two code paths).
 52. **How much does a task see of the other tasks of its project?** (06, "Code"; ADR-0015; ADR-0013)
     A session pod mounts one workspace (ADR-0015). A project of the work funnel is one workspace.
     - A. One git worktree for each task, in the workspace of the project. Each session of the project sees all
@@ -261,7 +269,7 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     Recommendation: A. The implementer and the verifier are sessions of one user in one workspace, and a workspace
     is the unit of isolation (question 26, ADR-0015). The risk stays; thus the verifier is a check of quality, not
     a security boundary.
-53. **What happens to the code when the verifier approves a task?** (06, "Code"; question 37)
+53. ~~**What happens to the code when the verifier approves a task?**~~ (06, "Code"; question 37)
     This is an open question of the funnel specification: "Does merging stay manual, or does `approve` merge to
     main?"
     - A. The approved commit goes onto a branch `happiest/integration` in the workspace. New tasks start there. The
@@ -273,6 +281,9 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     - D. `approve` merges into `main` and pushes. Risk: against question 37 ("the agent pushes branches; a person
       merges them"); no person sees the code before `main`.
     Recommendation: A.
+    **Decision (user, 2026-12-05):** A. The approved commit goes onto `happiest/integration`; the user merges this
+    branch into `main` (ADR-0016; question 37 stays). Rejected: a merge of each task by the user (a bottleneck), a
+    merge request now (IDEA-0006 stays an idea), a merge into `main` by `approve`.
 54. **How does the user answer questions?** (06, "The inbox"; "Use Happier as it is")
     Happier has no list for the questions of the work funnel.
     - A. The user talks to a session with the role `inbox` in the Happier app. The session records each answer with
@@ -331,7 +342,7 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
       a `.envrc`; a local MCP server must be in the environment of the workspace.
     - B. Images of users. Risk: a registry, a change of the admission policy, images with unknown content.
     Recommendation: A.
-61. **Where does the git work on a task run: the worktree, and the integration of an approved commit?** (06, "The
+61. ~~**Where does the git work on a task run: the worktree, and the integration of an approved commit?**~~ (06, "The
     service" and "Code"; ADR-0013)
     An agent can write `.git/config` and `.git/hooks` of its workspace. A git command there can run the code of
     an agent.
@@ -343,6 +354,9 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     - C. The service has its own bare clone on its PVC, fetches the approved commit from the workspace, and
       integrates there. Risk: the fetch reads data of an agent in trusted code; the workspace needs the result back.
     Recommendation: A.
+    **Decision (user, 2026-12-05):** A. The sessions do the git work. The service mounts no workspace and records
+    the branch names and the commit IDs (ADR-0016). Rejected: git in the trusted service, and a clone of the
+    service.
 62. **Who decides that a question blocks its task?** (06, "Questions")
     A question that does not block lets the agent continue with its own recommendation, until the user answers.
     - A. The agent, for each question. Risk: the agent works on a guess for a decision that is for the user (a

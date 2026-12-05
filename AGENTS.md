@@ -20,7 +20,7 @@ through the proxy, environments (`.envrc`, a Nix builder for each user), metrics
 Syncthing (`happiest-sync`). Next: deletion (questions 40 to 42) and the build gate (IDEA-0010), the test on dc1,
 questions 38 and 39. Planned (2026-12-05): the work funnel (plan 06, ADR-0016 Proposed, phase 3 of plan 04):
 work items, roles and questions that do not block a session; the first project is Magrathea (plan 07); questions
-50 to 64.
+50 to 64 (50, 51, 53 and 61 are decided; ADR-0017 supersedes ADR-0011).
 - For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
   `~/nixos-config` (the user).
 
