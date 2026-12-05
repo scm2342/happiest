@@ -339,15 +339,16 @@ check does not run for each task: it costs CPU hours at the build machines (IDEA
 
 ## Releases and the roadmap
 
-Proposed 2026-12-05; questions 65 to 68. The funnel specification has only a field `roadmap` of a task. That is not
-sufficient: the service cannot say what is in a release, what is open, and which task comes first.
+The user decided on 2026-12-05 (questions 65 to 68). The funnel specification has only a field `roadmap` of a task.
+That is not sufficient: the service cannot say what is in a release, what is open, and which task comes first.
 
 - **A release is an item** (the type `release`; a project without versions calls it a milestone). It has a name
   (for example `0.38`), a place in the order of the releases, a target branch (default `happiest/integration`; for a
   patch release `happiest/release-0.35`), and a state.
 - A task can have a `release` and a `priority`. A task without a release is in the backlog.
-- **The order of the work.** `next_item` gives a role the ready task with the first release in the order, then the
-  highest priority, then the oldest. The backlog comes last. A project can put findings above a severity first.
+- **The order of the work.** The user sets the order of the releases and the priorities, directly or through a
+  session with the role `spec`; a `spec` session only proposes a change (the inbox shows it). `next_item` gives a
+  role the ready task with the first release in the order, then the highest priority, then the oldest. The backlog comes last. A project can put findings above a severity first.
 - **The roadmap** stays a plan file of the project, in prose (question 51). A session with the role `spec` makes the
   releases and their tasks from it. A task can name the plan and the section that it implements. The command
   `happiest-funnel roadmap` (and the tool `list_items`) shows each release: the tasks by state, the open blocking
@@ -378,7 +379,8 @@ result (the tag). The release is then `released`, and the publish step can run.
 becomes active (before the tag) or released (after the tag).
 
 **The cadence.** Magrathea made 49 tags in 14 days. Each release needs the user once (question 68). A project can
-make fewer releases; the funnel does not decide this.
+make fewer releases; the funnel does not decide this. If the visits are too many, a command for the laptop of the
+user can do the four steps of a ready release (not planned now).
 
 ## Publishing
 

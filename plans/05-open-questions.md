@@ -2,8 +2,8 @@
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
 6 and 9 to 17 on 2026-12-01. Questions 50 to 64 are for the work funnel (06, ADR-0016; 2026-12-05). The user
-answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month with the build gate), and
-65 to 68 (releases and the roadmap in the work funnel).
+answered 38, 39 and 50 to 64 on 2026-12-05. The user answered 65 to 68 (releases and the roadmap) on the
+same day. Open: 46 and 47 (after one month with the build gate).
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -142,10 +142,10 @@ answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month wit
     **Decision (user, 2026-12-02):** yes. The agent pushes branches; a person merges them.
 38. ~~**Which MCP tools of Happier may an agent call?**~~ (02, "MCP"; ADR-0015)
     The MCP server of Happier (0.2.24) has no file tools, but some tools reach outside the session: `session_spawn_new`
-    starts a session in any directory, `session_message_send` sends a prompt to another session, `session_transcript_get`
-    and similar tools read other sessions, `execution_run_*` starts runs on the daemon. Thus an agent can reach another
-    workspace (against question 26). The default now: happiest-proxy permits only `change_title` (manifest option
-    `mcpAllowTools`). Options:
+    starts a session in any directory, `session_message_send` sends a prompt to another session,
+    `session_transcript_get` and similar tools read other sessions, `execution_run_*` starts runs on the daemon.
+    Thus an agent can reach another workspace (against question 26). The default now: happiest-proxy permits only
+    `change_title` (manifest option `mcpAllowTools`). Options:
     - A. Only `change_title` (now). The agent cannot start or control other sessions. Risk: the agent features of
       Happier for sub-sessions do not work in happiest.
     - B. Also the read tools of the own session (status, usage). Small gain; each tool must be checked first.
@@ -167,7 +167,8 @@ answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month wit
     nix-direnv). A build runs code of the `.envrc` of a workspace. Thus a build of workspace A can read the files of
     workspace B, and change store paths that the environment of B uses. Options:
     - A. Accept: all workspaces of one user are one trust domain for environments. The agent in a session still sees
-      only its workspace. Risk: a bad `.envrc` (for example from a cloned repository) reaches all workspaces of the user.
+      only its workspace. Risk: a bad `.envrc` (for example from a cloned repository) reaches all workspaces of the
+      user.
     - B. The builder does not mount the workspaces; the GC roots go to a directory of each workspace on the store PVC.
       Closes the read of B; the change of the store stays.
     - C. The sandbox of Nix in the builder (user namespaces under gVisor; a spike first). Closes both, if it works.
@@ -333,9 +334,8 @@ answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month wit
     question 50.
     **Decision (user, 2026-12-05):** B from the start. The dispatcher starts the sessions and starts them again; the
     user can also start a session. Its sessions use the subscription by default (ADR-0018; first an API key,
-    ADR-0017). Consequence (agent): spike
-    F0-3 and the dispatcher come before the hooks in 04. Rejected: only the user (no work after a stop, no
-    notification).
+    ADR-0017). Consequence (agent): spike F0-3 and the dispatcher come before the hooks in 04. Rejected: only the
+    user (no work after a stop, no notification).
 56. ~~**A second harness or another model for the verifier?**~~ (IDEA-0011; ADR-0011; question 4)
     - A. Later. The verifier is Claude Code with its own brief and, if the user wants, another model of Anthropic.
       Risk: the model that wrote the code also verifies it, and can make the same error; the work stops at the
@@ -439,7 +439,7 @@ answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month wit
     Recommendation: A until release 0.38 of Magrathea is done; then decide between A and B.
     **Decision (user, 2026-12-05):** A. Not now. The work on macOS runs outside happiest, or as tasks of the role
     `human`. Decide again when release 0.38 of Magrathea is done.
-65. **Are releases items of the work funnel?** (06, "Releases and the roadmap")
+65. ~~**Are releases items of the work funnel?**~~ (06, "Releases and the roadmap")
     The work funnel (06) gives tasks to agent sessions. Today a release is a section of a roadmap file, a file
     `VERSION` and a tag.
     - A. Yes. A release (or a milestone) is an item: a name, a place in the order, a target branch, a state. A task
@@ -450,7 +450,10 @@ answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month wit
     - C. No. Releases stay in the files of the project. Risk: the service cannot show what a release contains, and
       cannot put the work in an order.
     Recommendation: A.
-66. **Who sets the order of the work?** (06, "Releases and the roadmap")
+    **Decision (user, 2026-12-05):** A. A release (or a milestone) is an item of the funnel; a task names its
+    release. The roadmap stays a plan file in prose (06). Rejected: only a field of a task (no order, no state),
+    files only.
+66. ~~**Who sets the order of the work?**~~ (06, "Releases and the roadmap")
     A program starts sessions when tasks are ready (the dispatcher, 06). Thus the order of the ready tasks decides
     what the agents build first.
     - A. The user, directly or through a session with the role `spec`: the order of the releases and a priority of
@@ -461,13 +464,18 @@ answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month wit
     - C. No order: the oldest ready task first. Risk: a release waits for one task while the agents work on a later
       release.
     Recommendation: A. The inbox shows a change of the order that a `spec` session proposes.
-67. **Who says that a release is ready?** (06, "Releases and the roadmap")
+    **Decision (user, 2026-12-05):** A. The user sets the order of the releases and the priority of a task, directly
+    or through a session with the role `spec`. A `spec` session can propose a change of the order; the inbox shows
+    it. Rejected: a change by an agent without the user, no order.
+67. ~~**Who says that a release is ready?**~~ (06, "Releases and the roadmap")
     - A. The service. It checks a Definition of Done (each task done, no open blocking question, the full check
       passed on the newest commit, the tests of the user done) and then makes the release task for the user. Risk:
       a release is "ready" by the rules while the user wants to wait; the user can leave the task open.
     - B. The user says it; the service only shows the state of each check. Risk: the user must look.
     Recommendation: A.
-68. **How many actions of the user does one release need?** (06, "Releases and the roadmap"; question 53)
+    **Decision (user, 2026-12-05):** A. The service checks the Definition of Done of a release and then makes the
+    release task for the user. The user can leave the task open. Rejected: only the user says it.
+68. ~~**How many actions of the user does one release need?**~~ (06, "Releases and the roadmap"; question 53)
     Only the user merges into `main`, makes a tag, signs and pushes (questions 37 and 53). Magrathea made 49 tags in
     14 days.
     - A. One task of the user for each release: the merge of the target branch, the tag, the signature and the push
@@ -478,3 +486,6 @@ answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month wit
     - C. As A, and a command for the laptop of the user that does the four steps for a ready release. Risk: one more
       tool; it needs the keys of the user on the laptop (they are there for the signature already).
     Recommendation: A, and C when the visits are too many.
+    **Decision (user, 2026-12-05):** A. One task of the user for each release: the merge, the tag, the signature and
+    the push together. A command for the laptop can come later, when the visits are too many. Rejected: separate
+    tasks for the merge and the release.

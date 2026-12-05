@@ -46,8 +46,10 @@ Happier starts a session (ADR-0008). The session pod has no secret and reaches t
 - The agent decides if a question blocks its task. The service makes a question blocking when it refers to an ADR,
   a requirement, or a subject on a list of the project (question 62).
 - The publish step writes only the state at a release (question 58).
+- A release is an item with an order, a target branch and a Definition of Done. The user sets the order of the
+  work. The service says when a release is ready, and makes one release task for the user (questions 65 to 68).
 
-The user answered questions 50 to 64 on 2026-12-05 (05). This ADR stays Proposed until the spikes F0-1 to F0-5 pass
+The user answered questions 50 to 68 on 2026-12-05 (05). This ADR stays Proposed until the spikes F0-1 to F0-5 pass
 and the exit test of 07 passes on dc1 (04, phase 3).
 
 ## Consequences

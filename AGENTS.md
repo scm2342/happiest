@@ -20,7 +20,7 @@ through the proxy, environments (`.envrc`, a Nix builder for each user), metrics
 Syncthing (`happiest-sync`). Next: deletion (questions 40 to 42) and the build gate (IDEA-0010), the test on dc1,
 the new default of the MCP tools (question 38), the spike for question 39. Planned (2026-12-05): the work funnel
 (plan 06, ADR-0016 Proposed, phase 3 of plan 04): work items, roles and questions that do not block a session; the
-first project is Magrathea (plan 07); questions 50 to 64 are decided (2026-12-05; ADR-0018 is the model credential,
+first project is Magrathea (plan 07); questions 50 to 68 are decided (2026-12-05; ADR-0018 is the model credential,
 after ADR-0011 and ADR-0017).
 Open questions: 46 and 47.
 - For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through

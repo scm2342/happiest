@@ -111,7 +111,7 @@ starts the sessions (option A of question 55) until another way exists.
 - F1 (M1): the core of `happiest-funnel`: the store with one commit for each operation, the item types `task` and
   `question`, each transition of the table of 06, the Definition of Ready, leases, the role `human`, the field
   `owner`, aliases, the ID formats of a project; releases, the order of the work and the Definition of Done of a
-  release (06, "Releases and the roadmap"; questions 65 to 68); the CLI (`create`, `list`, `mark-ready`, `inbox`, `answer`).
+  release (06, "Releases and the roadmap"); the CLI (`create`, `list`, `mark-ready`, `inbox`, `answer`).
   Accept: a test for each transition and for each refused transition; one commit for each operation with the
   session in the trailer; a lease ends; each item has an owner.
 - F2 (M2): the MCP server; the routes `/funnel/mcp` and `/funnel/hook` of the proxy; the role from the launcher;
