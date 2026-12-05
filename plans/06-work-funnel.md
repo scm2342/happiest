@@ -140,6 +140,37 @@ Only the service writes the state repository, also its configuration. No session
   set <key> <value>`. Each change is one commit.
 - Not here: the limits of the model requests. They are the manifest option `modelLimits` (02, "Limits").
 
+## Files of the state (defaults of step F1)
+
+Step F1 set these small technical defaults (2026-12-05):
+
+- **The state directory.** One directory for each project, `<state>/<project>`, a git repository on the branch
+  `main`. The default state directory is `/var/lib/happiest-funnel` (environment variable
+  `HAPPIEST_FUNNEL_STATE`).
+- **The files.** `config/project.yaml`, `tasks/<ID>.md`, `questions/<ID>.md`, `releases/<ID>.md`.
+- **An item file** has a frontmatter between two lines `---`, then the body in Markdown. The frontmatter is JSON.
+  JSON is also valid YAML: thus D7 stays, and the Go module needs no YAML library (no dependency, ADR-0010).
+  `config/project.yaml` is JSON too.
+- **IDs.** The key `id_formats` has one format with one `%d` for each item type (default `T-%04d`, `Q-%04d`,
+  `R-%04d`); the key `first_numbers` has the first number. A new ID has the highest number in use plus one, and
+  not less than the first number. The service deletes no item; thus it never uses a number again.
+- **Commits.** One commit for each operation that changes the state. A read, or a heartbeat without a change,
+  makes no commit. The subject is `<operation>: <IDs>`. The trailers are `Funnel-Session`, `Funnel-Role` and
+  `Funnel-User`. git runs without the system and the global configuration, and without hooks. The end of a lease
+  is its own commit `sweep`, with the session `happiest-funnel`.
+- **Only in memory:** the registered sessions, the time of the last call of each session, and the answers that a
+  session got. After a restart, the service gets the list of the sessions again ("Leases").
+- **The release task** has the kind `release`. Only the service makes a task of this kind.
+- **A release without an integration** cannot become `complete`: the Definition of Done needs a check on the commit
+  of an integration.
+- **The backlog** waits also while a release on its target branch is `complete`. Its work would put the release
+  back to `active`.
+- **Tasks that the service makes** (template tasks, findings) are `ready` at once. A template without acceptance
+  criteria gets its title as the criterion. A finding has the role `implementer`.
+- **The answer to a proposal** is `accept` or `reject`.
+- **The command line** of the user also has `show <id>` and `update <id> <key>=<value>…` (for example
+  `update R-0001 state=active`). The terminal has the role `human` and the session ID `terminal`.
+
 ## Work items
 
 The model of the funnel specification stays: tasks, questions, the leases and the Definition of Ready. ADRs, ideas
