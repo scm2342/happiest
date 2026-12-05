@@ -2,7 +2,7 @@
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
 6 and 9 to 17 on 2026-12-01. Questions 50 to 64 are for the work funnel (06, ADR-0016; 2026-12-05). The user
-answered 50, 51, 53 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 52, 54 to 60 and 62 to 64.
+answered 50 to 55, 57 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 56, 58 to 60 and 62 to 64.
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -231,8 +231,8 @@ answered 50, 51, 53 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 52, 54 to 60 and
       Risk: no answer comes, and then A, B or C is necessary.
     The API key in A and B is new work, and needs a new ADR that supersedes ADR-0011 (06). A replacement of the
     adapter by `claude -p` does not change the question, and Happier needs ACP.
-    Recommendation: D. The steps F1 to F5 of 04 use a stub agent and a small number of attended turns. Thus the
-    answer is necessary only before step F6.
+    Recommendation: D. The steps F1 to F6 of 04 use a stub agent and a small number of attended turns. Thus the
+    answer is necessary only before step F7.
     **Decision (user, 2026-12-05):** B as the default, and the credential is a setting: the subscription for
     sessions that the user starts, also when the Stop hook continues them; an API key for sessions that the
     dispatcher starts. Each role, and each of the two ways to start a session, can use `subscription` or `api-key`;
@@ -255,7 +255,7 @@ answered 50, 51, 53 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 52, 54 to 60 and
     **Decision (user, 2026-12-05):** B. ADRs, ideas and plans stay in the project repository. The state repository
     has tasks, questions, sessions and the configuration (ADR-0016). Rejected: the state repository for all (two
     histories, an import), and both ways (two code paths).
-52. **How much does a task see of the other tasks of its project?** (06, "Code"; ADR-0015; ADR-0013)
+52. ~~**How much does a task see of the other tasks of its project?**~~ (06, "Code"; ADR-0015; ADR-0013)
     A session pod mounts one workspace (ADR-0015). A project of the work funnel is one workspace.
     - A. One git worktree for each task, in the workspace of the project. Each session of the project sees all
       worktrees and the one `.git` directory. Advantage: no restart; one session can do some tasks in sequence.
@@ -269,6 +269,9 @@ answered 50, 51, 53 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 52, 54 to 60 and
     Recommendation: A. The implementer and the verifier are sessions of one user in one workspace, and a workspace
     is the unit of isolation (question 26, ADR-0015). The risk stays; thus the verifier is a check of quality, not
     a security boundary.
+    **Decision (user, 2026-12-05):** A. One worktree for each task in the workspace of the project. The verifier is
+    a check of quality, not a security boundary (ADR-0016). Rejected: a clone or a PVC for each task (one session
+    for each task, more disk, restarts).
 53. ~~**What happens to the code when the verifier approves a task?**~~ (06, "Code"; question 37)
     This is an open question of the funnel specification: "Does merging stay manual, or does `approve` merge to
     main?"
@@ -284,7 +287,7 @@ answered 50, 51, 53 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 52, 54 to 60 and
     **Decision (user, 2026-12-05):** A. The approved commit goes onto `happiest/integration`; the user merges this
     branch into `main` (ADR-0016; question 37 stays). Rejected: a merge of each task by the user (a bottleneck), a
     merge request now (IDEA-0006 stays an idea), a merge into `main` by `approve`.
-54. **How does the user answer questions?** (06, "The inbox"; "Use Happier as it is")
+54. ~~**How does the user answer questions?**~~ (06, "The inbox"; "Use Happier as it is")
     Happier has no list for the questions of the work funnel.
     - A. The user talks to a session with the role `inbox` in the Happier app. The session records each answer with
       a tool. The terminal of the daemon pod is a second way. Risk: each batch of answers uses model turns. Risk:
@@ -296,7 +299,10 @@ answered 50, 51, 53 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 52, 54 to 60 and
     - D. A page with a write path in the portal. Risk: changes ADR-0014 (the portal is read-only); a second
       frontend.
     Recommendation: A; B if the user wants the control. D or IDEA-0013 later, when A is too slow.
-55. **Who starts the sessions of the funnel, and who starts them again?** (06, "Who starts a session"; question 38)
+    **Decision (user, 2026-12-05):** A. A session with the role `inbox` in the Happier app records the answers; the
+    terminal of the daemon pod is a second way. The user accepts that this session is an agent (ADR-0016). Rejected
+    for now: a confirmation in the terminal, the terminal only, a write page in the portal (IDEA-0013 stays).
+55. ~~**Who starts the sessions of the funnel, and who starts them again?**~~ (06, "Who starts a session"; question 38)
     - A. The user starts each session in Happier. A hook of Claude Code (the Stop hook, 06) gives the session its
       next task when a turn ends. When each task waits for an answer, the session stops. Risk: no work runs then
       until the user sends a message, and no notification tells the user about a new question.
@@ -305,6 +311,10 @@ answered 50, 51, 53 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 52, 54 to 60 and
       user; question 50.
     Recommendation: A first (as v1 of the funnel specification), then B after spike F0-3 and the answer to
     question 50.
+    **Decision (user, 2026-12-05):** B from the start. The dispatcher starts the sessions and starts them again; the
+    user can also start a session. Its sessions use an API key by default (ADR-0017). Consequence (agent): spike
+    F0-3 and the dispatcher come before the hooks in 04. Rejected: only the user (no work after a stop, no
+    notification).
 56. **A second harness or another model for the verifier?** (IDEA-0011; ADR-0011; question 4)
     - A. Later. The verifier is Claude Code with its own brief and, if the user wants, another model of Anthropic.
       Risk: the model that wrote the code also verifies it, and can make the same error; the work stops at the
@@ -312,7 +322,7 @@ answered 50, 51, 53 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 52, 54 to 60 and
     - B. Now: OpenCode or Pi with a model from OpenRouter. Risk: a new ADR in place of ADR-0011, a second image, a
       second upstream of the proxy, before the first use of the funnel.
     Recommendation: A.
-57. **Where does `happiest-funnel` run?** (06, "The service"; ADR-0014)
+57. ~~**Where does `happiest-funnel` run?**~~ (06, "The service"; ADR-0014)
     The service holds the coordination state. It mounts no workspace (question 61).
     - A. A container in the daemon pod of the user, the state on its own PVC, a Unix socket to the proxy. Risk: the
       user has a shell in this pod and can change the state by hand; each new workspace restarts the daemon pod, and
@@ -321,6 +331,8 @@ answered 50, 51, 53 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 52, 54 to 60 and
       network path from the proxy with its own authentication, one more NetworkPolicy.
     - C. One service for all users. Risk: against the namespace boundary (ADR-0014).
     Recommendation: A. B later, if the restarts are a problem.
+    **Decision (user, 2026-12-05):** A. A container in the daemon pod of the user, the state on its own PVC
+    (ADR-0016). Rejected: an own pod (more parts; possible later), one service for all users (ADR-0014).
 58. **What does the publish step write into the project repository?** (06, "Publishing")
     The publish step copies the work items from the state repository of the funnel into the project repository at
     a release. This is an open question of the funnel specification.

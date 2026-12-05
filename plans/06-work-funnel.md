@@ -46,7 +46,7 @@ at the same time.
 | D6 | MCP over local HTTP, and a CLI for hooks | Provisional | Kept, with another transport: routes of `happiest-proxy` |
 | D7 | One Markdown file with YAML frontmatter for each item | Provisional | Kept for the items in the state repository. Existing registers of a project: question 63 |
 | D8 | Publishing squashes the state into `docs/` on a release branch | Provisional | Kept; the branch is `happiest/publish-<tag>` (the push filter). Question 58 |
-| D9 | The user answers in a local inbox page, later in Happier | Provisional | Changed. Happier from the start, without a change of Happier. Question 54 |
+| D9 | The user answers in a local inbox page, later in Happier | Provisional | Changed. Happier from the start, without a change of Happier: a session with the role `inbox` (question 54) |
 | D10 | Go | Settled | Kept (ADR-0010). The service is a part of the Go module of happiest |
 | D11 | Each user brings own credentials; sharing only by a grant | Settled | happiest has the first part (ADR-0014). Question 59; grants: IDEA-0012 |
 
@@ -89,7 +89,7 @@ Parts of the funnel specification that this plan does not take (questions 59 and
 
 ## The service (`happiest-funnel`)
 
-- A Go program (ADR-0010), a new container `funnel` in the daemon pod of the user. Question 57.
+- A Go program (ADR-0010), a new container `funnel` in the daemon pod of the user (the user, question 57).
 - It listens on a Unix socket in `/run/happiest`, not on a TCP port. Thus the route `/mcp/<session>/<port>` of the
   proxy cannot reach it. A session pod reaches it only through the routes `/funnel/…` of `happiest-proxy`.
 - The proxy checks the session token. It deletes each identity header of the request, and sets the user, the
@@ -212,7 +212,7 @@ a gap in a specification.
 | `inbox` | `list_items`, `get_item`, `create_item`, `update_item`, `mark_ready`, `answer` | Never blocks: the session talks to the user |
 
 The funnel specification gives `answer` to no agent: only the user answers. This plan gives it to the role `inbox`,
-because Happier has no inbox (refer to "The inbox", question 54).
+because Happier has no inbox (refer to "The inbox"; the user, question 54).
 
 ## Hooks: no "please continue"
 
@@ -244,35 +244,35 @@ The design:
 - **Loop guard.** The service counts the blocks of a session without another call between them. After 3 it lets
   the session stop.
 - **Tasks for each session.** A role has the option `tasks_per_session`. The context of a session grows with each
-  task. Default: no limit, until the dispatcher exists (below). Then: 1 for `verifier`, because a verifier must
-  start without the context of other work.
+  task. Default: 1 for `verifier`, because a verifier must start without the context of other work; no limit
+  for the other roles. The dispatcher starts the next session.
 - **Sub-agents.** The review skills of Magrathea start 5 sub-agents in one turn (07). To check in spike F0-1: the
   adapter keeps the Agent tool, and the Stop hook does not block a turn that waits for sub-agents.
 
 ## Who starts a session
 
-In the funnel specification, v1 has no automatic start: the user starts the sessions. This plan keeps that for the
-first steps.
-
-- The user starts a session in Happier with the backend of a role, in the workspace of the project. The
-  SessionStart hook gives it the first task. The Stop hook gives it the next task while tasks are ready.
-- When no task is ready, the session stops. Happier sends its normal notification ("ready").
-- When a task becomes ready later, nothing starts the session again. The user sends a message. The same applies
-  after a rollout of the daemon pod.
-
-The **dispatcher** is the equivalent of `funnel run` (step F7 of 04; question 55):
+In the funnel specification, v1 has no automatic start. The user decided (question 55): happiest has a dispatcher
+from the start. It is the equivalent of `funnel run` (step F3 of 04).
 
 - A program in the container `daemon`, where the Happier CLI and its credential are. It is trusted code outside
   the sandboxes. The agents get no new tool (question 38 does not change).
 - It uses commands of the Happier CLI 0.2.24 (read in the source, not run): `happier session create --backend …
-  --path … --tag … --prompt …`, `happier session send`, `happier session wait`, `happier notify`.
+  --path … --tag … --prompt …`, `happier session send`, `happier session wait`, `happier notify`. To check: spike
+  F0-3.
 - It starts a session for a role when a task is ready and no session of the role runs. It sends a message to a
-  stopped session when its parked task is ready again. It runs `happier notify` for a new blocking question.
-- It has limits: the number of sessions for each role.
+  stopped session when its parked task is ready again, and after a rollout of the daemon pod. It runs `happier
+  notify` for a new blocking question.
+- It has limits: the number of sessions for each role. Its sessions use an API key by default (ADR-0017); without
+  a credential of the configured kind, it starts no session.
+- In a session, the SessionStart hook gives the first task, and the Stop hook gives the next task while tasks are
+  ready. When no task is ready, the session stops; Happier sends its normal notification ("ready").
+- The user can also start a session in Happier with the backend of a role, in the workspace of the project. Such a
+  session uses the subscription by default.
 
 ## The inbox: how the user answers
 
-Happier stays as it is. Happier 0.2.24 has no extension point for a new type of inbox item. Question 54.
+Happier stays as it is. Happier 0.2.24 has no extension point for a new type of inbox item. The user decided for
+a session with the role `inbox` (question 54).
 
 - **A session with the role `inbox`.** The user talks to it in the Happier app, on the phone or the laptop. The
   session lists the open questions, the proposed amendments and the tasks of the role `human`, in batches. It
@@ -282,8 +282,7 @@ Happier stays as it is. Happier 0.2.24 has no extension point for a new type of 
   each answer. A permission request of Happier for `answer` is not a control: Happier approves all requests in
   the permission mode `yolo`, and a session can call the route without the tool.
 - **The terminal.** `happiest-funnel inbox` and `happiest-funnel answer <id> "<text>"` in the terminal of the daemon
-  pod (as `happiest-workspace`). No session pod can do this. Option B of question 54 makes it the only way to
-  confirm an answer.
+  pod (as `happiest-workspace`). No session pod can do this.
 - **Speed.** The target is the speed of today: 35 answers in 40 minutes (Magrathea, 2026-12-05).
 - This plan does not build the HTTP API of the funnel specification for an inbox page. The portal stays read-only
   (ADR-0014). IDEA-0013 keeps the inbox in the app.
@@ -305,7 +304,7 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
   `happiest-env-load` there. Each worktree then has its own caches. To check: spike F0-5.
 - A session pod mounts its workspace. Thus all sessions of one project see all worktrees and the one `.git`
   directory. The design does not isolate the implementer from the verifier. A session can move each branch. The
-  verifier is a check of quality, not a security boundary. Question 52 has the stricter options.
+  verifier is a check of quality, not a security boundary. The user accepted this (question 52).
 - **Commit IDs.** `submit` and `approve` carry a commit ID. The service records them. The published record says
   which commit a verifier approved.
 - **Integration.** A task often needs the result of an earlier task. Magrathea has approximately 67 commits each
@@ -364,8 +363,8 @@ roles.
 ## Interaction with the other parts of happiest
 
 - **A rollout of the daemon pod** (a new workspace, an update) stops the sessions and the service. The state is in
-  git. A session that resumes within the grace time keeps its tasks ("Leases"). Without the dispatcher, the user
-  sends a message to each session after a rollout.
+  git. A session that resumes within the grace time keeps its tasks ("Leases"). The dispatcher sends a
+  message to each session after a rollout.
 - **Limits of the model requests.** The defaults of 02, "Limits" are "no limit". The funnel needs values before the
   first run without the user. `perSession` counts all tasks of a session. At a limit, the proxy refuses the request
   and the turn ends; the session then holds its task until the lease ends.

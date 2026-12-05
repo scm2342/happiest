@@ -85,12 +85,12 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
    each task (a rebase), because a cherry-pick needs it.
 9. **The review skills.** `security-round` and `gui-review` start 5 sub-agents with the Agent tool, ask the user
    with `AskUserQuestion` (not in a happiest session), take the next free ID from a file, and write plan 30 and the
-   questions file. One prompt has a fixed path of the laptop. Fix: tasks of step F6 that change the skills (IDs from
+   questions file. One prompt has a fixed path of the laptop. Fix: tasks of step F7 that change the skills (IDs from
    the service, `ask`, no fixed path); a role that can make findings (`spec`, or a new role `reviewer`); spike F0-1
    checks the sub-agents. `gui-review` builds a gallery with Chromium in a Nix build: not tested in the builder.
 10. **Artefacts for the user.** The user needs the APK for a test on a phone, and the gallery of a GUI review. They
     are in the Nix store of the cluster or in the workspace. Fix: a directory of the workspace that Syncthing does
-    not ignore, or the download of the Happier app. To decide at step F6.
+    not ignore, or the download of the Happier app. To decide at step F7.
 11. **GitHub (release 0.38 of Magrathea).** The repository moves to GitHub; the Gitea goes away. Gap 1 then changes.
     GitHub runs the fast checks; the full `check` stays "on the machine of the owner before a push". In happiest
     this is the `integration` check of 06.
@@ -98,7 +98,7 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
     (`aarch64-darwin`) and as a test host over SSH. The build gate has only machines for `kvm`, and a session has
     no SSH. happiest has no place for this now. Question 64.
 
-Gaps 1 to 3 and 7 to 10 go to step F6 of 04. Gaps 4 and 5 go to the build gate (04, phase 2).
+Gaps 1 to 3 and 7 to 10 go to step F7 of 04. Gaps 4 and 5 go to the build gate (04, phase 2).
 
 ## The process of Magrathea today
 
@@ -150,7 +150,7 @@ commit, Conventional Commits, "do not weaken the sandbox".
   a task of the role `spec` changes them (question 51).
 - **Review rounds** make a batch of findings in minutes: a parent task with child tasks of the kind `finding`. With
   one branch, one verifier and one integration for each finding, a round is slower than today. A project can set
-  that a parent task with its children is one unit of work, with one branch. To decide at step F6.
+  that a parent task with its children is one unit of work, with one branch. To decide at step F7.
 - **Registers.** Each fix of a finding changes one line of plan 30 today. On task branches these lines cause a
   conflict at almost each integration. The state of a finding and the answer to a question must be state of the
   service (question 63).
@@ -164,7 +164,7 @@ commit, Conventional Commits, "do not weaken the sandbox".
 
 The AGENTS.md of Magrathea says: put each question into `plans/06-open-questions.md`, commit on `main`, take the
 next finding number from plan 30. A session with a role gets this file and the brief of the role. The two must
-agree. Thus the first use needs changes in Magrathea, as tasks of step F6:
+agree. Thus the first use needs changes in Magrathea, as tasks of step F7:
 
 - AGENTS.md: the sections "Open questions", "Flow of the work" and "Git".
 - The two skills (gap 9), and `release/README.md` (gap 8).
@@ -172,7 +172,7 @@ agree. Thus the first use needs changes in Magrathea, as tasks of step F6:
 
 This changes the process of another project. The user must agree (question 63).
 
-## The first use (04, step F6)
+## The first use (04, step F7)
 
 1. A workspace `magrathea` with the sizes of gap 2, on the list `buildWorkspaces`.
 2. The configuration of the project in the state repository: the roles, the ID formats, the checks of 06, the

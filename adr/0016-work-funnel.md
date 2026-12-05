@@ -34,19 +34,20 @@ Happier starts a session (ADR-0008). The session pod has no secret and reaches t
   the service records branch names and commit IDs (question 61).
 - An approved commit goes onto the branch `happiest/integration`. The user merges it into `main` (question 53).
 - The model credential of a session is a setting (ADR-0017; question 50).
+- One service for each user, a container in the daemon pod (question 57).
+- One worktree for each task in the workspace of the project. The verifier is a check of quality, not a security
+  boundary (question 52).
+- The user answers through a session with the role `inbox` in Happier, and in the terminal of the daemon pod. This
+  session is an agent (question 54).
+- A dispatcher in the daemon pod starts the sessions and starts them again, with the Happier CLI (question 55).
 
 Proposed with this ADR, and open in a question of 05; the answer of the user can change each point:
 
 | Point | Question |
 |-------|----------|
-| One worktree for each task in the workspace of the project | 52 |
-| The user answers through a session with the role `inbox`, and in the terminal | 54 |
-| The user starts the sessions; a dispatcher later | 55 |
-| One service for each user, a container in the daemon pod | 57 |
 | The service stores no credential | 59 |
 
-This ADR stays Proposed until the spikes F0-1 to F0-5 pass, the user has answered questions 52, 54, 55 and 57,
-and the exit test of 07 passes on dc1 (04, phase 3).
+This ADR stays Proposed until the spikes F0-1 to F0-5 pass, and the exit test of 07 passes on dc1 (04, phase 3).
 
 ## Consequences
 

@@ -485,7 +485,7 @@ this document when they are built:
   repository of the project goes to a trash directory on the PVC of the funnel for `workspaceTrashDays`; `happiest
   remove` deletes the PVC of the funnel too.
 - **Monitoring:** the metrics of 06, "Interaction with the other parts of happiest".
-- **Tests:** the VM test `k3s` gets the cases of the steps F2 to F5 (04, phase 3); they go into 03 when they are
+- **Tests:** the VM test `k3s` gets the cases of the steps F2 to F6 (04, phase 3); they go into 03 when they are
   built.
 
 ## Git

@@ -99,7 +99,8 @@ Spikes:
 | F0-4 | On dc1 (the user): how the app shows a turn that the Stop hook continues; the abort; a message during the turn; the files of a worktree | Open |
 | F0-5 | One session, two worktrees of Magrathea in sequence: `happiest-env-load` in each worktree, then `go test` | Open |
 
-Steps. F1 does not depend on the spikes. F2 needs F0-3 for the role, and the answer to question 57.
+Steps. F1 does not depend on the spikes. F2 and F3 need F0-3 (the role, the Happier CLI). If F0-3 fails, the user
+starts the sessions (option A of question 55) until another way exists.
 
 - F1 (M1): the core of `happiest-funnel`: the store with one commit for each operation, the item types `task` and
   `question`, each transition of the table of 06, the Definition of Ready, leases, the role `human`, the field
@@ -114,29 +115,31 @@ Steps. F1 does not depend on the spikes. F2 needs F0-3 for the role, and the ans
   outside `may`; a session that sends its own identity headers does not change its role; the route `/mcp` does not
   reach the service; no session pod can mount the state; two sessions with different credential kinds at the same
   time (`fake-anthropic`).
-- F3 (M3): `happiest-funnel-hook` and the managed settings in the session image; the loop guard;
+- F3: the dispatcher (question 55: from the start; its sessions use an API key by default, ADR-0017): it starts a
+  session for a role when a task is ready, sends a message to a stopped session, and runs `happier notify` for a
+  blocking question; a limit of sessions for each role. After F0-3.
+  Accept: a task that becomes ready starts a session without the user; a parked task that gets its answer continues
+  without the user; no session starts without a credential of the configured kind.
+- F4 (M3): `happiest-funnel-hook` and the managed settings in the session image; the loop guard;
   `tasks_per_session`. After F0-1 and F0-2.
   Accept: a session does two tasks in sequence without a message; a session without a role stops as today; the
   session stops when the proxy does not answer.
-- F4 (M4): the inbox: the role `inbox` with a batch of answers, the terminal.
+- F5 (M4): the inbox: the role `inbox` with a batch of answers, the terminal.
   Accept: the answer to the last open blocking question puts its task to `ready` in one second; an answer against a
   guess flags the task for the verifier, or makes a finding; 35 answers need not more than 40 minutes.
-- F5 (M5, without the second harness): the worktree and the environment of a task (after F0-5), the integration
+- F6 (M5, without the second harness): the worktree and the environment of a task (after F0-5), the integration
   (question 53), the role `verifier`.
   Accept: the verifier rejects a task with findings, and the implementer takes it again; a conflict at the
   integration sends the task back.
-- F6: Magrathea (07): the gaps 1 to 3 and 7 to 10, the workspace, the configuration of the project, the changes in
+- F7: Magrathea (07): the gaps 1 to 3 and 7 to 10, the workspace, the configuration of the project, the changes in
   the Magrathea repository (question 63). Needs the build gate of phase 2, and values for the limits of the model
   requests (06).
   Accept: the exit test of 07.
-- F7: the dispatcher (question 55; its sessions use an API key by default, ADR-0017), `happier notify` for blocking
-  questions. After F0-3.
-  Accept: a parked task that gets its answer continues without the user.
 - F8 (M6): the publish step (question 58).
   Accept: a branch `happiest/publish-<tag>` with the items, the IDs not changed, no configuration, no private item.
 
-Exit: the exit test of 07 passes on dc1. A run of two hours needs no "continue" of the user; without the
-dispatcher, a start of a session by the user does not count. ADR-0016 can then become Accepted, if the user has
+Exit: the exit test of 07 passes on dc1. A run of two hours needs no "continue" and no start of a session by the
+user. ADR-0016 can then become Accepted, if the user has
 answered its questions (ADR-0016).
 
 ## Phase 4 – kagent (when IDEA-0001 is promoted)
