@@ -605,6 +605,11 @@ let
                 spec = {
                   serviceAccountName = daemonSA;
                   enableServiceLinks = false;
+                }
+                # The machine name in Happier is the host name. A second instance gets its own (plan 02, "Delivery"),
+                # thus the two machines of a user differ in the app. The default instance keeps the name of the pod.
+                // lib.optionalAttrs (instance != "happiest") { hostname = "${instance}-${user}"; }
+                // {
                   securityContext = {
                     runAsNonRoot = true;
                     runAsUser = 1000;

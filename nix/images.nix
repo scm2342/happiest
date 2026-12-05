@@ -44,7 +44,11 @@
               publish "$(jq -c --arg exp "$exp" \
                 '{state: "waiting", webUrl: (.links.webUrl // ""), mobileUrl: (.links.mobileUrl // ""), expiresAt: $exp}' "$req")"
               rm -f "$req"
-              echo "happiest: Happier is not logged in. Open the portal of happiest, or as admin: happiest setup --user $HAPPIEST_USER"
+              ns=''${HAPPIEST_NAMESPACE:-}
+              prefix=''${ns%-"$HAPPIEST_USER"}
+              flag=""
+              [ -n "$prefix" ] && [ "$prefix" != happiest ] && flag=" --namespace-prefix $prefix"
+              echo "happiest: Happier is not logged in. Open the portal of happiest, or as admin: happiest setup$flag --user $HAPPIEST_USER"
               timeout 840 happier auth wait --public-key "$key" --json >/dev/null 2>&1 &
               w=$!
               while kill -0 "$w" 2>/dev/null; do
