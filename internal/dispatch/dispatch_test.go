@@ -1,0 +1,398 @@
+package dispatch
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/scm2342/happiest/internal/funnel"
+)
+
+type clock struct{ t time.Time }
+
+func (c *clock) Now() time.Time          { return c.t }
+func (c *clock) advance(d time.Duration) { c.t = c.t.Add(d) }
+
+// fakeHappier records the calls of the dispatcher in order.
+type fakeHappier struct {
+	calls     []string
+	creates   []CreateOptions
+	n         int
+	createErr error
+}
+
+func (f *fakeHappier) Create(_ context.Context, o CreateOptions) (string, error) {
+	if f.createErr != nil {
+		f.calls = append(f.calls, "create-failed "+o.Backend)
+		return "", f.createErr
+	}
+	f.n++
+	id := fmt.Sprintf("new%d", f.n)
+	f.creates = append(f.creates, o)
+	f.calls = append(f.calls, "create "+o.Backend+" "+id)
+	return id, nil
+}
+func (f *fakeHappier) Send(_ context.Context, s, m string) error {
+	f.calls = append(f.calls, "send "+s+" "+m)
+	return nil
+}
+func (f *fakeHappier) Stop(_ context.Context, s string) error {
+	f.calls = append(f.calls, "stop "+s)
+	return nil
+}
+func (f *fakeHappier) Notify(_ context.Context, t, _ string) error {
+	f.calls = append(f.calls, "notify "+t)
+	return nil
+}
+
+// take gives the calls since the last take.
+func (f *fakeHappier) take() []string {
+	c := f.calls
+	f.calls = nil
+	return c
+}
+
+// inproc is the local socket of the service, in the process.
+type inproc struct{ svc *funnel.Service }
+
+func (l inproc) call(project, tool string, args any, out any) error {
+	raw, _ := json.Marshal(args)
+	v, err := l.svc.Dispatch(funnel.Caller{User: "scm", Session: "dispatcher", Role: funnel.RoleHuman, Project: project},
+		tool, raw)
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	data, _ := json.Marshal(v)
+	return json.Unmarshal(data, out)
+}
+func (l inproc) Projects() ([]string, error) {
+	var out []string
+	return out, l.call("", funnel.OpProjects, nil, &out)
+}
+func (l inproc) View(p string) (funnel.DispatchView, error) {
+	var v funnel.DispatchView
+	return v, l.call(p, funnel.OpDispatchView, nil, &v)
+}
+func (l inproc) MarkNotified(p string, ids []string) error {
+	return l.call(p, funnel.OpNotified, map[string]any{"ids": ids}, nil)
+}
+func (l inproc) Wait(ctx context.Context, since uint64) (uint64, error) {
+	return l.svc.WaitChange(ctx, since), nil
+}
+
+type env struct {
+	t     *testing.T
+	dir   string
+	clk   *clock
+	svc   *funnel.Service
+	h     *fakeHappier
+	d     *Dispatcher
+	human funnel.Caller
+}
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	e := &env{t: t, dir: t.TempDir(), clk: &clock{t: time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)},
+		h: &fakeHappier{}, human: funnel.Caller{User: "scm", Session: "terminal", Role: funnel.RoleHuman, Project: "p"}}
+	e.svc = funnel.New(e.dir, e.clk)
+	e.ok(e.svc.Init(e.human, "p", "scm"))
+	e.newDispatcher()
+	return e
+}
+
+func (e *env) newDispatcher() {
+	e.d = &Dispatcher{Happier: e.h, Funnel: inproc{e.svc}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Now: e.clk.Now, Sleep: func(time.Duration) {}}
+}
+
+func (e *env) ok(err error) {
+	e.t.Helper()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) tick() []string {
+	e.t.Helper()
+	e.ok(e.d.Tick(context.Background()))
+	return e.h.take()
+}
+
+func (e *env) ready(title, role string) string {
+	e.t.Helper()
+	task, err := e.svc.CreateTask(e.human, funnel.TaskSpec{Title: title, Role: role, Acceptance: []string{"works"}})
+	e.ok(err)
+	e.ok(e.svc.MarkReady(e.human, task.ID, nil))
+	e.clk.advance(time.Second)
+	return task.ID
+}
+
+// session registers a session of a role, as happiest-proxy does.
+func (e *env) session(id, role string) funnel.Caller {
+	e.svc.NoteSession(funnel.SessionInfo{ID: id, Role: role, Project: "p"})
+	e.svc.SessionRegistered(id)
+	return funnel.Caller{User: "scm", Session: id, Role: role, Project: "p"}
+}
+
+func (e *env) op(c funnel.Caller, tool string, args map[string]any) any {
+	e.t.Helper()
+	raw, _ := json.Marshal(args)
+	v, err := e.svc.Dispatch(c, tool, raw)
+	e.ok(err)
+	return v
+}
+
+// claim takes the next task and starts it (next_item, heartbeat).
+func (e *env) claim(c funnel.Caller) string {
+	e.t.Helper()
+	n := e.op(c, funnel.OpNextItem, nil).(funnel.Next)
+	if n.Next == nil {
+		e.t.Fatal("next_item gave no task")
+	}
+	e.op(c, funnel.OpHeartbeat, map[string]any{"task": n.Next.Task.ID})
+	return n.Next.Task.ID
+}
+
+func want(t *testing.T, got []string, prefixes ...string) {
+	t.Helper()
+	if len(got) != len(prefixes) {
+		t.Fatalf("calls: got %q, want %d calls %q", got, len(prefixes), prefixes)
+	}
+	for i, p := range prefixes {
+		if !strings.HasPrefix(got[i], p) {
+			t.Fatalf("call %d: got %q, want prefix %q (all: %q)", i, got[i], p, got)
+		}
+	}
+}
+
+func TestReadyTaskStartsASession(t *testing.T) {
+	e := setup(t)
+	e.ready("one", funnel.RoleImplementer)
+	want(t, e.tick(), "create happiest-implementer new1")
+	o := e.h.creates[0]
+	if o.Path != "/workspaces/p" || o.Env["HAPPIEST_FUNNEL_STARTER"] != "dispatcher" || o.PermissionMode != "yolo" ||
+		o.Tag != "funnel-p-implementer" || !strings.Contains(o.Prompt, "next_item") {
+		t.Fatalf("create options: %+v", o)
+	}
+	// The started session did not register yet: no second session.
+	want(t, e.tick())
+	// It registers and takes the task: still no second session (max_sessions 1).
+	c := e.session("new1", funnel.RoleImplementer)
+	e.claim(c)
+	e.ready("two", funnel.RoleImplementer)
+	want(t, e.tick())
+}
+
+func TestMaxSessionsAndBackendID(t *testing.T) {
+	e := setup(t)
+	e.ok(e.svc.ConfigSet(e.human, "roles.implementer", `{"max_sessions":2,"credential":"subscription","backend_id":"impl","permission_mode":"default"}`))
+	for i := range 3 {
+		e.ready(fmt.Sprintf("t%d", i), funnel.RoleImplementer)
+	}
+	want(t, e.tick(), "create impl new1", "create impl new2")
+	if e.h.creates[0].PermissionMode != "default" {
+		t.Fatalf("permission mode: %q", e.h.creates[0].PermissionMode)
+	}
+}
+
+func TestParkedTaskContinuesAfterTheAnswer(t *testing.T) {
+	e := setup(t)
+	c := e.session("S", funnel.RoleImplementer)
+	t1 := e.ready("first", funnel.RoleImplementer)
+	e.ready("second", funnel.RoleImplementer)
+	if got := e.claim(c); got != t1 {
+		t.Fatalf("claimed %s, want %s", got, t1)
+	}
+	asked := e.op(c, funnel.OpAsk, map[string]any{"item": t1, "question": "which way?", "options": []string{"a", "b"},
+		"guess": "a", "blocking": true}).(funnel.Asked)
+	if asked.Next == nil {
+		t.Fatal("ask gave no next task")
+	}
+	// One notification for the blocking question; the session works, so no start and no message.
+	want(t, e.tick(), "notify happiest: question "+asked.Question.ID)
+	want(t, e.tick())
+	// The session submits the second task and stops (idle). The user answers: the first task is ready again.
+	e.op(c, funnel.OpHeartbeat, map[string]any{"task": asked.Next.Task.ID})
+	e.op(c, funnel.OpSubmit, map[string]any{"task": asked.Next.Task.ID, "branch": "happiest/x", "commit": "abc1234",
+		"tests": "ok"})
+	e.ok(e.svc.Answer(e.human, asked.Question.ID, "b"))
+	// The submitted task needs a verifier.
+	want(t, e.tick(), "send S Your task "+t1+" of the work funnel is ready again", "create happiest-verifier new1")
+	// Pending: no second message.
+	want(t, e.tick())
+}
+
+func TestGoneSessionWithATaskIsStoppedThenWoken(t *testing.T) {
+	e := setup(t)
+	c := e.session("S", funnel.RoleImplementer)
+	t1 := e.ready("one", funnel.RoleImplementer)
+	e.claim(c)
+	e.svc.SessionGone("S")
+	slept := 0
+	e.d.Sleep = func(d time.Duration) { slept++ }
+	want(t, e.tick(), "stop S", "send S Continue with your task "+t1)
+	if slept != 1 {
+		t.Fatalf("no wait between stop and send")
+	}
+	// The new backend did not register yet: no second stop (it would end the resume).
+	want(t, e.tick())
+	// It comes back and makes a call: the dispatcher does nothing more.
+	e.session("S", funnel.RoleImplementer)
+	e.op(c, funnel.OpHeartbeat, map[string]any{"task": t1})
+	want(t, e.tick())
+}
+
+func TestLaterTaskWakesAStoppedSession(t *testing.T) {
+	e := setup(t)
+	c := e.session("S", funnel.RoleImplementer)
+	e.op(c, funnel.OpListItems, nil) // a call: the session is alive
+	e.svc.SessionGone("S")
+	want(t, e.tick(), "stop S")
+	want(t, e.tick())
+	e.ready("later", funnel.RoleImplementer)
+	// The known session is woken (session/load in Happier), not a new one started; no second stop.
+	want(t, e.tick(), "send S A task of the work funnel is ready")
+}
+
+func TestIdleRegisteredSessionGetsAMessage(t *testing.T) {
+	e := setup(t)
+	c := e.session("S", funnel.RoleImplementer)
+	e.op(c, funnel.OpListItems, nil)
+	e.ready("one", funnel.RoleImplementer)
+	want(t, e.tick(), "send S A task of the work funnel is ready")
+}
+
+func TestTwoFailedStartsStopTheRole(t *testing.T) {
+	e := setup(t)
+	e.ready("one", funnel.RoleImplementer)
+	want(t, e.tick(), "create happiest-implementer new1")
+	// new1 registers and ends without a call.
+	e.session("new1", funnel.RoleImplementer)
+	e.clk.advance(time.Second)
+	e.svc.SessionGone("new1")
+	want(t, e.tick(), "stop new1", "create happiest-implementer new2")
+	// new2 never registers.
+	e.clk.advance(PendingTimeout)
+	want(t, e.tick(), "notify happiest: role implementer stopped")
+	e.clk.advance(30 * time.Minute)
+	want(t, e.tick())
+	// After the pause the dispatcher tries again; the other roles were never stopped.
+	e.clk.advance(RolePause)
+	want(t, e.tick(), "create happiest-implementer new3")
+}
+
+func TestCreateErrorsCountAsFailedStarts(t *testing.T) {
+	e := setup(t)
+	e.h.createErr = errors.New("no backend")
+	e.ready("one", funnel.RoleImplementer)
+	e.ready("check", funnel.RoleVerifier)
+	if err := e.d.Tick(context.Background()); err == nil {
+		t.Fatal("no error")
+	}
+	want(t, e.h.take(), "create-failed happiest-implementer", "create-failed happiest-verifier")
+	_ = e.d.Tick(context.Background())
+	got := e.h.take()
+	want(t, got, "create-failed happiest-implementer", "notify happiest: role implementer stopped",
+		"create-failed happiest-verifier", "notify happiest: role verifier stopped")
+	want(t, e.tick())
+}
+
+func TestSuccessResetsTheFailures(t *testing.T) {
+	e := setup(t)
+	e.ready("one", funnel.RoleImplementer)
+	e.ready("two", funnel.RoleImplementer)
+	want(t, e.tick(), "create happiest-implementer new1")
+	e.clk.advance(PendingTimeout)
+	want(t, e.tick(), "create happiest-implementer new2")
+	c := e.session("new2", funnel.RoleImplementer)
+	e.claim(c)
+	want(t, e.tick())
+	if e.d.failures[key{"p", funnel.RoleImplementer}] != 0 {
+		t.Fatalf("failures not reset: %v", e.d.failures)
+	}
+}
+
+func TestDailyModelLimitStopsAllRoles(t *testing.T) {
+	e := setup(t)
+	e.svc.SetModelLimit("limit_day", "", e.clk.Now().Add(5*time.Hour))
+	e.ready("one", funnel.RoleImplementer)
+	want(t, e.tick(), "notify happiest: the daily limit")
+	want(t, e.tick())
+	e.clk.advance(5 * time.Hour)
+	want(t, e.tick(), "create happiest-implementer")
+}
+
+func TestVerifierIsStoppedAfterItsTask(t *testing.T) {
+	e := setup(t)
+	impl := e.session("I", funnel.RoleImplementer)
+	t1 := e.ready("one", funnel.RoleImplementer)
+	e.claim(impl)
+	e.op(impl, funnel.OpSubmit, map[string]any{"task": t1, "branch": "happiest/" + t1, "commit": "abc1234",
+		"tests": "ok"})
+	want(t, e.tick(), "create happiest-verifier new1")
+	v := e.session("new1", funnel.RoleVerifier)
+	n := e.op(v, funnel.OpNextItem, nil).(funnel.Next)
+	if n.Next == nil || n.Next.Task.ID != t1 {
+		t.Fatalf("verifier got %+v", n.Next)
+	}
+	e.op(v, funnel.OpReject, map[string]any{"task": t1, "findings": []string{"no test"}})
+	// tasks_per_session 1: the dispatcher stops the verifier; the implementer gets a message for the task again.
+	want(t, e.tick(), "stop new1", "send I Your task "+t1)
+}
+
+func TestRestartOfServiceAndDispatcher(t *testing.T) {
+	e := setup(t)
+	c := e.session("S", funnel.RoleImplementer)
+	t1 := e.ready("one", funnel.RoleImplementer)
+	e.claim(c)
+	e.ready("two", funnel.RoleImplementer)
+	// A rollout: a new service on the same state, an empty registry, a new dispatcher.
+	e.svc = funnel.New(e.dir, e.clk)
+	e.ok(e.svc.SyncAll(nil))
+	e.newDispatcher()
+	// The session that held t1 is stopped and woken; the second task gets a new session.
+	want(t, e.tick(), "stop S", "send S Continue with your task "+t1, "create happiest-implementer new1")
+}
+
+func TestSessionLimitStopsTheSession(t *testing.T) {
+	e := setup(t)
+	e.ready("one", funnel.RoleImplementer)
+	want(t, e.tick(), "create happiest-implementer new1")
+	c := e.session("new1", funnel.RoleImplementer)
+	t1 := e.claim(c)
+	e.svc.SetModelLimit("limit_session", "new1", time.Time{})
+	// It holds a task: not stopped yet. When its lease ends (it makes no call), the task needs a new session.
+	want(t, e.tick())
+	e.op(c, funnel.OpAsk, map[string]any{"item": t1, "question": "q", "options": []string{"a", "b"}, "guess": "a",
+		"blocking": true})
+	got := e.tick()
+	want(t, got, "notify happiest: question", "stop new1")
+}
+
+func TestSessionID(t *testing.T) {
+	for _, tc := range []struct{ out, want string }{
+		{`log line` + "\n" + `{"ok":true,"session":{"sessionId":"abc"}}`, "abc"},
+		{`{"id":"x1","title":"t"}`, "x1"},
+	} {
+		got, err := SessionID([]byte(tc.out))
+		if err != nil || got != tc.want {
+			t.Fatalf("SessionID(%q) = %q, %v; want %q", tc.out, got, err, tc.want)
+		}
+	}
+	if _, err := SessionID([]byte("no json")); err == nil {
+		t.Fatal("no error for no JSON")
+	}
+}

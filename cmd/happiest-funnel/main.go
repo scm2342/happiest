@@ -4,6 +4,7 @@
 // it exists; else they work on the state directory directly (only while no service runs: the service holds a lock).
 //
 //	happiest-funnel serve [--session-socket PATH] [--local-socket PATH] [--sweep 30s]
+//	happiest-funnel dispatch [--happier PATH] [--workspaces DIR]
 //	happiest-funnel init PROJECT [--owner USER]
 //	happiest-funnel config get [KEY] | config set KEY VALUE
 //	happiest-funnel create task --title T [--role R] [--release R] [--priority N] [--accept A]… [--depends ID]… …
@@ -39,12 +40,33 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/scm2342/happiest/internal/dispatch"
 	"github.com/scm2342/happiest/internal/funnel"
 	"github.com/scm2342/happiest/internal/funnelsrv"
 )
 
+// dispatchCmd runs the dispatcher (plan 06, "The dispatcher"; step F3) until SIGTERM or SIGINT.
+func dispatchCmd(socket string, args []string) error {
+	f := flag.NewFlagSet("dispatch", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	happier := f.String("happier", env("HAPPIEST_HAPPIER", "happier"), "")
+	workspaces := f.String("workspaces", env("HAPPIEST_WORKSPACES", "/workspaces"), "")
+	if err := f.Parse(args); err != nil {
+		return fmt.Errorf("%w: %v", errUsage, err)
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	user := env("HAPPIEST_USER", "user")
+	d := &dispatch.Dispatcher{Happier: dispatch.CLI{Path: *happier},
+		Funnel: dispatch.Local{Client: funnelsrv.Client{Socket: socket}, User: user}, Log: log, Workspaces: *workspaces}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	log.Info("dispatcher", "socket", socket, "happier", *happier, "workspaces", *workspaces)
+	return d.Run(ctx)
+}
+
 const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket PATH] [--json] COMMAND …
   serve [--session-socket P] [--local-socket P] [--sweep D]   run the service
+  dispatch [--happier PATH] [--workspaces DIR]                 run the dispatcher (a client of the local socket)
   init PROJECT [--owner USER]          make a project (its state repository)
   config get [KEY]                     show the configuration, or one key (dotted, for example roles.verifier)
   config set KEY VALUE                 change one key (VALUE is JSON, or a string)
@@ -140,6 +162,9 @@ func run(args []string, out io.Writer) error {
 	cmd, rest := rest[0], rest[1:]
 	if cmd == "serve" {
 		return serve(*state, *socket, rest)
+	}
+	if cmd == "dispatch" {
+		return dispatchCmd(*socket, rest)
 	}
 	c := funnel.Caller{User: os.Getenv("HAPPIEST_USER"), Session: "terminal", Role: funnel.RoleHuman, Project: *project}
 	if cmd != "init" && c.Project == "" {

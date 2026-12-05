@@ -61,6 +61,14 @@
           happiest = config.packages.happiest;
         };
 
+        # Step F3 (plan 04, phase 3): the dispatcher of the work funnel with a real Happier server and daemon.
+        funnel-dispatch = import ./tests/funnel-dispatch.nix {
+          inherit pkgs;
+          happier = inputs'.mypackages.packages.happier;
+          happierServer = config.packages.happier-server;
+          happiest = config.packages.happiest;
+        };
+
         # What the auto-deploy of k3s does with objects that go away from a manifest (happiest remove, plan 02).
         k3s-prune = import ./tests/k3s-prune.nix { inherit pkgs; };
 
@@ -111,6 +119,8 @@
                 "-c"
                 "exec sleep 2147483647"
               ];
+              # The VM has no Happier login: the VM test funnel-dispatch tests the dispatcher.
+              funnel.dispatcher.enable = false;
             };
             # A second instance in the same cluster (plan 02, "Delivery"): no name of the cluster is the same, and the
             # admission policies of one instance do not apply to the namespaces of the other.

@@ -40,3 +40,11 @@ func TestPermit(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestOnPrompt(t *testing.T) {
+	t.Setenv("STUB_AGENT_ON_PROMPT", "/bin/sh")
+	// /bin/sh reads the prompt as its script.
+	if got := run(&state{}, "sess1", `printf 'got %s' "$STUB_AGENT_SESSION"`); got != "got sess1" {
+		t.Fatalf("got %q", got)
+	}
+}

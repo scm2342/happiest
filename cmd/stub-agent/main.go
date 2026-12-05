@@ -21,6 +21,10 @@
 //	                  (default 20 s): "PERMIT <optionId>", "PERMIT cancelled", "PERMIT error <message>" or
 //	                  "PERMIT timeout"
 //
+// With STUB_AGENT_ON_PROMPT=<program>, each prompt runs the program with the text of the prompt on stdin (and the
+// ACP session ID in STUB_AGENT_SESSION); the reply is its standard output. The VM test funnel-dispatch uses it for a
+// worker of the work funnel. Without the variable, the commands above apply.
+//
 // With STUB_AGENT_TRACE=<file>, the agent appends one line for each ACP message that it gets: its PID, the method
 // (or "response <id>") and the session ID. The file also gets "<pid> start" at each start and "<pid> permit <result>".
 //
@@ -41,6 +45,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -257,6 +262,19 @@ func callMCPArgs(s mcpServer, tool, args string) (string, error) {
 
 // command is the last non-empty line of the prompt: Happier puts its own text (for example a context block that
 // starts with "#") before the message of the user.
+// onPrompt runs the program of STUB_AGENT_ON_PROMPT for one prompt.
+func onPrompt(prog, sessionID, text string) string {
+	cmd := exec.Command(prog)
+	cmd.Stdin = strings.NewReader(text)
+	cmd.Env = append(os.Environ(), "STUB_AGENT_SESSION="+sessionID)
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return strings.TrimSpace(string(out)) + " ERR:" + err.Error()
+	}
+	return strings.TrimSpace(string(out))
+}
+
 func command(text string) string {
 	lines := strings.Split(strings.TrimSpace(text), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -268,6 +286,9 @@ func command(text string) string {
 }
 
 func run(st *state, sessionID, text string) string {
+	if prog := os.Getenv("STUB_AGENT_ON_PROMPT"); prog != "" {
+		return onPrompt(prog, sessionID, text)
+	}
 	cmd, arg, _ := strings.Cut(command(text), " ")
 	switch cmd {
 	case "echo":

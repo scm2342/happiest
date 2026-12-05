@@ -156,7 +156,10 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
   - The kind in the registration; `x-api-key` in the route `/model`; the saved secret; the environment of the pod.
   - Check: Claude Code operates with a placeholder for an API key.
   - Accept: two sessions with different credential kinds at the same time (`fake-anthropic`).
-- F3: the dispatcher (questions 55 and 70). After F0-3.
+- F3: the dispatcher (questions 55 and 70). After F0-3. Built 2026-12-05 and tested in the VM test
+  `funnel-dispatch` (a Happier server and daemon in the VM, a stub agent as the worker), not on dc1. The defaults
+  are in 06, "The dispatcher in the daemon pod (defaults of step F3)". On dc1: the same commands in the container
+  `dispatcher`, and the push of `happier notify` on the phone.
   - The container `dispatcher`; the events of the service; the start rule with `max_sessions`; the permission mode
     of a role; messages; `session stop`, then `send`, for a session whose backend ended; `happier notify`; failed
     starts.

@@ -6,7 +6,7 @@
 # All documents are JSON (valid YAML). The manifest never contains a Secret: it lives in the world-readable store.
 # Each user has a namespace `<namespacePrefix>-<user>` (ADR-0014): a daemon Deployment (containers `daemon`: Happier,
 # and `proxy`: happiest-proxy), its service account and RBAC, the session service account, three PVCs,
-# NetworkPolicies, a ResourceQuota; with the work funnel (plan 06) the container `funnel` and its PVC. For all users:
+# NetworkPolicies, a ResourceQuota; with the work funnel (plan 06) the containers `funnel` and `dispatcher` and a PVC. For all users:
 # the StorageClass with Retain and the admission policies for the pods that a daemon makes. Each name that the
 # cluster shares has the prefix `instance` (plan 02, "Delivery"). Session pods are not in here: happiest-launch makes
 # them.
@@ -110,6 +110,7 @@ let
       mcpRoleTools ? [ "change_title" ],
       # The work funnel (plan 06, ADR-0016): the container funnel (happiest-funnel serve) in the daemon pod, and its
       # state on the PVC happiest-funnel-<user>. No session pod can mount this PVC (the admission policy).
+      # funnel.dispatcher: the container dispatcher (happiest-funnel dispatch; step F3), on by default with the funnel.
       funnel ? { },
       # Question 37: the only refs that a session may push to.
       gitPushPrefix ? "refs/heads/happiest/",
@@ -173,7 +174,15 @@ let
           memory = "64Mi";
         };
       }
-      // funnel;
+      // removeAttrs funnel [ "dispatcher" ];
+      dispatcherCfg = {
+        enable = funnelCfg.enable;
+        resources.requests = {
+          cpu = "20m";
+          memory = "64Mi";
+        };
+      }
+      // (funnel.dispatcher or { });
       syncCfg = {
         enable = true;
         resources.requests = {
@@ -732,6 +741,40 @@ let
                         {
                           name = "funnel";
                           mountPath = "/var/lib/happiest-funnel";
+                        }
+                        {
+                          name = "tmp";
+                          mountPath = "/tmp";
+                        }
+                      ];
+                    }
+                    # The dispatcher of the work funnel (plan 06, "The dispatcher"): a trusted local client of the funnel.
+                    # It starts and wakes sessions with the Happier CLI: the home volume of Happier (its credential), the
+                    # daemon on the loopback of the pod. No workspace.
+                    ++ lib.optional dispatcherCfg.enable {
+                      name = "dispatcher";
+                      image = ref daemonImage;
+                      imagePullPolicy = "Never";
+                      command = [
+                        "/bin/happiest-funnel"
+                        "--socket"
+                        "/run/happiest/funnel-local.sock"
+                        "dispatch"
+                        "--workspaces"
+                        "/workspaces"
+                      ];
+                      env = [
+                        (env "HAPPIEST_USER" user)
+                        (env "HOME" "/home/happier")
+                        (env "TMPDIR" "/tmp")
+                      ];
+                      inherit (dispatcherCfg) resources;
+                      securityContext = restricted;
+                      volumeMounts = [
+                        run
+                        {
+                          name = "home";
+                          mountPath = "/home/happier";
                         }
                         {
                           name = "tmp";

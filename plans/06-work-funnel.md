@@ -212,6 +212,50 @@ Step F2 (04) built these parts. The values below are the defaults of the agent.
   step of 04, phase 2.
 - **The sweep** of the leases runs each 30 s.
 
+## The dispatcher in the daemon pod (defaults of step F3)
+
+Step F3 (04) built the dispatcher. The values below are the defaults of the agent.
+
+- **The container.** `dispatcher` in the daemon pod runs `happiest-funnel dispatch`. It has the image of the daemon,
+  the home volume of Happier and `/run/happiest`; no workspace. The manifest option `funnel.dispatcher.enable` is
+  on with the funnel. The VM test `k3s` has no Happier login and switches it off; the VM test `funnel-dispatch`
+  tests the dispatcher with a Happier server in the VM.
+- **The state, not the events.** The dispatcher reads the state of each project (the local operation
+  `dispatch_view`) each time the state changes. It waits on `GET /wait?gen=N` of the local socket; the answer comes
+  when the state changed, else after 30 s. Thus a restart of the dispatcher or of the service loses nothing.
+- **The view** has, for each worker role: the work (the tasks that a new session can get with `next_item`), the
+  sessions of the project (registered or not, the tasks that each one holds, its tool calls), the ready tasks that a
+  known session had before, the open blocking questions without a notification, and the end of a daily model
+  limit.
+- **The role and the project of a session.** The proxy sends them with the event "registered" and with the full
+  list. The service keeps them in memory. After a restart, the service knows a session by the tasks that it holds.
+- **The order of a run**, for each project:
+  1. A notification for each new blocking question. The service records it in the question (`notified`): a
+     restart sends no second notification.
+  2. For each session: a pending start or message ends with a call of the session. A session whose backend ended
+     gets `happier session stop` at once.
+  3. For each worker role: a ready task goes to the session that had it (a message). A session whose backend
+     ended and that holds a task gets `stop`, then a message, so that it keeps its task in the grace time. An idle
+     registered session gets a message when work is ready. When the work is more than the sessions that can take
+     it: first a known session whose backend ended (stop, then a message), then a new session, up to
+     `max_sessions`.
+- **A message to a session whose backend ended** comes 3 s after its `stop` (spike F0-3).
+- **A new session:** `--backend acpBackend:<backend ID>`, `--path /workspaces/<project>`, `--tag
+  funnel-<project>-<role>`, `--env HAPPIEST_FUNNEL_STARTER=dispatcher`, the permission mode of the role, and a
+  prompt that tells the session to call `next_item`.
+- **A failed start** is one of three: `session create` fails; a session that the dispatcher started or woke
+  registers and goes away without a call of a tool of the funnel; it does not register in 3 minutes. A call of the
+  session ends the count of the role. After 2 failed starts in sequence, the dispatcher starts no session of the
+  role for one hour, and sends one notification. The pause is in the memory of the dispatcher: a restart of the
+  container ends it.
+- **The limits of the model requests.** The proxy tells the service about each refusal (`POST /limit` on the
+  session socket). A daily limit stops each start, wake and message of all roles until 00:00 UTC; the dispatcher
+  sends one notification. A session that reached its own limit gets no more work; the dispatcher stops it when it
+  holds no task and the dispatcher started it.
+- **The end of a session.** A session that the dispatcher started, that reached `tasks_per_session` and that holds
+  no task, gets `stop`. This frees its pod. The dispatcher never stops a session of the user that runs.
+- **The Happier CLI** runs with a timeout of 2 minutes for each command.
+
 ## Work items
 
 The model of the funnel specification stays: tasks, questions, the leases and the Definition of Ready. ADRs, ideas
