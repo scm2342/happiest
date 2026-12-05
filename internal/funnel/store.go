@@ -39,7 +39,10 @@ type store struct {
 
 func (s *store) git(args ...string) (string, error) {
 	base := []string{"-C", s.dir, "-c", "user.name=happiest-funnel", "-c", "user.email=happiest-funnel@localhost",
-		"-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}
+		"-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+		// The automatic gc and maintenance run in the foreground: a detached gc writes into the repository after the
+		// operation (a test cleanup failed on it), and it would race with the next operation.
+		"-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"}
 	cmd := exec.Command("git", append(base, args...)...)
 	// No system or global configuration: the result must not depend on the host.
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
