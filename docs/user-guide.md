@@ -1,27 +1,28 @@
 # happiest: guide for a new user
 
-This guide takes you from nothing to your first Claude Code session on dc1. You need no access to the cluster and
-no command line on the cluster. Each section starts with a skip rule: if it applies to you, go to the section it
-names.
+This guide takes you from nothing to Claude Code sessions on dc1 that work through a queue of tasks. You need no
+access to the cluster, no command line on the cluster, and no help from the admin except one: your account in
+Keycloak. Each section starts with a skip rule: if it applies to you, go to the section it names.
 
 happiest is in an early state. If a step does not work as written here, tell the admin. The names of menus in the
 Happier app can be slightly different from this guide.
 
-dc1 runs two instances of happiest:
-
-| Instance | For whom | Onboarding |
-|----------|----------|------------|
-| `happiest` | All users | Steps 0 to 9 of this guide (with the portal) |
-| `happiest-next` | The members of the Keycloak group `happiest-users` (after the deploy of the provisioning; before it, only the users of its Nix list) | The section [The work funnel](#the-work-funnel-instance-happiest-next), after steps 1, 2, 5 and 6 |
-
-Each instance is a separate machine in your Happier account. The work in one instance is not visible in the other.
+> **Names during the transition.** happiest runs on dc1 next to an older version that will be retired. Until then,
+> the address of the portal and the name of your machine carry the suffix `-next`: the portal is
+> <https://dc1.example.org/happiest-next>, your machine is `happiest-next-<your name>`. This guide uses these
+> real names.
 
 ## What you get
 
-- Claude Code sessions that run on dc1 (each in its own sandbox), not on your laptop.
+- Claude Code sessions that run on dc1, each in its own sandbox, not on your laptop.
 - You control them with the Happier app from your phone, the web or the desktop. They continue when your laptop is
   off.
 - Claude uses **your** Claude subscription.
+- **The work funnel:** sessions with roles take tasks from a queue. A session with the role `spec` turns what you
+  want into tasks; `implementer` sessions do the work; a `verifier` session checks it. A question parks one task,
+  and the agent takes the next one. You answer questions when you have time. Section [The work
+  funnel](#the-work-funnel) explains it; `research/work-funnel.pdf` in the repository explains it with pictures.
+- Normal sessions without a role work too, as one Claude Code session in a sandbox.
 
 ## Overview
 
@@ -30,11 +31,11 @@ Each instance is a separate machine in your Happier account. The work in one ins
 | 0 | Prerequisites | | |
 | 1 | Make a Happier account | Happier app | you have a Happier account |
 | 2 | Connect more devices to Happier (optional) | Happier app | you use only one device |
-| 3 | Log in to the happiest portal | Browser | you logged in to the portal before |
-| 4 | Approve your daemon | Portal and Happier | the portal says "Your daemon is logged in" |
-| 5 | Get a Claude setup token | Laptop | you have a valid setup token |
-| 6 | Save the token in Happier | Happier app | the saved secret exists |
-| 7 | Add the backend "happiest" | Happier app | the backend exists and has the token |
+| 3 | Get a Claude setup token | Laptop | you have a valid setup token |
+| 4 | Save the token in Happier | Happier app | the saved secret exists |
+| 5 | Log in to the portal: your daemon is made | Browser | the portal shows your daemon |
+| 6 | Approve your daemon | Portal and Happier | the portal says "Your daemon is logged in" |
+| 7 | Add the backends | Happier app | the five backends exist |
 | 8 | Start your first session | Happier app | |
 | 9 | Check that it works | Portal | |
 
@@ -42,12 +43,12 @@ Each instance is a separate machine in your Happier account. The work in one ins
 
 You need:
 
-- **A happiest account from the admin.** The admin adds you to the user list of dc1 and to Keycloak, and gives you
-  your user name and a first password. Without this, the portal says "There is no happiest daemon for you". Ask the
-  admin.
+- **A Keycloak account in the group `happiest-users`.** The admin adds you once (realm `happiest`) and gives you
+  your user name and a first password. That is all the admin does; your daemon on dc1 is made when you first log in
+  to the portal.
 - **A Claude subscription** (Pro or Max) of your own. happiest does not give you one.
 - **A browser.** Recommended: also a phone (iOS or Android) for the Happier app.
-- **For step 5 only: a laptop** with a terminal, once a year.
+- **For step 3 only: a laptop** with a terminal, once a year.
 
 ## Step 1: Make a Happier account
 
@@ -73,41 +74,10 @@ Connect each device with the same account. Do not make a second account.
    device** in the settings) and confirm.
 3. The new device now shows the same account.
 
-## Step 3: Log in to the happiest portal
-
-> **Skip:** if you logged in to the portal before and you know your password, go to step 4.
-
-1. Open <https://dc1.example.org/happiest> in your browser.
-2. The browser goes to the login page of Keycloak (realm "happiest"). Enter the user name and the first password
-   from the admin.
-3. Keycloak asks for a new password. Set it.
-4. You are back on the portal. It shows "Logged in as <your name>" and the section **Your daemon**.
-
-If the portal says "your account is not in the group happiest-users", tell the admin.
-
-## Step 4: Approve your daemon
-
-> **Skip:** if the portal says "Your daemon is logged in to Happier", go to step 5.
-
-Your daemon is the part of happiest on dc1 that is your "machine" in Happier. It must be connected to your Happier
-account once.
-
-1. On the portal, under **Your daemon**, there are two buttons:
-   - **Approve in the Happier web app**: use this on a computer where the Happier web app is logged in (step 2).
-   - **Approve in the Happier app (on the phone)**: use this when you opened the portal on your phone.
-2. Select one. Happier asks whether you want to connect this machine (terminal). Confirm.
-3. Wait 10 to 20 seconds, then reload the portal. It shows "Your daemon is logged in to Happier".
-4. In the Happier app, the list of machines now has a machine whose name starts with `happier-daemon-<your name>`.
-
-Important:
-
-- **Do not give these links to another person.** The first account that approves gets your daemon.
-- The links are valid for about 14 minutes. If they are too old, reload the portal: it shows new links.
-
-## Step 5: Get a Claude setup token
+## Step 3: Get a Claude setup token
 
 > **Skip:** if you have a valid Claude setup token (it starts with `sk-ant-oat01-` and is less than one year old),
-> go to step 6.
+> go to step 4.
 
 The token lets happiest use your Claude subscription. You make it once with Claude Code on your laptop. It is valid
 for one year.
@@ -121,14 +91,14 @@ for one year.
    ```
 
 3. A browser window opens. Log in with your Claude account and confirm.
-4. The terminal shows the token (`sk-ant-oat01-…`). Copy it for step 6.
+4. The terminal shows the token (`sk-ant-oat01-…`). Copy it for step 4.
 
 Keep the token secret, like a password. Do not put it into a chat, a file in git or a ticket. To make it invalid,
 log out the token in your Claude account.
 
-## Step 6: Save the token in Happier
+## Step 4: Save the token in Happier
 
-> **Skip:** if you saved the token as a saved secret before (and it is still valid), go to step 7.
+> **Skip:** if you saved the token as a saved secret before (and it is still valid), go to step 5.
 
 The Happier app encrypts a saved secret on your device. The Happier server cannot read it; only your devices and your
 daemon can.
@@ -138,43 +108,83 @@ The phone app and the web app have the same screens.
 1. In the Happier app, open **Settings** → **Features** and switch on **AI Profiles**. Without it, the app does
    not show **Secrets**.
 2. Go back to **Settings**. Under **Profile & Account**, open **Secrets**.
-3. Add a secret. Name: `Claude setup token`. Value: the token from step 5.
+3. Add a secret. Name: `Claude setup token`. Value: the token from step 3.
 4. Save.
 
 Alternative: in step 7, when you select **Saved secret** for the variable, the picker can also add a new secret.
 
-## Step 7: Add the backend "happiest"
+## Step 5: Log in to the portal
 
-> **Skip:** if the backend "happiest" exists and its environment has `HAPPIEST_CLAUDE_TOKEN` with your saved secret,
-> go to step 8.
+> **Skip:** if the portal already shows your daemon, go to step 6.
 
-The backend tells Happier to start Claude Code in a sandbox on dc1. It is stored in your account, thus you do this
-only once (also for a new daemon). The app shows each backend for each of your machines.
+1. Open <https://dc1.example.org/happiest-next> in your browser.
+2. The browser goes to the login page of Keycloak (realm "happiest"). Enter your user name and the first password
+   from the admin. Keycloak asks for a new password the first time. Set it.
+3. You are back on the portal. It shows "Logged in as <your name>" and the section **Your daemon**.
+4. The first time, the portal says **"Your daemon is being made"**. happiest now makes your part of dc1: your
+   daemon, your Nix builder, your volumes. Reload the page after a minute or two.
 
-1. In the Happier app, open **Settings** → **AI backends** (or "ACP backends") → **Add ACP backend**.
-2. Enter:
+If the portal says "your account is not in the group happiest-users", ask the admin to add you to the group.
 
-   | Field | Value |
-   |-------|-------|
-   | ID | `happiest` |
-   | Name | `happiest` |
-   | Title | `happiest (Claude Code on dc1)` |
-   | Command | `/bin/happiest-launch` |
-   | Arguments | (none) |
-   | Session resume | on |
+## Step 6: Approve your daemon
 
-3. In **Environment variables**, add a variable:
-   - Name: `HAPPIEST_CLAUDE_TOKEN`
-   - Value: select **Saved secret** and the secret `Claude setup token` from step 6. Do not paste the token as plain
-     text.
-4. Optional, for git (private repositories, push): add a variable `HAPPIEST_GIT_TOKEN_<HOST>` for each git host.
-   You can also do this later; the section [Git](#git) has the details.
-5. Save.
+> **Skip:** if the portal says "Your daemon is logged in to Happier", go to step 7.
+
+Your daemon is your "machine" in Happier: the part of happiest on dc1 that starts your sessions. It must be
+connected to your Happier account once.
+
+1. On the portal, under **Your daemon**, there are two buttons:
+   - **Approve in the Happier web app**: use this on a computer where the Happier web app is logged in (step 2).
+   - **Approve in the Happier app (on the phone)**: use this when you opened the portal on your phone.
+2. Select one. Happier asks whether you want to connect this machine (terminal). Confirm.
+3. Wait 10 to 20 seconds, then reload the portal. It shows "Your daemon is logged in to Happier".
+4. In the Happier app, the list of machines now has the machine `happiest-next-<your name>`.
+
+Important:
+
+- **Do not give these links to another person.** The first account that approves gets your daemon.
+- The links are valid for about 14 minutes. If they are too old, reload the portal: it shows new links.
+
+## Step 7: Add the backends
+
+> **Skip:** if the five backends below exist and have your saved secret, go to step 8.
+
+A backend tells Happier how to start a session on dc1. You add five: one for normal sessions, and one for each role
+of the work funnel. They are stored in your account, thus you do this only once.
+
+In the Happier app, open **Settings** → **AI backends** (or "ACP backends") → **Add ACP backend**, once for each
+row:
+
+| ID and name | Title | `HAPPIEST_FUNNEL_ROLE` |
+|-------------|-------|------------------------|
+| `happiest` | `happiest (Claude Code on dc1)` | (empty value; see below) |
+| `happiest-spec` | `funnel: spec` | `spec` |
+| `happiest-implementer` | `funnel: implementer` | `implementer` |
+| `happiest-verifier` | `funnel: verifier` | `verifier` |
+| `happiest-inbox` | `funnel: inbox` | `inbox` |
+
+For each of the five:
+
+1. **Command:** `/bin/happiest-launch`. **Arguments:** none. **Session resume:** on.
+2. **Environment variables:**
+   - `HAPPIEST_CLAUDE_TOKEN`: select **Saved secret** and the secret `Claude setup token` from step 4. Do not paste
+     the token as plain text.
+   - `HAPPIEST_FUNNEL_ROLE`: a plain value (not a saved secret), from the table.
+   - Optional, for git: `HAPPIEST_GIT_TOKEN_<HOST>` for each git host (section [Git](#git)). You can add them
+     later.
+3. Save.
+
+Notes:
+
+- The ID must be exactly as in the table. The work funnel starts its sessions with these IDs: Happier has no command
+  that lists the backends.
+- The backend `happiest` gets `HAPPIEST_FUNNEL_ROLE` with an empty value. Then no session can give itself a role
+  through it. If the app does not accept an empty value, leave the variable out.
 
 ## Step 8: Start your first session
 
 1. In the Happier app, start a **new session**.
-2. Machine: your daemon (`happier-daemon-<your name>…`).
+2. Machine: `happiest-next-<your name>`.
 3. Agent / backend: **happiest** (the generic ACP icon).
 4. Folder: a **workspace**, `/workspaces/<name>`. Each workspace has its own volume, and a session sees only its
    own workspace. Make one in the terminal of the machine (in the app): `happiest-workspace new first-steps`. The
@@ -194,6 +204,74 @@ daemon also gets the Claude token from your saved secret.
 If the session says that there is no Claude token: check step 7 (the variable name must be exactly
 `HAPPIEST_CLAUDE_TOKEN`, the value a saved secret), then start a new session.
 
+## The work funnel
+
+**Status (2026-12-06): early.** Built and tested in VMs, and running on dc1: the service with its tools for the
+agents, and the dispatcher, which starts and wakes the sessions of the roles. Not built yet: the hooks that keep a
+session at work at the end of a turn, the inbox commands for a batch of answers, and a separate worktree for each
+task. Until then, a session can stop at the end of a turn; the dispatcher sends it a message when it has work again.
+
+### The roles
+
+| Role | What it does | Who starts it |
+|------|--------------|---------------|
+| `spec` | Turns what you want into a plan, releases and tasks with acceptance criteria; asks you the design questions | You |
+| `implementer` | Takes the next ready task, writes the code and the tests, hands the task to review | The dispatcher |
+| `verifier` | Checks the work of an implementer against the acceptance criteria; approves or rejects it | The dispatcher |
+| `inbox` | Your counterpart: shows the open questions and your own tasks, and records your answers | You |
+| You | Decide, answer, set the order of the work, do the tasks that only a person can do (a test on a phone, a release) | |
+
+A question of an agent always has options and a recommendation. A question that blocks parks its task, and the agent
+takes the next one. A question that does not block lets the agent continue with its recommendation until you answer.
+
+### Set up a project (once)
+
+A project of the work funnel is one workspace. In the Happier app, open the terminal of the machine
+`happiest-next-<your name>`:
+
+```sh
+happiest-workspace new <name>          # the daemon restarts once (about a minute)
+happiest-funnel init <name>            # the project: the same name as the workspace
+export HAPPIEST_FUNNEL_PROJECT=<name>  # else give --project <name> to each command below
+happiest-funnel config get             # the configuration (roles, limits, checks)
+```
+
+Clone the repository into the workspace from a session (section [Git](#git)). Optional settings, for example two
+implementers at the same time:
+
+```sh
+happiest-funnel config set roles.implementer.max_sessions 2
+```
+
+### Daily use
+
+1. **Say what you want.** Start a session with the backend `funnel: spec` on your machine, in `/workspaces/<name>`.
+   Describe the feature. The session writes the plan and makes a release and tasks.
+2. **Make the release active.** Only you set the order of the work:
+
+   ```sh
+   happiest-funnel roadmap
+   happiest-funnel update R-0001 state=active
+   ```
+
+   Or tell a session with the backend `funnel: inbox` to do it.
+3. **Let it run.** The dispatcher starts the sessions of the roles `implementer` and `verifier` itself. You see them
+   in the app and can read or stop each of them. They run without permission requests: the sandbox and the tools of
+   the role are their limits.
+4. **Answer.** Your phone tells you about a new question that blocks a task. Ask a session with the backend `funnel:
+   inbox` "what is open?", or use the terminal:
+
+   ```sh
+   happiest-funnel inbox
+   happiest-funnel answer Q-0001 "<your answer>"
+   happiest-funnel complete T-0012 "<result>"     # one of your own tasks, for example a test on the phone
+   ```
+
+5. **Release.** A session pushes only branches `happiest/…`. Approved work collects on the branch
+   `happiest/integration`. When a release is complete (all its tasks done, the full check passed), you get one task:
+   put the named commit onto `main`, make the tag, push, then complete the task with the tag. Run your own check
+   before the push: the result of the check is a report of an agent.
+
 ## Git
 
 A session has no SSH keys and no token of its own. All git traffic to the hosts that the admin configured (default:
@@ -209,10 +287,10 @@ token.
      **write_repository**.
    - **Gitea (if the admin added it):** an access token with repository read and write.
    For read-only use (clone, pull), give read permissions only; a push then fails at the host.
-2. Save it as a saved secret in Happier (as in step 6), for example `GitHub token`.
-3. In the backend **happiest** (step 7), add a variable: name `HAPPIEST_GIT_TOKEN_<HOST>` (for example
-   `HAPPIEST_GIT_TOKEN_GITHUB`, `HAPPIEST_GIT_TOKEN_GITLAB`; the admin tells you the names), value **Saved secret**
-   and your secret. The value is the token alone; for Gitea it is `user:token`.
+2. Save it as a saved secret in Happier (as in step 4), for example `GitHub token`.
+3. In the backend **happiest** and in the four backends of the roles (step 7), add a variable: name
+   `HAPPIEST_GIT_TOKEN_<HOST>` (for example `HAPPIEST_GIT_TOKEN_GITHUB`, `HAPPIEST_GIT_TOKEN_GITLAB`; the admin tells
+   you the names), value **Saved secret** and your secret. The value is the token alone; for Gitea it is `user:token`.
 4. Optional plain variables: `HAPPIEST_GIT_NAME` and `HAPPIEST_GIT_EMAIL`, the author of the commits of the agent.
    Without them the author is `<your name>` and `<your name>@happiest`.
 5. Start a **new** session. A running session keeps the variables it started with.
@@ -377,160 +455,54 @@ Notes:
 - The admin can switch the sync off for all users. Then the portal shows no device ID, and `happiest-sync` fails
   with "the API key of Syncthing: … (is the container sync running?)".
 
-## The work funnel (instance `happiest-next`)
-
-> **Skip:** if the admin did not add you to the instance `happiest-next`, skip this section.
-
-`happiest-next` is the version of happiest with the work funnel: some agent sessions with roles (`spec`,
-`implementer`, `verifier`, `inbox`) take tasks from a queue, and a question parks one task instead of stopping the
-agent. The guide `research/work-funnel.pdf` of the repository explains the roles and the daily use. The design is
-`plans/06-work-funnel.md`.
-
-**Status (2026-12-05): early.** Built and tested in VMs: the service, its tools for the agents, the dispatcher (it
-starts and wakes sessions). Not built yet: the hooks that keep a session at work at the end of a turn, the inbox
-commands for a batch of answers, the worktree of each task. Until then, a session can stop at the end of a turn; the
-dispatcher sends it a message when it has work again.
-
-Before this section: steps 1 and 2 (the Happier account), 5 and 6 (the Claude setup token as a saved secret). The
-portal of the instance `happiest` does not show `happiest-next`; it has its own portal (funnel step 1).
-
-### Funnel step 1: get your daemon
-
-Deployed on dc1 on 2026-12-06: you need no deploy and no command of the admin.
-
-1. The admin adds you to the Keycloak group `happiest-users` (the same group as for the instance `happiest`).
-2. Open the portal of `happiest-next`: <https://dc1.example.org/happiest-next>. Log in with Keycloak.
-3. The first time, the portal says "Your daemon is being made". Reload the page after a minute or two.
-4. The portal shows the pairing links. Approve the new machine in the Happier app, as in step 4. In the app, the new
-   machine has the name `happiest-next-<your name>`.
-
-If you leave the group, your daemon stays until the admin removes it (`happiest remove --namespace-prefix
-happiest-next --user <your name>`). An automatic removal comes later (SCIM).
-
-A user in the Nix list of the addon (`modules/nixos/k3s-addons/files/happiest-next.nix` in `~/nixos-config`; now
-only the admin) has the daemon already: the portal shows the pairing links at once (step 4 above).
-
-Only when the portal does not work, the admin can connect the daemon from a laptop with the kubeconfig of dc1,
-outside an agent sandbox. The normal onboarding does not need this:
-
-```sh
-nix run ~/temp/happiest#happiest -- setup --namespace-prefix happiest-next --user <your name>
-nix run ~/temp/happiest#happiest -- status --namespace-prefix happiest-next --user <your name>
-```
-
-Always give `--namespace-prefix happiest-next`. Without it, the command acts on your daemon of the instance
-`happiest`.
-
-`setup` asks you to approve the new machine: on the laptop of the admin if it has your Happier login, else with a link
-that you open in the Happier app. In the app, the new machine has the name `happiest-next-<your name>`. Your machine
-of the instance `happiest` keeps its name `happier-daemon-<your name>-…`.
-
-### Funnel step 2: add the backends of the roles
-
-Add one ACP backend for each role (as in step 7), in **Settings** → **AI backends** → **Add ACP backend**:
-
-| ID and name | Title | Command | Session resume | Environment variables |
-|-------------|-------|---------|----------------|-----------------------|
-| `happiest-spec` | `funnel: spec` | `/bin/happiest-launch` | on | `HAPPIEST_FUNNEL_ROLE` = `spec` |
-| `happiest-implementer` | `funnel: implementer` | `/bin/happiest-launch` | on | `HAPPIEST_FUNNEL_ROLE` = `implementer` |
-| `happiest-verifier` | `funnel: verifier` | `/bin/happiest-launch` | on | `HAPPIEST_FUNNEL_ROLE` = `verifier` |
-| `happiest-inbox` | `funnel: inbox` | `/bin/happiest-launch` | on | `HAPPIEST_FUNNEL_ROLE` = `inbox` |
-
-- The ID must be exactly `happiest-<role>`: the dispatcher starts the sessions with these IDs (Happier has no
-  command that lists the backends).
-- `HAPPIEST_FUNNEL_ROLE` is a plain value, not a saved secret.
-- Add to each of the four backends the same variables as in your backend `happiest`: `HAPPIEST_CLAUDE_TOKEN` (your
-  saved secret), and the `HAPPIEST_GIT_TOKEN_<HOST>` variables for git.
-- Recommended: give your backend `happiest` the variable `HAPPIEST_FUNNEL_ROLE` with an empty value. Then no session
-  can give itself a role through it. (To check: the app accepts an empty value. If it does not, leave it out.)
-- Use the role backends only on the machine `happiest-next-<your name>`. On the machine of the instance `happiest`,
-  a role backend starts a normal session without a role.
-
-### Funnel step 3: a workspace and a project
-
-A project of the work funnel is one workspace. In the Happier app, open the terminal of the machine
-`happiest-next-<your name>`:
-
-```sh
-happiest-workspace new <name>          # the daemon restarts once (about a minute)
-happiest-funnel init <name>            # the project: the same name as the workspace
-export HAPPIEST_FUNNEL_PROJECT=<name>  # else give --project <name> to each command below
-happiest-funnel config get             # the configuration (roles, limits, checks)
-```
-
-Clone the repository into the workspace from a session (section [Git](#git)), as in the instance `happiest`.
-
-Optional settings, for example:
-
-```sh
-happiest-funnel --project <name> config set roles.implementer.max_sessions 2
-```
-
-### Funnel step 4: the first work
-
-1. Start a session on the machine `happiest-next-<your name>`, backend `funnel: spec`, folder `/workspaces/<name>`.
-   Describe what you want. The session writes the plan and makes a release and tasks with acceptance criteria.
-2. Make the release active (the terminal of the machine, or tell a session with the backend `funnel: inbox`):
-
-   ```sh
-   happiest-funnel --project <name> roadmap
-   happiest-funnel --project <name> update R-0001 state=active
-   ```
-
-3. The dispatcher starts the sessions of the roles `implementer` and `verifier` itself. You see them in the app.
-   They run without permission requests (the sandbox and the tools of the role are the limits).
-4. Questions and your own tasks (for example a test on the phone, the release): ask a session with the backend
-   `funnel: inbox` "what is open?", or in the terminal:
-
-   ```sh
-   happiest-funnel --project <name> inbox
-   happiest-funnel --project <name> answer Q-0001 "<your answer>"
-   happiest-funnel --project <name> complete T-0012 "<result>"
-   ```
-
-5. A session pushes only branches `happiest/…`. Approved work collects on the branch `happiest/integration`. When a
-   release is complete, you get one task: put the named commit onto `main`, make the tag, push. Run your own check
-   before the push.
-
 ## Later
 
 - **Files:** the Happier app shows the files of a session: browse, edit, upload, download (also a folder as a zip).
 - **Workspaces:** `happiest-workspace list` shows them; `happiest-workspace new <name> --size 20Gi` makes a larger
   one (default 10Gi). To move files from one workspace to another, use the terminal of the machine: an agent cannot.
-  The folders that you made under `/workspaces` before the workspaces existed still work.
 - **Sync with your laptop:** see [Sync a workspace with your laptop](#sync-a-workspace-with-your-laptop).
-- **Your skills and CLAUDE.md:** ask the admin to copy them from your `~/.claude` (`happiest mirror-claude-config`):
-  skills, agents, commands, output styles, `CLAUDE.md`; not `settings.json`. New sessions get them.
+- **Your skills and CLAUDE.md:** ask the admin to copy them from your `~/.claude`: skills, agents, commands, output
+  styles, `CLAUDE.md`; not `settings.json`. New sessions get them.
 - **Limits:** the admin can set a limit of model requests for each session or day. When a limit is reached, the
-  agent shows a message from happiest.
+  agent shows a message from happiest, and the work funnel stops its sessions until the limit resets.
 - **MCP tools of Happier:** in a session, the agent can only change the title of its session. Other tools of Happier
   (start another session, send a message to another session) are off, because they reach other workspaces.
-- **A new token after one year:** do step 5 again, then change the value of the saved secret (step 6). The next
+- **A new token after one year:** do step 3 again, then change the value of the saved secret (step 4). The next
   session uses it.
 - **A new phone:** connect it to the same account (step 2) before you remove the old one.
-- **Stop using happiest:** in the Happier app, remove the machine `happier-daemon-<your name>` and the saved secret;
-  in your Claude account, log out the setup token; tell the admin, who removes your daemon and your data.
+- **Stop using happiest:** in the Happier app, remove the machine `happiest-next-<your name>` and the saved secret;
+  in your Claude account, log out the setup token; tell the admin. There is no automatic removal yet: the admin
+  removes your daemon and your data.
 
 ## Help
 
 | Problem | What to do |
 |---------|-----------|
-| Portal: "There is no happiest daemon for you" | The admin has not added you to the user list of dc1. Ask the admin. |
-| Portal: "not in the group happiest-users" | The admin must add you to the group in Keycloak. |
-| Portal: "The daemon does not answer" | Wait one minute and reload. If it stays, tell the admin. |
+| Portal: "your account is not in the group happiest-users" | Ask the admin to add you to the group in Keycloak. |
+| Portal: "Your daemon is being made" for more than five minutes | Tell the admin. |
+| Portal: "There is no happiest daemon for …" | Tell the admin: your daemon could not be made. |
+| Portal: "The daemon does not answer" or "Try again in a minute" | Wait one minute and reload. If it stays, tell the admin. |
 | The approval link does not work | The link is too old. Reload the portal and use the new link. |
-| A machine with your name is in the app twice | After a new installation of your daemon, the old machine stays in the app. Remove the one that is offline. |
 | Error page before the Keycloak login, or "not logged in" after it | A problem of the setup on dc1. Tell the admin. |
-| git: "no token for …" | Add the variable `HAPPIEST_GIT_TOKEN_<HOST>` (step 7), then start a new session. |
+| The dispatcher starts no session | The release is not active (`happiest-funnel roadmap`), no task is ready, or the IDs of the backends of the roles are not as in step 7. |
+| A session with a role has no tools of the work funnel | The backend has no `HAPPIEST_FUNNEL_ROLE`. |
+| git: "no token for …" | Add the variable `HAPPIEST_GIT_TOKEN_<HOST>` to the backends (step 7), then start a new session. |
 | git: "push refused for refs/heads/main" | The agent may push only to `happiest/…` branches. |
 | git: "Authentication failed" or "403" from the host | The token is expired or has not enough permissions or repositories (section [Git](#git)). Change the value of the saved secret, then start a new session. |
-| `happiest-next`: no machine `happiest-next-<your name>` in the app | Open the portal of `happiest-next` and approve the pairing link (or, before provisioning: the admin has not run `happiest setup --namespace-prefix happiest-next`). |
-| `happiest-next` portal: "There is no happiest daemon for you" | You are not in the Keycloak group `happiest-users`, or the provisioning is not deployed yet. Ask the admin. |
-| `happiest-next` portal: "Your daemon is being made" for more than five minutes | Tell the admin: `kubectl -n happiest-next-portal logs deploy/happiest-provision`. |
-| `happiest-next`: the dispatcher starts no session | The release is not active (`happiest-funnel roadmap`), no task is ready, or the IDs of the role backends are not `happiest-<role>`. The admin can read the log: `kubectl -n happiest-next-<your name> logs deploy/happier-daemon-<your name> -c dispatcher`. |
-| `happiest-next`: a session with a role has no tools of the funnel | The backend has no `HAPPIEST_FUNNEL_ROLE`, or you started it on the machine of the instance `happiest`. |
 | `nix`: a flake input cannot be fetched | Private inputs do not work yet (section [Project tools](#project-tools-envrc-and-flakenix)). Use a public input, or vendor the code. |
 | The agent says: "the environment of .envrc failed" | The log is in `/tmp/happiest-env/log` of the session; fix `.envrc`. |
 
-For the admin: the commands for the cluster are in the [README](../README.md#use), the design in
-`plans/02-architecture.md` (sections "Users", "Portal" and "Delivery") and `plans/06-work-funnel.md`.
+## For the admin
+
+- **Add a user:** add the user in Keycloak (realm `happiest`, user name = happiest user name) to the group
+  `happiest-users`. Nothing else: the provisioner makes the daemon at the first portal login (ADR-0019).
+- **Remove a user** (no automatic removal yet; it comes with SCIM, IDEA-0015):
+  `nix run ~/temp/happiest#happiest -- remove --namespace-prefix happiest-next --user <user>`, with the kubeconfig
+  of dc1, outside an agent sandbox.
+- **Look:** `nix run ~/temp/happiest#happiest -- status --namespace-prefix happiest-next --user <user>`.
+- **Only when the portal does not work:** `happiest setup --namespace-prefix happiest-next --user <user>` connects a
+  daemon from the laptop.
+- Always give `--namespace-prefix happiest-next`; without it, the commands act on the older instance.
+- The deploy and the addon: `~/nixos-config`, `modules/nixos/k3s-addons/files/happiest-next.nix`. The design:
+  `plans/02-architecture.md` (sections "Users", "Portal", "Delivery", "Provisioning at the first login") and
+  `plans/06-work-funnel.md`. More admin commands: the [README](../README.md#use).
