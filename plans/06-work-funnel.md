@@ -4,7 +4,7 @@ Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The user an
 on 2026-12-05 (05). Nothing is built. The unverified points are spikes (the section "Unverified assumptions").
 
 The source is the document "Agent work funnel: build spec v1" of the user (2026-12-05), the file
-`Agent work funnel build spec v1.md` at the top of this repository (not in git yet). This plan calls it "the funnel
+`Agent work funnel build spec v1.md` at the top of this repository. This plan calls it "the funnel
 specification". It describes a service on one machine, with nono and a shell loop. This plan puts the same concept
 into happiest: the cluster, the session pods, `happiest-proxy` and Happier. The first project is Magrathea (07).
 

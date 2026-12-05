@@ -24,7 +24,8 @@ first project is Magrathea (plan 07); questions 50 to 72 are decided (2026-12-05
 after ADR-0011 and ADR-0017).
 Open questions: 46 and 47.
 - For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
-  `~/nixos-config` (the user).
+  `~/nixos-config` (the user). People test the instance `happiest` on dc1: do not touch its namespaces. The
+  version with the work funnel goes to dc1 as a second instance, `happiest-next` (plan 02, "Delivery").
 
 ## Layout
 
@@ -40,6 +41,7 @@ Open questions: 46 and 47.
 | `internal/` | Go packages: `session` (names), `acp` (the MCP rewrite), `kube` (pods), `runtime` (the seam of ADR-0009) and `runtime/k8spod`, `proxy` (registry, `/mcp` and its tool list, `/model` and its limits, `/git`, reaper), `metrics`, `nixfwd` (Nix client to builder), `workspace`, `claudeconfig`, `stsync` (Syncthing), `bridge`, `launch`, `login` (Claude), `onboard` (`setup`, `status`, Happier login, `logout`, `remove`). |
 | `test/` | `smoke-host.sh` (the real adapter on the host). |
 | `nix/` | Flake modules: `nixpkgs.nix` (unfree: only claude-code), `package.nix` (the Go binaries), `adapter.nix` and `adapter/` (the pinned claude-agent-acp, the manifest of the Agent SDK), `images.nix`, `k8s.nix` (`lib.mkK3sManifest`), devshell, checks; VM tests (`nix/tests/`), the git hook. |
+| `research/` | Reports in Typst with their PDFs: `build-offload` (IDEA-0010), `work-funnel` (a guide for the user to plan 06; PlantUML sources in `research/work-funnel/`). |
 | `README.md` | The entry point: what happiest is, the honest status, how to use it. |
 | `docs/` | Documentation for users: `user-guide.md` (the steps for a new user, linked from the README). Keep it true to the portal, the backend values and the app when they change. |
 

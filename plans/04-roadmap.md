@@ -139,6 +139,8 @@ question in 05).
   - The role from the launcher. The container `funnel` and its PVC in the manifest. The `may` lists.
   - The proxy tells the service about each registration; the service gets the list again after a restart.
   - The list of tools of Happier for a session with a role (02, "MCP").
+  - The manifest option `instance` (02, "Delivery"): the funnel version runs on dc1 as `happiest-next`, beside the
+    instance that people test.
   - Accept (VM test `k3s`, a stub agent): two roles claim, ask, submit with a commit ID, approve, integrate.
   - Accept: a blocking `ask` parks the first task and gives the second.
   - Accept: a session without a role gets no server; the service refuses a tool outside `may`.
@@ -147,6 +149,8 @@ question in 05).
   - Accept: a session cannot start a session with a role backend, cannot give a role through an environment
     variable, and cannot send a message to a session with a role.
   - Accept: the proxy restarts, and each lease gets the grace time.
+  - Accept: two instances in one VM test: no object name is the same, and the admission policies of one instance
+    do not apply to the namespaces of the other.
 - F2b: the credential kind `api-key` (ADR-0018). Not necessary for the exit of this phase.
   - The kind in the registration; `x-api-key` in the route `/model`; the saved secret; the environment of the pod.
   - Check: Claude Code operates with a placeholder for an API key.

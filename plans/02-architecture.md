@@ -677,6 +677,18 @@ As agentbot:
   (ADR-0018, question 17), and the gateway cannot filter push refs.
 - Secrets out of band, for each user, in the namespace `happiest-<user>`: the Happier credential, the setup token, the
   git credentials.
+- **A second instance on the same cluster** (the user, 2026-12-05): the version with the work funnel (06) runs on
+  dc1 beside the instance that people test now, never in its namespaces. Planned, not built (04, phase 3, step F2):
+  - A manifest option `instance` (default `happiest`) is the prefix of each name that the cluster shares: the
+    namespaces (`<instance>-<user>`, `<instance>-portal`), the StorageClass, the admission policies and their
+    bindings, the ClusterRole of the trash job, the HTTPRoute path of the portal.
+  - Each namespace gets the label `happiest.dev/instance`. The bindings of the admission policies select only the
+    namespaces of their own instance. Today they select by the labels of the app, thus they would also match the
+    namespaces of the other instance.
+  - The funnel version on dc1: `instance = "happiest-next"`. It uses the Keycloak realm `happiest` of the first
+    instance (`portal.realm = false`); the admin adds one more client for its portal.
+  - Each user gets a second daemon, thus a second machine in the Happier account, and backend entries for the roles
+    (06).
 
 ## Updates
 
