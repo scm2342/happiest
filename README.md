@@ -61,6 +61,17 @@ nix run ~/temp/happiest#happiest -- logout --user sven   # or: logout happier | 
 nix run ~/temp/happiest#happiest -- remove --user sven   # everything, also the data (asks first)
 ```
 
+The second instance `happiest-next` (the work funnel, plan 06; the addon `happiest-next` in `~/nixos-config`) has
+no portal. The same commands with `--namespace-prefix happiest-next`; without it they act on the instance `happiest`:
+
+```sh
+nix run ~/temp/happiest#happiest -- setup  --namespace-prefix happiest-next --user sven
+nix run ~/temp/happiest#happiest -- status --namespace-prefix happiest-next --user sven
+```
+
+The steps for the user, also the backends of the roles: [docs/user-guide.md](docs/user-guide.md), section "The work
+funnel".
+
 ## Repository
 
 Rules for agents and humans: `AGENTS.md`. Plans: `plans/`. Decisions: `adr/`. Ideas: `ideas/`.

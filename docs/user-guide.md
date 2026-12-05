@@ -7,6 +7,15 @@ names.
 happiest is in an early state. If a step does not work as written here, tell the admin. The names of menus in the
 Happier app can be slightly different from this guide.
 
+dc1 runs two instances of happiest:
+
+| Instance | For whom | Onboarding |
+|----------|----------|------------|
+| `happiest` | All users | Steps 0 to 9 of this guide (with the portal) |
+| `happiest-next` | Users whom the admin adds to it; first only the admin | The section [The work funnel](#the-work-funnel-instance-happiest-next), after steps 1, 2, 5 and 6 |
+
+Each instance is a separate machine in your Happier account. The work in one instance is not visible in the other.
+
 ## What you get
 
 - Claude Code sessions that run on dc1 (each in its own sandbox), not on your laptop.
@@ -140,7 +149,7 @@ Alternative: in step 7, when you select **Saved secret** for the variable, the p
 > go to step 8.
 
 The backend tells Happier to start Claude Code in a sandbox on dc1. It is stored in your account, thus you do this
-only once (also for a new daemon).
+only once (also for a new daemon). The app shows each backend for each of your machines.
 
 1. In the Happier app, open **Settings** → **AI backends** (or "ACP backends") → **Add ACP backend**.
 2. Enter:
@@ -368,6 +377,107 @@ Notes:
 - The admin can switch the sync off for all users. Then the portal shows no device ID, and `happiest-sync` fails
   with "the API key of Syncthing: … (is the container sync running?)".
 
+## The work funnel (instance `happiest-next`)
+
+> **Skip:** if the admin did not add you to the instance `happiest-next`, skip this section.
+
+`happiest-next` is the version of happiest with the work funnel: some agent sessions with roles (`spec`,
+`implementer`, `verifier`, `inbox`) take tasks from a queue, and a question parks one task instead of stopping the
+agent. The guide `research/work-funnel.pdf` of the repository explains the roles and the daily use. The design is
+`plans/06-work-funnel.md`.
+
+**Status (2026-12-05): early.** Built and tested in VMs: the service, its tools for the agents, the dispatcher (it
+starts and wakes sessions). Not built yet: the hooks that keep a session at work at the end of a turn, the inbox
+commands for a batch of answers, the worktree of each task. Until then, a session can stop at the end of a turn; the
+dispatcher sends it a message when it has work again.
+
+Before this section: steps 1 and 2 (the Happier account), 5 and 6 (the Claude setup token as a saved secret). The
+portal does not show `happiest-next`.
+
+### Funnel step 1: the admin connects your daemon
+
+The admin adds you to `modules/nixos/k3s-addons/files/happiest-next.nix` in `~/nixos-config` and deploys. Then the
+admin runs, on a laptop with the kubeconfig of dc1, outside an agent sandbox:
+
+```sh
+nix run ~/temp/happiest#happiest -- setup --namespace-prefix happiest-next --user <your name>
+nix run ~/temp/happiest#happiest -- status --namespace-prefix happiest-next --user <your name>
+```
+
+Always give `--namespace-prefix happiest-next`. Without it, the command acts on your daemon of the instance
+`happiest`.
+
+`setup` asks you to approve the new machine: on the laptop of the admin if it has your Happier login, else with a link
+that you open in the Happier app. In the app, the new machine has the name `happiest-next-<your name>`. Your machine
+of the instance `happiest` keeps its name `happier-daemon-<your name>-…`.
+
+### Funnel step 2: add the backends of the roles
+
+Add one ACP backend for each role (as in step 7), in **Settings** → **AI backends** → **Add ACP backend**:
+
+| ID and name | Title | Command | Session resume | Environment variables |
+|-------------|-------|---------|----------------|-----------------------|
+| `happiest-spec` | `funnel: spec` | `/bin/happiest-launch` | on | `HAPPIEST_FUNNEL_ROLE` = `spec` |
+| `happiest-implementer` | `funnel: implementer` | `/bin/happiest-launch` | on | `HAPPIEST_FUNNEL_ROLE` = `implementer` |
+| `happiest-verifier` | `funnel: verifier` | `/bin/happiest-launch` | on | `HAPPIEST_FUNNEL_ROLE` = `verifier` |
+| `happiest-inbox` | `funnel: inbox` | `/bin/happiest-launch` | on | `HAPPIEST_FUNNEL_ROLE` = `inbox` |
+
+- The ID must be exactly `happiest-<role>`: the dispatcher starts the sessions with these IDs (Happier has no
+  command that lists the backends).
+- `HAPPIEST_FUNNEL_ROLE` is a plain value, not a saved secret.
+- Add to each of the four backends the same variables as in your backend `happiest`: `HAPPIEST_CLAUDE_TOKEN` (your
+  saved secret), and the `HAPPIEST_GIT_TOKEN_<HOST>` variables for git.
+- Recommended: give your backend `happiest` the variable `HAPPIEST_FUNNEL_ROLE` with an empty value. Then no session
+  can give itself a role through it. (To check: the app accepts an empty value. If it does not, leave it out.)
+- Use the role backends only on the machine `happiest-next-<your name>`. On the machine of the instance `happiest`,
+  a role backend starts a normal session without a role.
+
+### Funnel step 3: a workspace and a project
+
+A project of the work funnel is one workspace. In the Happier app, open the terminal of the machine
+`happiest-next-<your name>`:
+
+```sh
+happiest-workspace new <name>          # the daemon restarts once (about a minute)
+happiest-funnel init <name>            # the project: the same name as the workspace
+export HAPPIEST_FUNNEL_PROJECT=<name>  # else give --project <name> to each command below
+happiest-funnel config get             # the configuration (roles, limits, checks)
+```
+
+Clone the repository into the workspace from a session (section [Git](#git)), as in the instance `happiest`.
+
+Optional settings, for example:
+
+```sh
+happiest-funnel --project <name> config set roles.implementer.max_sessions 2
+```
+
+### Funnel step 4: the first work
+
+1. Start a session on the machine `happiest-next-<your name>`, backend `funnel: spec`, folder `/workspaces/<name>`.
+   Describe what you want. The session writes the plan and makes a release and tasks with acceptance criteria.
+2. Make the release active (the terminal of the machine, or tell a session with the backend `funnel: inbox`):
+
+   ```sh
+   happiest-funnel --project <name> roadmap
+   happiest-funnel --project <name> update R-0001 state=active
+   ```
+
+3. The dispatcher starts the sessions of the roles `implementer` and `verifier` itself. You see them in the app.
+   They run without permission requests (the sandbox and the tools of the role are the limits).
+4. Questions and your own tasks (for example a test on the phone, the release): ask a session with the backend
+   `funnel: inbox` "what is open?", or in the terminal:
+
+   ```sh
+   happiest-funnel --project <name> inbox
+   happiest-funnel --project <name> answer Q-0001 "<your answer>"
+   happiest-funnel --project <name> complete T-0012 "<result>"
+   ```
+
+5. A session pushes only branches `happiest/…`. Approved work collects on the branch `happiest/integration`. When a
+   release is complete, you get one task: put the named commit onto `main`, make the tag, push. Run your own check
+   before the push.
+
 ## Later
 
 - **Files:** the Happier app shows the files of a session: browse, edit, upload, download (also a folder as a zip).
@@ -400,8 +510,11 @@ Notes:
 | git: "no token for …" | Add the variable `HAPPIEST_GIT_TOKEN_<HOST>` (step 7), then start a new session. |
 | git: "push refused for refs/heads/main" | The agent may push only to `happiest/…` branches. |
 | git: "Authentication failed" or "403" from the host | The token is expired or has not enough permissions or repositories (section [Git](#git)). Change the value of the saved secret, then start a new session. |
+| `happiest-next`: no machine `happiest-next-<your name>` in the app | The admin has not run `happiest setup --namespace-prefix happiest-next`, or you did not approve it. |
+| `happiest-next`: the dispatcher starts no session | The release is not active (`happiest-funnel roadmap`), no task is ready, or the IDs of the role backends are not `happiest-<role>`. The admin can read the log: `kubectl -n happiest-next-<your name> logs deploy/happier-daemon-<your name> -c dispatcher`. |
+| `happiest-next`: a session with a role has no tools of the funnel | The backend has no `HAPPIEST_FUNNEL_ROLE`, or you started it on the machine of the instance `happiest`. |
 | `nix`: a flake input cannot be fetched | Private inputs do not work yet (section [Project tools](#project-tools-envrc-and-flakenix)). Use a public input, or vendor the code. |
 | The agent says: "the environment of .envrc failed" | The log is in `/tmp/happiest-env/log` of the session; fix `.envrc`. |
 
 For the admin: the commands for the cluster are in the [README](../README.md#use), the design in
-`plans/02-architecture.md` (sections "Users" and "Portal").
+`plans/02-architecture.md` (sections "Users", "Portal" and "Delivery") and `plans/06-work-funnel.md`.
