@@ -684,15 +684,22 @@ As agentbot:
   git credentials.
 - **A second instance on the same cluster** (the user, 2026-12-05): the version with the work funnel (06) runs on
   dc1 beside the instance that people test now, never in its namespaces. Built 2026-12-05 (step F2) and tested in the
-  VM test `k3s` (two instances in one cluster); not on dc1 yet:
+  VM test `k3s` (two instances in one cluster). The addon `files/happiest-next.nix` of `~/nixos-config` (commit
+  `9d0d9d1` there); not deployed yet:
   - A manifest option `instance` (default `happiest`) is the prefix of each name that the cluster shares: the
     namespaces (`<instance>-<user>`, `<instance>-portal`), the StorageClass, the admission policies and their
     bindings, the ClusterRole of the trash job, the HTTPRoute path of the portal.
-  - Each namespace gets the label `happiest.dev/instance`. The bindings of the admission policies select only the
-    namespaces of their own instance. Today they select by the labels of the app, thus they would also match the
-    namespaces of the other instance.
-  - The funnel version on dc1: `instance = "happiest-next"`. It uses the Keycloak realm `happiest` of the first
-    instance (`portal.realm = false`); the admin adds one more client for its portal.
+  - The namespace of a user has the labels `app.kubernetes.io/name=<instance>` and `happiest.dev/instance`. The
+    bindings of the admission policies select these labels. Reason: the bindings of an older revision select
+    `app.kubernetes.io/name=happiest`; they must not match the namespaces of a second instance. `happiest status`
+    lists only the users of the instance of `--namespace-prefix`.
+  - The work funnel is off by default (`funnel.enable`), thus an instance without it does not change. The instance
+    `happiest-next` sets it.
+  - `~/nixos-config` has its own input `happiest-next` (the same repository at a newer revision). The input
+    `happiest` of the instance that people test stays at its revision.
+  - The funnel version on dc1: `instance = "happiest-next"`, only the user `sven`, no portal (`portal.enable =
+    false`). The onboarding: `happiest setup --namespace-prefix happiest-next --user sven` from the laptop. A portal
+    later needs one more client in the Keycloak realm `happiest`.
   - Each user gets a second daemon, thus a second machine in the Happier account, and backend entries for the roles
     (06).
 
