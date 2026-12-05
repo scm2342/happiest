@@ -27,9 +27,18 @@ func Handler(reg *Registry, model *Model, log *slog.Logger) http.Handler {
 
 // HandlerWithGit also serves /git/ (plan 02, "Git") when git is not nil.
 func HandlerWithGit(reg *Registry, model *Model, git *Git, log *slog.Logger) http.Handler {
+	return HandlerAll(reg, model, git, nil, log)
+}
+
+// HandlerAll also serves /funnel/ (plan 06) when fl is not nil.
+func HandlerAll(reg *Registry, model *Model, git *Git, fl *Funnel, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	if git != nil {
 		mux.Handle("/git/", git)
+	}
+	if fl != nil {
+		mux.HandleFunc("/funnel/mcp", fl.serveMCP)
+		mux.HandleFunc("POST /funnel/hook/{event}", fl.serveHook)
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	if model != nil {
@@ -54,7 +63,9 @@ func mcp(reg *Registry, log *slog.Logger, w http.ResponseWriter, r *http.Request
 		return
 	}
 	list := false
-	if reg.MCPTools != nil && r.Method == http.MethodPost {
+	entry, _ := reg.Lookup(token)
+	allowed := reg.toolsFor(entry)
+	if allowed != nil && r.Method == http.MethodPost {
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxMCPBody+1))
 		r.Body.Close()
 		if err != nil || len(body) > maxMCPBody {
@@ -62,7 +73,7 @@ func mcp(reg *Registry, log *slog.Logger, w http.ResponseWriter, r *http.Request
 			return
 		}
 		var refused []rpcMessage
-		refused, list = mcpCheck(body, reg.MCPTools)
+		refused, list = mcpCheck(body, allowed)
 		if len(refused) > 0 {
 			log.Warn("mcp tool refused", "key", key, "tool", refused[0].Params.Name)
 			reg.Metrics.Inc("happiest_mcp_requests_total", "result", "refused_tool")
@@ -93,7 +104,7 @@ func mcp(reg *Registry, log *slog.Logger, w http.ResponseWriter, r *http.Request
 		FlushInterval: -1, // MCP over SSE
 	}
 	if list {
-		rp.ModifyResponse = func(resp *http.Response) error { return filterToolsResponse(resp, reg.MCPTools) }
+		rp.ModifyResponse = func(resp *http.Response) error { return filterToolsResponse(resp, allowed) }
 	}
 	rp.ServeHTTP(w, r)
 }

@@ -1,0 +1,157 @@
+package funnel
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// The hooks of Claude Code (plan 06, "Hooks: no \"please continue\""). The program happiest-funnel-hook in the
+// session image (step F4) sends the hook data through happiest-proxy; the proxy sets the caller. A hook is a sign of
+// life of the session, but it never claims a task: only next_item does.
+
+// MaxContext is the limit of Claude Code for additionalContext.
+const MaxContext = 10000
+
+// LoopGuard is the number of Stop blocks without another call of the session; then the stop is permitted.
+const LoopGuard = 3
+
+// DefaultBriefs are the briefs of the roles. A project can replace one with config/briefs/<role>.md.
+var DefaultBriefs = map[string]string{
+	RoleImplementer: "You are an implementer of the work funnel of happiest. Call the MCP tool next_item to take a " +
+		"task. Make the worktree that the answer names, change into it, run happiest-env-load there, then call " +
+		"heartbeat with the task ID. Do the work on the branch of the task. Never ask the user in the text of a " +
+		"turn: use the tool ask, with options and your recommendation. When the work is done and the tests of the " +
+		"task pass, call submit with the branch, the commit and a summary of the tests. Then continue with the task " +
+		"in the answer.",
+	RoleVerifier: "You are a verifier of the work funnel of happiest. Call next_item to take a task in review. Check " +
+		"the submitted commit against the acceptance criteria and run its checks. Call approve with the commit that " +
+		"you checked, then put the commit onto the target branch in the worktree that the answer names, and call " +
+		"integrated with the new commit, or integration_failed. Or call reject with findings. A task of the kind " +
+		"check: run the checks on the commit and call report_check. Never ask in the text: use the tool ask.",
+	RoleSpec: "You are the spec role of the work funnel of happiest. You write plans, ADRs and tasks with acceptance " +
+		"criteria (create_item), and you mark tasks ready (mark_ready). You cannot change the order of the work: " +
+		"such a change is a proposal for the user. Take tasks of your role with next_item. Never ask in the text: " +
+		"use the tool ask.",
+	RoleInbox: "You are the inbox of the user in the work funnel of happiest. Show the open questions, the proposals, " +
+		"the amendments and the tasks of the user (list_items, get_item) in small batches, with the options and the " +
+		"recommendation of each question. Record only what the user says: answer, complete, cancel. Do not answer a " +
+		"question yourself.",
+}
+
+// HookStart is the hook SessionStart: the brief of the role, the tasks that the session holds, and the answers that
+// arrived. A session without a role of the funnel gets "".
+func (s *Service) HookStart(c Caller) (string, error) {
+	if !hookRole(c.Role) || c.Session == "" {
+		return "", nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.open(c.Project)
+	if err != nil {
+		return "", err
+	}
+	if err := s.sweep(st); err != nil {
+		return "", err
+	}
+	s.signOfLife(c.Session)
+	delete(s.blocks, c.Session)
+	var b strings.Builder
+	b.WriteString(brief(st.dir, c.Role))
+	fmt.Fprintf(&b, "\n\nProject: %s. Your role: %s. Your session: %s.\n", c.Project, c.Role, c.Session)
+	if held := heldBy(st, c.Session); len(held) > 0 {
+		b.WriteString("\nYou hold these tasks:\n")
+		for _, t := range held {
+			fmt.Fprintf(&b, "- %s [%s] %s (branch %s)\n", t.ID, t.State, t.Title, t.Branch)
+		}
+	} else if slices.Contains(WorkerRoles, c.Role) {
+		b.WriteString("\nYou hold no task. Call next_item.\n")
+	}
+	writeAnswers(&b, s.undelivered(st, c.Session))
+	out := b.String()
+	if len(out) > MaxContext {
+		out = out[:MaxContext-20] + "\n[shortened]\n"
+	}
+	return out, nil
+}
+
+// HookStop is the hook Stop: block says that the session must continue, and reason is the next step.
+func (s *Service) HookStop(c Caller) (block bool, reason string, err error) {
+	if !slices.Contains(WorkerRoles, c.Role) || c.Session == "" {
+		return false, "", nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.open(c.Project)
+	if err != nil {
+		return false, "", err
+	}
+	if err := s.sweep(st); err != nil {
+		return false, "", err
+	}
+	s.signOfLife(c.Session)
+	if s.blocks[c.Session] >= LoopGuard {
+		return false, "", nil
+	}
+	var b strings.Builder
+	if held := heldBy(st, c.Session); len(held) > 0 {
+		t := held[0]
+		fmt.Fprintf(&b, "You hold %s [%s] %q. Continue the work, or call submit, or call ask. ", t.ID, t.State, t.Title)
+		block = true
+	} else {
+		tx := &tx{s: s, st: st, c: c, now: s.now()}
+		if tx.pick() != nil {
+			b.WriteString("A task is ready for your role: call next_item. ")
+			block = true
+		}
+	}
+	if !block {
+		return false, "", nil
+	}
+	writeAnswers(&b, s.undelivered(st, c.Session))
+	s.blocks[c.Session]++
+	return true, strings.TrimSpace(b.String()), nil
+}
+
+func hookRole(role string) bool { return slices.Contains(WorkerRoles, role) || role == RoleInbox }
+
+// signOfLife records a call of a session (the mutex is held).
+func (s *Service) signOfLife(session string) {
+	s.lastSeen[session] = s.now()
+	delete(s.goneAt, session)
+}
+
+// heldBy gives the tasks that a session holds: a claim, or a review lease on a task in review or approved.
+func heldBy(st *store, session string) []*Task {
+	var out []*Task
+	for _, id := range sortedKeys(st.tasks) {
+		t := st.tasks[id]
+		if (holds(t.Lease, session) && (t.State == StateClaimed || t.State == StateInProgress)) ||
+			(holds(t.ReviewLease, session) && (t.State == StateReview || t.State == StateApproved)) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func writeAnswers(b *strings.Builder, answers []Question) {
+	if len(answers) == 0 {
+		return
+	}
+	b.WriteString("\nAnswers to your questions:\n")
+	for _, q := range answers {
+		fmt.Fprintf(b, "- %s (%s): %s\n", q.ID, q.Item, q.Answer)
+	}
+}
+
+// brief gives the brief of a role: config/briefs/<role>.md of the project, else the default.
+func brief(dir, role string) string {
+	if data, err := os.ReadFile(filepath.Join(dir, "config", "briefs", role+".md")); err == nil {
+		if t := strings.TrimSpace(string(data)); t != "" {
+			return t
+		}
+	}
+	return DefaultBriefs[role]
+}

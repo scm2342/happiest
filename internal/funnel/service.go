@@ -3,6 +3,7 @@ package funnel
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -82,6 +83,8 @@ type Service struct {
 	goneAt     map[string]time.Time
 	lastSeen   map[string]time.Time
 	delivered  map[string]map[string]bool
+	// blocks counts the Stop blocks of a session since its last other call (the loop guard).
+	blocks map[string]int
 }
 
 // New makes a service on a state directory: one git repository for each project, <stateDir>/<project>.
@@ -91,7 +94,7 @@ func New(stateDir string, clock Clock) *Service {
 	}
 	return &Service{stateDir: stateDir, clock: clock, projects: map[string]*store{}, started: clock.Now(),
 		registered: map[string]bool{}, goneAt: map[string]time.Time{}, lastSeen: map[string]time.Time{},
-		delivered: map[string]map[string]bool{}}
+		delivered: map[string]map[string]bool{}, blocks: map[string]int{}}
 }
 
 func (s *Service) now() time.Time { return s.clock.Now().UTC() }
@@ -184,8 +187,8 @@ func (s *Service) do(c Caller, op string, fn func(t *tx) error) error {
 		return err
 	}
 	if c.Session != "" {
-		s.lastSeen[c.Session] = s.now()
-		delete(s.goneAt, c.Session)
+		s.signOfLife(c.Session)
+		delete(s.blocks, c.Session)
 	}
 	t := &tx{s: s, st: st, c: c, now: s.now()}
 	if err := fn(t); err != nil {
@@ -250,6 +253,62 @@ func (s *Service) SyncSessions(project string, sessions []string) error {
 			if l != nil && !s.registered[l.Session] {
 				if _, ok := s.goneAt[l.Session]; !ok {
 					s.goneAt[l.Session] = now
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// Projects gives the names of the projects in the state directory.
+func (s *Service) Projects() ([]string, error) {
+	entries, err := os.ReadDir(s.stateDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() && projectName.MatchString(e.Name()) {
+			if _, err := os.Stat(filepath.Join(s.stateDir, e.Name(), configPath)); err == nil {
+				out = append(out, e.Name())
+			}
+		}
+	}
+	return out, nil
+}
+
+// SyncAll gives the complete list of the registered sessions of all projects (happiest-proxy sends it when it
+// connects to the service, also after a restart of the proxy). Each lease of a session that is not on the list gets
+// the grace time.
+func (s *Service) SyncAll(sessions []string) error {
+	projects, err := s.Projects()
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	s.registered = map[string]bool{}
+	for _, id := range sessions {
+		if id != "" {
+			s.registered[id] = true
+			delete(s.goneAt, id)
+		}
+	}
+	for _, p := range projects {
+		st, err := s.open(p)
+		if err != nil {
+			return err
+		}
+		for _, t := range st.tasks {
+			for _, l := range []*Lease{t.Lease, t.ReviewLease} {
+				if l != nil && !s.registered[l.Session] {
+					if _, ok := s.goneAt[l.Session]; !ok {
+						s.goneAt[l.Session] = now
+					}
 				}
 			}
 		}

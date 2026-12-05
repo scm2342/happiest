@@ -43,6 +43,9 @@ func main() {
 	var tools pathList
 	flag.Var(&tools, "mcp-allow-tool", "an MCP tool that a session may call (repeat; default: change_title)")
 	allTools := flag.Bool("mcp-all-tools", false, "permit all MCP tools (also the tools that reach other sessions)")
+	var roleTools pathList
+	flag.Var(&roleTools, "mcp-role-tool", "an MCP tool of Happier that a session with a role of the work funnel may call (repeat; default: change_title)")
+	flag.StringVar(&funnelSocket, "funnel-socket", "", "the session socket of happiest-funnel (plan 06); empty: no routes /funnel/")
 	status := flag.Bool("status", false, "print GET /status of the running proxy (for `happiest login`) and exit")
 	flag.Parse()
 	if *status {
@@ -79,6 +82,13 @@ func main() {
 			mcpTools[t] = true
 		}
 	}
+	if len(roleTools) == 0 {
+		roleTools = append(roleTools, proxy.DefaultMCPTools...)
+	}
+	roleMCPTools = map[string]bool{}
+	for _, t := range roleTools {
+		roleMCPTools[t] = true
+	}
 	mx := metrics.New(map[string]string{"user": os.Getenv("HAPPIEST_USER")})
 	model.Metrics = mx
 	if git != nil {
@@ -93,6 +103,12 @@ func main() {
 // mcpTools are the MCP tools of --mcp-allow-tool; nil with --mcp-all-tools.
 var mcpTools map[string]bool
 
+// roleMCPTools are the tools of --mcp-role-tool; funnelSocket is --funnel-socket.
+var (
+	roleMCPTools map[string]bool
+	funnelSocket string
+)
+
 type pathList []string
 
 func (p *pathList) String() string     { return strings.Join(*p, ",") }
@@ -106,7 +122,15 @@ func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pa
 	reg := proxy.NewRegistry(log)
 	reg.Metrics = mx
 	reg.MCPTools = mcpTools
+	reg.RoleMCPTools = roleMCPTools
 	model.Registry = reg
+	var fl *proxy.Funnel
+	if funnelSocket != "" {
+		fl = &proxy.Funnel{Socket: funnelSocket, User: os.Getenv("HAPPIEST_USER"), Registry: reg, Log: log, Metrics: mx}
+		fl.Attach()
+		go fl.Run(ctx)
+		mx.Counter("happiest_funnel_requests_total", "Requests of session pods to /funnel, by route and result.")
+	}
 	mx.Counter("happiest_model_requests_total", "Requests of session pods to /model, by result (an HTTP status of the upstream, or the reason of a refusal).")
 	mx.Counter("happiest_git_requests_total", "Requests of session pods to /git, by host and result.")
 	mx.Counter("happiest_mcp_requests_total", "Requests of session pods to /mcp, by result.")
@@ -162,7 +186,7 @@ func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pa
 		go rp.Run(ctx)
 	}
 
-	srv := &http.Server{Addr: listen, Handler: proxy.HandlerWithGit(reg, model, git, log), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: listen, Handler: proxy.HandlerAll(reg, model, git, fl, log), ReadHeaderTimeout: 10 * time.Second}
 	// The port for the portal is separate: the NetworkPolicy admits only the portal to it, and only session pods to
 	// the other port.
 	var portal *http.Server

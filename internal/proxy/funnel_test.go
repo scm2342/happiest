@@ -1,0 +1,302 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/scm2342/happiest/internal/funnel"
+	"github.com/scm2342/happiest/internal/funnelsrv"
+)
+
+// funnelEnv is a registry, a real happiest-funnel on a Unix socket, and the routes of the proxy.
+type funnelEnv struct {
+	t     *testing.T
+	reg   *Registry
+	sock  string
+	svc   *funnel.Service
+	srv   *httptest.Server
+	human funnel.Caller
+}
+
+func newFunnelEnv(t *testing.T) *funnelEnv {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	reg, sock := startRegistry(t)
+	dir := t.TempDir()
+	svc := funnel.New(filepath.Join(dir, "state"), nil)
+	human := funnel.Caller{User: "u", Session: "terminal", Role: funnel.RoleHuman, Project: "p1"}
+	if err := svc.Init(human, "p1", "u"); err != nil {
+		t.Fatal(err)
+	}
+	fs := &funnelsrv.Server{Svc: svc, Log: quiet()}
+	fsock := filepath.Join(dir, "funnel.sock")
+	l, err := net.Listen("unix", fsock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := &http.Server{Handler: fs.SessionHandler()}
+	go func() { _ = hs.Serve(l) }()
+	t.Cleanup(func() { hs.Close() })
+	fl := &Funnel{Socket: fsock, User: "u", Registry: reg, Log: quiet(), SyncEvery: 50 * time.Millisecond}
+	fl.Attach()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go fl.Run(ctx)
+	srv := httptest.NewServer(HandlerAll(reg, nil, nil, fl, quiet()))
+	t.Cleanup(srv.Close)
+	return &funnelEnv{t: t, reg: reg, sock: sock, svc: svc, srv: srv, human: human}
+}
+
+func (e *funnelEnv) register(id, role string) *Lease {
+	e.t.Helper()
+	l, err := Register(e.sock, Registration{Key: "k-" + id, ID: id, Pod: "hl-u-" + id, Role: role, Project: "p1"})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { l.Close() })
+	return l
+}
+
+func (e *funnelEnv) post(path, token string, body any, headers map[string]string) (int, string) {
+	e.t.Helper()
+	data, _ := json.Marshal(body)
+	req, _ := http.NewRequest("POST", e.srv.URL+path, bytes.NewReader(data))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set(SessionHeader, token)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+// tool calls an MCP tool and gives the text of the result and isError.
+func (e *funnelEnv) tool(token, name string, args any, headers map[string]string) (string, bool) {
+	e.t.Helper()
+	code, body := e.post("/funnel/mcp", token, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": name, "arguments": args}}, headers)
+	if code != 200 {
+		e.t.Fatalf("%s: HTTP %d %s", name, code, body)
+	}
+	var r struct {
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+			IsError bool `json:"isError"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(body), &r); err != nil || len(r.Result.Content) == 0 {
+		e.t.Fatalf("%s: %s", name, body)
+	}
+	return r.Result.Content[0].Text, r.Result.IsError
+}
+
+func (e *funnelEnv) ready(title, role string) string {
+	e.t.Helper()
+	task, err := e.svc.CreateTask(e.human, funnel.TaskSpec{Title: title, Role: role, Acceptance: []string{"ok"}})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := e.svc.MarkReady(e.human, task.ID, nil); err != nil {
+		e.t.Fatal(err)
+	}
+	return task.ID
+}
+
+func TestFunnelRoutes(t *testing.T) {
+	e := newFunnelEnv(t)
+	t1 := e.ready("first", funnel.RoleImplementer)
+	t2 := e.ready("second", funnel.RoleImplementer)
+	impl := e.register("S-impl", funnel.RoleImplementer)
+	ver := e.register("S-ver", funnel.RoleVerifier)
+	plain := e.register("S-plain", "")
+
+	// tools/list: only the tools of the role.
+	_, body := e.post("/funnel/mcp", impl.Token, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, nil)
+	if !strings.Contains(body, `"next_item"`) || strings.Contains(body, `"approve"`) || strings.Contains(body, `"answer"`) {
+		t.Fatalf("tools of the implementer: %s", body)
+	}
+
+	// Claim, heartbeat, a blocking ask parks the first task and gives the second.
+	text, isErr := e.tool(impl.Token, "next_item", map[string]any{}, nil)
+	if isErr || !strings.Contains(text, t1) {
+		t.Fatalf("next_item: %s", text)
+	}
+	if text, isErr = e.tool(impl.Token, "heartbeat", map[string]any{"task": t1}, nil); isErr {
+		t.Fatalf("heartbeat: %s", text)
+	}
+	text, isErr = e.tool(impl.Token, "ask", map[string]any{"item": t1, "question": "which?", "options": []string{"a", "b"},
+		"guess": "a", "blocking": true}, nil)
+	if isErr || !strings.Contains(text, t2) {
+		t.Fatalf("blocking ask did not give the second task: %s", text)
+	}
+	if text, isErr = e.tool(impl.Token, "heartbeat", map[string]any{"task": t2}, nil); isErr {
+		t.Fatalf("heartbeat t2: %s", text)
+	}
+	if text, isErr = e.tool(impl.Token, "submit", map[string]any{"task": t2, "branch": "happiest/" + t2,
+		"commit": "abc1234def", "tests": "go test ok"}, nil); isErr {
+		t.Fatalf("submit: %s", text)
+	}
+	// A tool outside the `may` list is refused by the service.
+	if text, isErr = e.tool(impl.Token, "approve", map[string]any{"task": t2, "commit": "abc1234def"}, nil); !isErr ||
+		!strings.Contains(text, "refused") {
+		t.Fatalf("approve of an implementer: %v %s", isErr, text)
+	}
+	// Forged identity headers do not change the role.
+	if text, isErr = e.tool(impl.Token, "approve", map[string]any{"task": t2, "commit": "abc1234def"},
+		map[string]string{funnel.HeaderRole: "verifier", funnel.HeaderSession: "S-ver", "x-happiest-role": "human"}); !isErr {
+		t.Fatalf("a forged role was accepted: %s", text)
+	}
+	// The verifier approves and integrates.
+	if text, isErr = e.tool(ver.Token, "next_item", map[string]any{}, nil); isErr || !strings.Contains(text, t2) {
+		t.Fatalf("verifier next_item: %s", text)
+	}
+	if text, isErr = e.tool(ver.Token, "approve", map[string]any{"task": t2, "commit": "abc1234def"}, nil); isErr {
+		t.Fatalf("approve: %s", text)
+	}
+	if text, isErr = e.tool(ver.Token, "integrated", map[string]any{"task": t2, "commit": "fff0000aaa"}, nil); isErr {
+		t.Fatalf("integrated: %s", text)
+	}
+	v, err := e.svc.GetItem(e.human, t2)
+	if err != nil || v.(funnel.Task).State != funnel.StateDone {
+		t.Fatalf("t2 is not done: %+v %v", v, err)
+	}
+
+	// A session without a role gets no MCP server, and an empty hook answer.
+	if code, _ := e.post("/funnel/mcp", plain.Token, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+		nil); code != http.StatusForbidden {
+		t.Fatalf("a session without a role reached the MCP server: %d", code)
+	}
+	if code, body := e.post("/funnel/hook/Stop", plain.Token, map[string]any{}, nil); code != 200 ||
+		strings.TrimSpace(body) != "{}" {
+		t.Fatalf("hook of a session without a role: %d %s", code, body)
+	}
+	// No token, a wrong token.
+	if code, _ := e.post("/funnel/mcp", "", map[string]any{}, nil); code != http.StatusForbidden {
+		t.Fatalf("no token: %d", code)
+	}
+	if code, _ := e.post("/funnel/hook/Stop", "bogus", map[string]any{}, nil); code != http.StatusForbidden {
+		t.Fatalf("a wrong token: %d", code)
+	}
+
+	// The hooks of a session with a role.
+	_, body = e.post("/funnel/hook/SessionStart", impl.Token, map[string]any{}, nil)
+	if !strings.Contains(body, "additionalContext") || !strings.Contains(body, "implementer") {
+		t.Fatalf("SessionStart: %s", body)
+	}
+	_, body = e.post("/funnel/hook/Stop", ver.Token, map[string]any{}, nil)
+	if strings.Contains(body, "block") {
+		t.Fatalf("Stop of a verifier without work: %s", body)
+	}
+}
+
+func TestFunnelRegistration(t *testing.T) {
+	e := newFunnelEnv(t)
+	if _, err := Register(e.sock, Registration{Key: "k1", ID: "S1", Pod: "hl-u-1", Role: "human"}); err == nil {
+		t.Fatal("a session with the role human was registered")
+	}
+	if _, err := Register(e.sock, Registration{Key: "k2", ID: "S2", Pod: "hl-u-2", Role: "boss"}); err == nil {
+		t.Fatal("an unknown role was registered")
+	}
+	if _, err := Register(e.sock, Registration{Key: "k3", ID: "S3", Pod: "hl-u-3", Credential: "api-key"}); err == nil {
+		t.Fatal("the credential kind api-key was registered (step F2b)")
+	}
+	probe := e.register("", funnel.RoleImplementer) // a capability probe: no role
+	if code, _ := e.post("/funnel/mcp", probe.Token, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+		nil); code != http.StatusForbidden {
+		t.Fatalf("a probe reached the MCP server: %d", code)
+	}
+}
+
+func TestFunnelLeaseAfterProxyRestart(t *testing.T) {
+	e := newFunnelEnv(t)
+	t1 := e.ready("first", funnel.RoleImplementer)
+	impl := e.register("S-impl", funnel.RoleImplementer)
+	if text, isErr := e.tool(impl.Token, "next_item", map[string]any{}, nil); isErr || !strings.Contains(text, t1) {
+		t.Fatalf("next_item: %s", text)
+	}
+	// The registration goes away (as when the proxy restarts): the service gets "gone", or the next sync.
+	impl.Close()
+	waitFor(t, func() bool { return len(e.reg.SessionIDs()) == 0 })
+	time.Sleep(200 * time.Millisecond) // the event and a sync reach the service
+	if err := e.svc.SyncAll(e.reg.SessionIDs()); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := e.svc.GetItem(e.human, t1)
+	if v.(funnel.Task).Lease == nil {
+		t.Fatal("the lease ended at once; it must get the grace time")
+	}
+}
+
+func TestRoleMCPTools(t *testing.T) {
+	reg, sock := startRegistry(t)
+	reg.MCPTools = map[string]bool{"change_title": true, "session_spawn_new": true}
+	reg.RoleMCPTools = map[string]bool{"change_title": true}
+	var got []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, string(b))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}`))
+	}))
+	defer upstream.Close()
+	_, port, _ := net.SplitHostPort(strings.TrimPrefix(upstream.URL, "http://"))
+	srv := httptest.NewServer(Handler(reg, nil, quiet()))
+	defer srv.Close()
+	call := func(l *Lease, key, tool string) string {
+		if err := l.PermitPort(atoi(port)); err != nil {
+			t.Fatal(err)
+		}
+		body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tool + `"}}`
+		req, _ := http.NewRequest("POST", srv.URL+"/mcp/"+key+"/"+port+"/", strings.NewReader(body))
+		req.Header.Set(SessionHeader, l.Token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	plain, _ := Register(sock, Registration{Key: "kp", ID: "SP", Pod: "hl-u-p"})
+	defer plain.Close()
+	role, _ := Register(sock, Registration{Key: "kr", ID: "SR", Pod: "hl-u-r", Role: funnel.RoleImplementer})
+	defer role.Close()
+	if out := call(plain, "kp", "session_spawn_new"); strings.Contains(out, "not permitted") {
+		t.Fatalf("a session without a role: %s", out)
+	}
+	if out := call(role, "kr", "session_spawn_new"); !strings.Contains(out, "not permitted") {
+		t.Fatalf("a session with a role called session_spawn_new: %s", out)
+	}
+	if out := call(role, "kr", "change_title"); strings.Contains(out, "not permitted") {
+		t.Fatalf("a session with a role cannot change its title: %s", out)
+	}
+}
+
+func atoi(s string) int {
+	n := 0
+	for _, c := range s {
+		n = n*10 + int(c-'0')
+	}
+	return n
+}

@@ -51,6 +51,9 @@ type Options struct {
 	GitHosts []proxy.GitHost
 	// GitName and GitEmail are the author of the commits of the session.
 	GitName, GitEmail string
+	// Role is the role of the work funnel (HAPPIEST_FUNNEL_ROLE of the backend entry; plan 06); empty: no role.
+	// Project is the workspace of the session. With a role, the session gets the MCP server "funnel".
+	Role, Project string
 	// StopTimeout limits the removal of the sandbox (Happier sends SIGKILL about 1 s after SIGTERM).
 	StopTimeout time.Duration
 	Log         *slog.Logger
@@ -109,6 +112,9 @@ func Run(ctx context.Context, o Options, stdin io.Reader, stdout io.Writer) (int
 		HeaderValue: token,
 		OnPort:      lease.PermitPort,
 	}
+	if o.Role != "" && !s.Probe {
+		rw.Add = []map[string]any{FunnelServer(o.ProxyURL, token)}
+	}
 
 	var once sync.Once
 	done := make(chan error, 2)
@@ -162,12 +168,24 @@ func register(o Options) (Lease, string, error) {
 		return nil, "", errors.New("launch: no registrar")
 	}
 	reg := proxy.Registration{Key: o.Session.Key(), ID: o.Session.ID, Pod: o.Session.PodName(), ClaudeToken: o.ClaudeToken,
-		GitTokens: o.GitTokens}
+		GitTokens: o.GitTokens, Project: o.Project, Credential: "subscription"}
+	if !o.Session.Probe {
+		reg.Role = o.Role
+	} else {
+		reg.ID = ""
+	}
 	l, err := o.Register(reg)
 	if err != nil {
 		return nil, "", err
 	}
 	return l, l.TokenValue(), nil
+}
+
+// FunnelServer is the MCP server "funnel" of a session with a role (plan 06): HTTP, through happiest-proxy, with
+// the session token.
+func FunnelServer(proxyURL, token string) map[string]any {
+	return map[string]any{"type": "http", "name": "funnel", "url": proxyURL + "/funnel/mcp",
+		"headers": []any{map[string]any{"name": proxy.SessionHeader, "value": token}}}
 }
 
 // NixClaim gives the PVC of the /nix store for the session pod (plan 02, "Environments"). The store hides the /nix of

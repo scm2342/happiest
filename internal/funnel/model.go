@@ -21,6 +21,19 @@ const (
 	RoleHuman       = "human"
 )
 
+// The headers that happiest-proxy sets on each request of a session to the service (plan 06, "The service"). The
+// proxy deletes each of them from the request of the session first; the service trusts them because only the proxy
+// reaches its session socket.
+const (
+	HeaderUser    = "X-Happiest-User"
+	HeaderSession = "X-Happiest-Session-Id"
+	HeaderRole    = "X-Happiest-Role"
+	HeaderProject = "X-Happiest-Project"
+)
+
+// SessionRoles are the roles that a session can have (the role human is the user, never a session).
+var SessionRoles = []string{RoleSpec, RoleImplementer, RoleVerifier, RoleInbox}
+
 // WorkerRoles are the roles that take tasks with next_item.
 var WorkerRoles = []string{RoleSpec, RoleImplementer, RoleVerifier}
 

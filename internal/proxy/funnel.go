@@ -1,0 +1,203 @@
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/scm2342/happiest/internal/funnel"
+	"github.com/scm2342/happiest/internal/metrics"
+)
+
+// Funnel is the part of happiest-proxy for the work funnel (plan 06, ADR-0016): the routes /funnel/mcp and
+// /funnel/hook/<event> to the session socket of happiest-funnel, and the events of the registry for its leases.
+//
+// The proxy checks the session token, deletes each identity header of the request, and sets the user, the
+// session, the role and the project from the registry. A session without a role gets no MCP server (403) and an
+// empty answer to a hook.
+type Funnel struct {
+	Socket   string
+	User     string
+	Registry *Registry
+	Log      *slog.Logger
+	Metrics  *metrics.Registry
+	// SyncEvery is the interval of the full list of the sessions (0: 30 s). The proxy also sends it at the start and
+	// after each failed event: then a restarted service gets the list again.
+	SyncEvery time.Duration
+
+	once   sync.Once
+	events chan funnelEvent
+	client *http.Client
+}
+
+type funnelEvent struct {
+	what    string // registered, gone
+	session string
+}
+
+func (f *Funnel) init() {
+	f.once.Do(func() {
+		f.events = make(chan funnelEvent, 256)
+		f.client = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", f.Socket)
+			}}}
+	})
+}
+
+// Attach sets the callbacks of the registry.
+func (f *Funnel) Attach() {
+	f.init()
+	f.Registry.OnRegister = func(e *Entry) { f.queue("registered", e.ID) }
+	f.Registry.OnUnregister = func(e *Entry) { f.queue("gone", e.ID) }
+}
+
+func (f *Funnel) queue(what, session string) {
+	select {
+	case f.events <- funnelEvent{what, session}:
+	default:
+		f.Log.Warn("funnel: event queue full; the next sync gives the list", "event", what, "session", session)
+	}
+}
+
+func (f *Funnel) post(path string, body any) error {
+	data, _ := json.Marshal(body)
+	resp, err := f.client.Post("http://happiest-funnel"+path, "application/json", bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func (f *Funnel) sync() error {
+	ids := f.Registry.SessionIDs()
+	if ids == nil {
+		ids = []string{}
+	}
+	return f.post("/sessions/sync", map[string]any{"sessions": ids})
+}
+
+// Run sends the events and the list of the sessions to the service until ctx ends.
+func (f *Funnel) Run(ctx context.Context) {
+	f.init()
+	every := f.SyncEvery
+	if every <= 0 {
+		every = 30 * time.Second
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	retry := time.NewTicker(2 * time.Second)
+	defer retry.Stop()
+	needSync := true
+	for {
+		if needSync {
+			if err := f.sync(); err != nil {
+				f.Log.Debug("funnel: sync", "err", err)
+			} else {
+				needSync = false
+				f.Log.Info("funnel: sessions synced")
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case ev := <-f.events:
+			if err := f.post("/sessions/"+ev.what, map[string]string{"session": ev.session}); err != nil {
+				f.Log.Warn("funnel: event", "event", ev.what, "session", ev.session, "err", err)
+				needSync = true
+			}
+		case <-t.C:
+			needSync = true
+		case <-retry.C:
+		}
+	}
+}
+
+// entry gives the registered session of a request, or answers 403.
+func (f *Funnel) entry(w http.ResponseWriter, r *http.Request, route string) (*Entry, bool) {
+	token := r.Header.Get(SessionHeader)
+	e, ok := f.Registry.Lookup(token)
+	if token == "" || !ok {
+		f.Metrics.Inc("happiest_funnel_requests_total", "route", route, "result", "refused")
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return nil, false
+	}
+	return e, true
+}
+
+func (f *Funnel) serveMCP(w http.ResponseWriter, r *http.Request) {
+	e, ok := f.entry(w, r, "mcp")
+	if !ok {
+		return
+	}
+	if e.Role == "" || e.ID == "" {
+		f.Metrics.Inc("happiest_funnel_requests_total", "route", "mcp", "result", "no_role")
+		http.Error(w, "happiest: this session has no role of the work funnel", http.StatusForbidden)
+		return
+	}
+	f.forward(w, r, e, "/mcp", "mcp")
+}
+
+func (f *Funnel) serveHook(w http.ResponseWriter, r *http.Request) {
+	e, ok := f.entry(w, r, "hook")
+	if !ok {
+		return
+	}
+	if e.Role == "" || e.ID == "" {
+		// A session without a role: no context, and the stop is permitted.
+		f.Metrics.Inc("happiest_funnel_requests_total", "route", "hook", "result", "no_role")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{}\n"))
+		return
+	}
+	f.forward(w, r, e, "/hook/"+url.PathEscape(r.PathValue("event")), "hook")
+}
+
+// forward sends the request to the session socket of the service, with the identity of the registry.
+func (f *Funnel) forward(w http.ResponseWriter, r *http.Request, e *Entry, path, route string) {
+	f.init()
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.URL.Scheme = "http"
+			pr.Out.URL.Host = "happiest-funnel"
+			pr.Out.URL.Path = path
+			pr.Out.URL.RawPath = ""
+			pr.Out.URL.RawQuery = ""
+			pr.Out.Host = "happiest-funnel"
+			for k := range pr.Out.Header {
+				if strings.HasPrefix(http.CanonicalHeaderKey(k), "X-Happiest-") {
+					pr.Out.Header.Del(k)
+				}
+			}
+			pr.Out.Header.Del("Authorization")
+			pr.Out.Header.Set(funnel.HeaderUser, f.User)
+			pr.Out.Header.Set(funnel.HeaderSession, e.ID)
+			pr.Out.Header.Set(funnel.HeaderRole, e.Role)
+			pr.Out.Header.Set(funnel.HeaderProject, e.Project)
+		},
+		Transport: f.client.Transport,
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			f.Log.Warn("funnel: service", "err", err)
+			f.Metrics.Inc("happiest_funnel_requests_total", "route", route, "result", "unavailable")
+			http.Error(w, "happiest: the work funnel is not available", http.StatusBadGateway)
+		},
+		FlushInterval: -1,
+	}
+	f.Metrics.Inc("happiest_funnel_requests_total", "route", route, "result", "ok")
+	rp.ServeHTTP(w, r)
+}

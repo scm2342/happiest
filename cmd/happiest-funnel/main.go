@@ -1,7 +1,9 @@
-// happiest-funnel is the work funnel of happiest (plan 06, ADR-0016). In step F1 it is the command of the user in the
-// terminal of the daemon pod; it works on the state directory directly. The service for the sessions (the sockets,
-// the MCP server, the hooks) comes in step F2 and uses the same operations.
+// happiest-funnel is the work funnel of happiest (plan 06, ADR-0016). `serve` runs the service: the session socket
+// for happiest-proxy (the MCP server and the hooks of the sessions) and the local socket for trusted local clients.
+// The other commands are the commands of the user in the terminal of the daemon pod. They use the local socket when
+// it exists; else they work on the state directory directly (only while no service runs: the service holds a lock).
 //
+//	happiest-funnel serve [--session-socket PATH] [--local-socket PATH] [--sweep 30s]
 //	happiest-funnel init PROJECT [--owner USER]
 //	happiest-funnel config get [KEY] | config set KEY VALUE
 //	happiest-funnel create task --title T [--role R] [--release R] [--priority N] [--accept A]… [--depends ID]… …
@@ -17,24 +19,32 @@
 //	happiest-funnel roadmap
 //
 // Environment: HAPPIEST_FUNNEL_STATE (the state directory, default /var/lib/happiest-funnel), HAPPIEST_FUNNEL_PROJECT
-// (the project when --project is not given), HAPPIEST_USER (the user, default the owner of the project).
+// (the project when --project is not given), HAPPIEST_USER (the user, default the owner of the project),
+// HAPPIEST_FUNNEL_SOCKET (the local socket, default /run/happiest/funnel-local.sock).
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"os/signal"
 	"sort"
 	"strings"
+	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"github.com/scm2342/happiest/internal/funnel"
+	"github.com/scm2342/happiest/internal/funnelsrv"
 )
 
-const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--json] COMMAND …
+const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket PATH] [--json] COMMAND …
+  serve [--session-socket P] [--local-socket P] [--sweep D]   run the service
   init PROJECT [--owner USER]          make a project (its state repository)
   config get [KEY]                     show the configuration, or one key (dotted, for example roles.verifier)
   config set KEY VALUE                 change one key (VALUE is JSON, or a string)
@@ -75,11 +85,50 @@ func env(name, def string) string {
 	return def
 }
 
+// backend runs one tool as the user: through the local socket of the service, or on the state directory.
+type backend interface {
+	call(tool string, args any, out any) error
+}
+
+type direct struct {
+	svc *funnel.Service
+	c   funnel.Caller
+}
+
+func (d direct) call(tool string, args any, out any) error {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	v, err := d.svc.Dispatch(d.c, tool, raw)
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, out)
+}
+
+type remote struct {
+	cl            funnelsrv.Client
+	project, user string
+}
+
+func (r remote) call(tool string, args any, out any) error {
+	return r.cl.Call(r.project, r.user, tool, args, out)
+}
+
 func run(args []string, out io.Writer) error {
 	g := flag.NewFlagSet("happiest-funnel", flag.ContinueOnError)
 	g.SetOutput(io.Discard)
 	state := g.String("state", env("HAPPIEST_FUNNEL_STATE", "/var/lib/happiest-funnel"), "")
 	project := g.String("project", os.Getenv("HAPPIEST_FUNNEL_PROJECT"), "")
+	socket := g.String("socket", env("HAPPIEST_FUNNEL_SOCKET", "/run/happiest/funnel-local.sock"), "")
 	asJSON := g.Bool("json", false, "")
 	if err := g.Parse(args); err != nil {
 		return fmt.Errorf("%w: %v", errUsage, err)
@@ -88,14 +137,27 @@ func run(args []string, out io.Writer) error {
 	if len(rest) == 0 {
 		return errUsage
 	}
-	svc := funnel.New(*state, nil)
-	c := funnel.Caller{User: os.Getenv("HAPPIEST_USER"), Session: "terminal", Role: funnel.RoleHuman, Project: *project}
 	cmd, rest := rest[0], rest[1:]
+	if cmd == "serve" {
+		return serve(*state, *socket, rest)
+	}
+	c := funnel.Caller{User: os.Getenv("HAPPIEST_USER"), Session: "terminal", Role: funnel.RoleHuman, Project: *project}
 	if cmd != "init" && c.Project == "" {
 		return errors.New("no project: give --project or HAPPIEST_FUNNEL_PROJECT")
 	}
 	if c.User == "" {
 		c.User = "user"
+	}
+	var be backend
+	if fi, err := os.Stat(*socket); err == nil && fi.Mode()&os.ModeSocket != 0 {
+		be = remote{cl: funnelsrv.Client{Socket: *socket}, project: c.Project, user: c.User}
+	} else {
+		lock, err := funnelsrv.Lock(*state)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+		be = direct{svc: funnel.New(*state, nil), c: c}
 	}
 	p := printer{out: out, json: *asJSON}
 	switch cmd {
@@ -108,15 +170,15 @@ func run(args []string, out io.Writer) error {
 		if *owner == "" {
 			return errors.New("init needs --owner or HAPPIEST_USER")
 		}
-		if err := svc.Init(c, f.Arg(0), *owner); err != nil {
+		if err := be.call(funnel.OpInit, funnel.Args{Project: f.Arg(0), Owner: *owner}, nil); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "project %s made in %s\n", f.Arg(0), *state)
+		fmt.Fprintf(out, "project %s made\n", f.Arg(0))
 		return nil
 	case "config":
-		return configCmd(svc, c, rest, out)
+		return configCmd(be, rest, out)
 	case "create":
-		return createCmd(svc, c, rest, p)
+		return createCmd(be, rest, p)
 	case "update":
 		if len(rest) < 2 {
 			return errUsage
@@ -129,24 +191,24 @@ func run(args []string, out io.Writer) error {
 			}
 			fields[k] = v
 		}
-		if _, err := svc.UpdateItem(c, rest[0], fields); err != nil {
+		if err := be.call(funnel.OpUpdateItem, funnel.Args{ID: rest[0], Fields: fields}, nil); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, "changed", rest[0])
 		return nil
 	case "list":
 		f := flag.NewFlagSet("list", flag.ContinueOnError)
-		var flt funnel.Filter
-		f.StringVar(&flt.Type, "type", "", "")
-		f.StringVar(&flt.State, "state", "", "")
-		f.StringVar(&flt.Release, "release", "", "")
-		f.StringVar(&flt.Role, "role", "", "")
-		f.StringVar(&flt.Kind, "kind", "", "")
+		var a funnel.Args
+		f.StringVar(&a.Type, "type", "", "")
+		f.StringVar(&a.State, "state", "", "")
+		f.StringVar(&a.Release, "release", "", "")
+		f.StringVar(&a.Role, "role", "", "")
+		f.StringVar(&a.Kind, "kind", "", "")
 		if err := parse(f, rest, 0); err != nil {
 			return err
 		}
-		items, err := svc.ListItems(c, flt)
-		if err != nil {
+		var items funnel.Items
+		if err := be.call(funnel.OpListItems, a, &items); err != nil {
 			return err
 		}
 		return p.items(items)
@@ -154,8 +216,8 @@ func run(args []string, out io.Writer) error {
 		if len(rest) != 1 {
 			return errUsage
 		}
-		v, err := svc.GetItem(c, rest[0])
-		if err != nil {
+		var v json.RawMessage
+		if err := be.call(funnel.OpGetItem, funnel.Args{ID: rest[0]}, &v); err != nil {
 			return err
 		}
 		return p.raw(v)
@@ -174,14 +236,14 @@ func run(args []string, out io.Writer) error {
 			}
 			status[k] = v
 		}
-		if err := svc.MarkReady(c, f.Arg(0), status); err != nil {
+		if err := be.call(funnel.OpMarkReady, funnel.Args{ID: f.Arg(0), ADRs: status}, nil); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, f.Arg(0), "is ready")
 		return nil
 	case "inbox":
-		in, err := svc.Inbox(c)
-		if err != nil {
+		var in funnel.Inbox
+		if err := be.call(funnel.OpInbox, funnel.Args{}, &in); err != nil {
 			return err
 		}
 		return p.inbox(in)
@@ -192,11 +254,11 @@ func run(args []string, out io.Writer) error {
 		var err error
 		switch cmd {
 		case "answer":
-			err = svc.Answer(c, rest[0], rest[1])
+			err = be.call(funnel.OpAnswer, funnel.Args{ID: rest[0], Text: rest[1]}, nil)
 		case "complete":
-			err = svc.Complete(c, rest[0], rest[1])
+			err = be.call(funnel.OpComplete, funnel.Args{ID: rest[0], Result: rest[1]}, nil)
 		case "cancel":
-			err = svc.Cancel(c, rest[0], rest[1])
+			err = be.call(funnel.OpCancel, funnel.Args{ID: rest[0], Reason: rest[1]}, nil)
 		}
 		if err != nil {
 			return err
@@ -204,13 +266,34 @@ func run(args []string, out io.Writer) error {
 		fmt.Fprintln(out, cmd, rest[0], "done")
 		return nil
 	case "roadmap":
-		rm, err := svc.Roadmap(c)
-		if err != nil {
+		var rm []funnel.ReleaseView
+		if err := be.call(funnel.OpRoadmap, funnel.Args{}, &rm); err != nil {
 			return err
 		}
 		return p.roadmap(rm)
 	}
 	return fmt.Errorf("%w: unknown command %q", errUsage, cmd)
+}
+
+// serve runs the service until SIGTERM or SIGINT.
+func serve(state, localDefault string, rest []string) error {
+	f := flag.NewFlagSet("serve", flag.ContinueOnError)
+	sessionSocket := f.String("session-socket", "/run/happiest/funnel.sock", "")
+	localSocket := f.String("local-socket", localDefault, "")
+	sweep := f.Duration("sweep", 30*time.Second, "")
+	if err := parse(f, rest, 0); err != nil {
+		return err
+	}
+	lock, err := funnelsrv.Lock(state)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil)).With("component", "happiest-funnel")
+	srv := &funnelsrv.Server{Svc: funnel.New(state, nil), Log: log, SweepEvery: *sweep}
+	return srv.Run(ctx, *sessionSocket, *localSocket)
 }
 
 // parse parses the flags of a command, also flags after the arguments, and checks the number of arguments.
@@ -234,21 +317,23 @@ func parse(f *flag.FlagSet, args []string, nargs int) error {
 	return f.Parse(pos)
 }
 
-func configCmd(svc *funnel.Service, c funnel.Caller, rest []string, out io.Writer) error {
+func configCmd(be backend, rest []string, out io.Writer) error {
 	switch {
 	case len(rest) >= 1 && len(rest) <= 2 && rest[0] == "get":
 		key := ""
 		if len(rest) == 2 {
 			key = rest[1]
 		}
-		v, err := svc.ConfigGet(c, key)
-		if err != nil {
+		var v struct {
+			Value string `json:"value"`
+		}
+		if err := be.call(funnel.OpConfigGet, funnel.Args{Key: key}, &v); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, v)
+		fmt.Fprintln(out, v.Value)
 		return nil
 	case len(rest) == 3 && rest[0] == "set":
-		if err := svc.ConfigSet(c, rest[1], rest[2]); err != nil {
+		if err := be.call(funnel.OpConfigSet, funnel.Args{Key: rest[1], Value: rest[2]}, nil); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, "set", rest[1])
@@ -257,14 +342,37 @@ func configCmd(svc *funnel.Service, c funnel.Caller, rest []string, out io.Write
 	return errUsage
 }
 
-func createCmd(svc *funnel.Service, c funnel.Caller, rest []string, p printer) error {
+// createArgs is the argument of create_item ("adrs" is a list there).
+type createArgs struct {
+	Type       string   `json:"type"`
+	Title      string   `json:"title,omitempty"`
+	Body       string   `json:"body,omitempty"`
+	Kind       string   `json:"kind,omitempty"`
+	Role       string   `json:"role,omitempty"`
+	Release    string   `json:"release,omitempty"`
+	Priority   int      `json:"priority,omitempty"`
+	Severity   string   `json:"severity,omitempty"`
+	Parent     string   `json:"parent,omitempty"`
+	DependsOn  []string `json:"depends_on,omitempty"`
+	Acceptance []string `json:"acceptance,omitempty"`
+	ADRs       []string `json:"adrs,omitempty"`
+	Checks     []string `json:"checks,omitempty"`
+	Aliases    []string `json:"aliases,omitempty"`
+	Base       string   `json:"base,omitempty"`
+	Target     string   `json:"target,omitempty"`
+	Name       string   `json:"name,omitempty"`
+	Order      int      `json:"order,omitempty"`
+	RelBranch  string   `json:"release_branch,omitempty"`
+}
+
+func createCmd(be backend, rest []string, p printer) error {
 	if len(rest) == 0 {
 		return errUsage
 	}
 	switch rest[0] {
 	case "task":
 		f := flag.NewFlagSet("create task", flag.ContinueOnError)
-		var s funnel.TaskSpec
+		s := createArgs{Type: funnel.TypeTask}
 		var acc, deps, adrs, checks, aliases multi
 		f.StringVar(&s.Title, "title", "", "")
 		f.StringVar(&s.Body, "body", "", "")
@@ -285,27 +393,27 @@ func createCmd(svc *funnel.Service, c funnel.Caller, rest []string, p printer) e
 			return err
 		}
 		s.Acceptance, s.DependsOn, s.ADRs, s.Checks, s.Aliases = acc, deps, adrs, checks, aliases
-		task, err := svc.CreateTask(c, s)
-		if err != nil {
+		var task funnel.Task
+		if err := be.call(funnel.OpCreateItem, s, &task); err != nil {
 			return err
 		}
 		return p.made(task.ID, task)
 	case "release":
 		f := flag.NewFlagSet("create release", flag.ContinueOnError)
-		var s funnel.ReleaseSpec
+		s := createArgs{Type: funnel.TypeRelease}
 		var aliases multi
 		f.StringVar(&s.Name, "name", "", "")
 		f.IntVar(&s.Order, "order", 0, "")
 		f.StringVar(&s.Target, "target", "", "")
-		f.StringVar(&s.ReleaseBranch, "release-branch", "", "")
+		f.StringVar(&s.RelBranch, "release-branch", "", "")
 		f.StringVar(&s.Body, "body", "", "")
 		f.Var(&aliases, "alias", "")
 		if err := parse(f, rest[1:], 0); err != nil {
 			return err
 		}
 		s.Aliases = aliases
-		r, err := svc.CreateRelease(c, s)
-		if err != nil {
+		var r funnel.Release
+		if err := be.call(funnel.OpCreateItem, s, &r); err != nil {
 			return err
 		}
 		return p.made(r.ID, r)

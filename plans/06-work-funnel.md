@@ -178,6 +178,40 @@ Step F1 set these small technical defaults (2026-12-05):
 - **The command line** of the user also has `show <id>` and `update <id> <key>=<value>…` (for example
   `update R-0001 state=active`). The terminal has the role `human` and the session ID `terminal`.
 
+## The service in the daemon pod (defaults of step F2)
+
+Step F2 (04) built these parts. The values below are the defaults of the agent.
+
+- **The sockets.** `happiest-funnel serve` listens on `/run/happiest/funnel.sock` (the sessions, through the proxy)
+  and on `/run/happiest/funnel-local.sock` (the trusted local clients). Both have the mode 0600.
+- **The lock.** The service holds a lock on `<state>/.lock`. The command `happiest-funnel` uses the local socket
+  when it exists. Else it works on the state directory directly; then it takes the same lock, and it refuses to
+  work while a service runs. Thus only one process writes the state.
+- **One table of tools.** The MCP server, the local socket and the command line use one table (`Dispatch`). The
+  operations `init`, `config_get`, `config_set`, `inbox`, `roadmap` and `sweep` are only for the local socket and
+  the command line. A session cannot call them, also through the MCP server.
+- **The MCP server** answers each POST with one JSON body. It offers no stream and keeps no MCP session. A session
+  sees in `tools/list` only the tools of its `may` list. The service refuses the call of another tool with a tool
+  error (`isError`), so that the agent sees the reason.
+- **The identity.** The proxy deletes each header `X-Happiest-*` of a request and sets `X-Happiest-User`,
+  `X-Happiest-Session-Id`, `X-Happiest-Role` and `X-Happiest-Project` from its registry. The service refuses a request
+  without a session, without a project, or with a role that is not a role of a session (`human` is never a session).
+- **The registration.** The launcher sends the role, the project (the workspace) and the credential kind
+  (`subscription`) with the registration. The proxy refuses an unknown role, the role `human`, and the kind
+  `api-key` (step F2b). A capability probe of Happier gets no role and no session ID.
+- **Events of the registry.** The proxy sends each registration and each removal of a session with a session ID to
+  the service. It sends the full list at its start, after each failed event, and each 30 s. Thus the service gets
+  the list again after a restart of the service or of the proxy.
+- **A session without a role.** `/funnel/mcp` answers 403. `/funnel/hook/<event>` answers `{}`: no context, and
+  the stop is permitted. The launcher adds the MCP server `funnel` only for a session with a role.
+- **The briefs.** Each role has a short default brief in the code. A project replaces it with the file
+  `config/briefs/<role>.md` in its state repository.
+- **The tools of Happier for a role.** The proxy option `--mcp-role-tool` (manifest `mcpRoleTools`, default
+  `change_title`) is the list of the tools of Happier for a session with a role. With the default lists, a session
+  cannot start or control another session. The table of all tools of Happier (02, "MCP"; question 69) is a later
+  step of 04, phase 2.
+- **The sweep** of the leases runs each 30 s.
+
 ## Work items
 
 The model of the funnel specification stays: tasks, questions, the leases and the Definition of Ready. ADRs, ideas

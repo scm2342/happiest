@@ -1,0 +1,275 @@
+package funnel
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// The tools of happiest-funnel (plan 06, "How a session reaches the service"): one table for the MCP server of the
+// sessions (step F2), the socket of the trusted local clients and the command line. Dispatch checks the `may` list
+// of the role in each operation (Service.do), not here.
+
+// Tool is one operation with its MCP description.
+type Tool struct {
+	Name        string
+	Description string
+	// Schema is the JSON Schema of the arguments (an object).
+	Schema map[string]any
+}
+
+func obj(required []string, props map[string]any) map[string]any {
+	s := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+var (
+	str     = map[string]any{"type": "string"}
+	strList = map[string]any{"type": "array", "items": str}
+	integer = map[string]any{"type": "integer"}
+	boolean = map[string]any{"type": "boolean"}
+	strMap  = map[string]any{"type": "object", "additionalProperties": str}
+)
+
+// Tools are the operations that a session can see in tools/list (filtered by its `may` list). The operations only
+// for the role human (init, config, inbox, roadmap, sweep) are not MCP tools.
+var Tools = []Tool{
+	{OpNextItem, "Take the next task for your role. The answer has the task, the branch, the base and the path of the " +
+		"worktree; null when no task is ready. Call heartbeat with the task ID after you made the worktree.",
+		obj(nil, map[string]any{})},
+	{OpHeartbeat, "Keep the lease of a task alive and leave a progress note. The first heartbeat of a claimed task " +
+		"starts the work. The answer has the answers to your questions that arrived.",
+		obj([]string{"task"}, map[string]any{"task": str, "note": str})},
+	{OpAsk, "Record a question. Never ask in the text of a turn: use this tool. Give options and your recommendation " +
+		"(guess). A blocking question parks the task, and the answer has your next task; with blocking false you " +
+		"continue on your guess.",
+		obj([]string{"question", "options", "guess"}, map[string]any{"item": str, "question": str, "options": strList,
+			"guess": str, "blocking": boolean, "refs": strList})},
+	{OpProposeAmendment, "Propose a change of a specification (a plan, an ADR, an item) that you found during the work.",
+		obj([]string{"target", "change", "rationale"}, map[string]any{"target": str, "change": str, "rationale": str})},
+	{OpSubmit, "Hand a task to the review: the branch, the commit and a summary of the tests that ran. The answer has " +
+		"your next task.", obj([]string{"task", "branch", "commit", "tests"}, map[string]any{"task": str, "branch": str,
+		"commit": str, "tests": str})},
+	{OpApprove, "Approve a task in review: the commit that you checked. Then put it onto the target branch and call " +
+		"integrated, or integration_failed.", obj([]string{"task", "commit"}, map[string]any{"task": str, "commit": str})},
+	{OpReject, "Reject a task in review with findings. The answer has your next task.",
+		obj([]string{"task", "findings"}, map[string]any{"task": str, "findings": strList})},
+	{OpIntegrated, "Report the new commit of an approved task on its target branch. The answer has your next task.",
+		obj([]string{"task", "commit"}, map[string]any{"task": str, "commit": str})},
+	{OpIntegrationFailed, "Report that an approved task does not go onto its target branch (for example a conflict).",
+		obj([]string{"task", "reason"}, map[string]any{"task": str, "reason": str})},
+	{OpReportCheck, "Report the result of a task of the kind check: the commit, passed or failed, and a summary.",
+		obj([]string{"task", "commit", "passed", "summary"}, map[string]any{"task": str, "commit": str,
+			"passed": boolean, "summary": str})},
+	{OpGetItem, "Read one item: a task, a question or a release.", obj([]string{"id"}, map[string]any{"id": str})},
+	{OpListItems, "List items. All filters are optional.", obj(nil, map[string]any{"type": str, "state": str,
+		"release": str, "role": str, "kind": str})},
+	{OpCreateItem, "Make a task (state draft) or a release (state planned). type is task or release.",
+		obj([]string{"type"}, map[string]any{"type": str, "title": str, "body": str, "kind": str, "role": str,
+			"release": str, "priority": integer, "severity": str, "parent": str, "depends_on": strList,
+			"acceptance": strList, "adrs": strList, "checks": strList, "aliases": strList, "base": str, "target": str,
+			"name": str, "order": integer, "release_branch": str})},
+	{OpUpdateItem, "Change fields of a task or a release. A change of the order of the work from the role spec is a " +
+		"proposal for the user.", obj([]string{"id", "fields"}, map[string]any{"id": str, "fields": strMap})},
+	{OpMarkReady, "Move a task from draft to ready, if the Definition of Ready passes. Give the status of each linked " +
+		"ADR as you read it on the integration branch.", obj([]string{"id"}, map[string]any{"id": str, "adrs": strMap})},
+	{OpAnswer, "Record the answer of the user to a question (accept or reject for a proposal).",
+		obj([]string{"id", "text"}, map[string]any{"id": str, "text": str})},
+	{OpComplete, "Complete a task of the role human with the result that the user gives (a release task: the tag).",
+		obj([]string{"id", "result"}, map[string]any{"id": str, "result": str})},
+	{OpCancel, "Cancel a task in draft, ready or blocked, with the reason of the user.",
+		obj([]string{"id", "reason"}, map[string]any{"id": str, "reason": str})},
+}
+
+// Local operations: only for the role human (the terminal, the dispatcher).
+const (
+	OpInit      = "init"
+	OpConfigGet = "config_get"
+	OpConfigSet = "config_set"
+	OpInbox     = "inbox"
+	OpRoadmap   = "roadmap"
+)
+
+// ToolsFor gives the MCP tools that a role may call.
+func ToolsFor(role string) []Tool {
+	var out []Tool
+	for _, t := range Tools {
+		if slices.Contains(May[role], t.Name) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// Args are the arguments of all tools; each tool reads its fields.
+type Args struct {
+	Task      string   `json:"task"`
+	ID        string   `json:"id"`
+	Note      string   `json:"note"`
+	Item      string   `json:"item"`
+	Question  string   `json:"question"`
+	Options   []string `json:"options"`
+	Guess     string   `json:"guess"`
+	Blocking  bool     `json:"blocking"`
+	Refs      []string `json:"refs"`
+	Target    string   `json:"target"`
+	Change    string   `json:"change"`
+	Rationale string   `json:"rationale"`
+	Branch    string   `json:"branch"`
+	Commit    string   `json:"commit"`
+	Tests     string   `json:"tests"`
+	Findings  []string `json:"findings"`
+	Reason    string   `json:"reason"`
+	Passed    bool     `json:"passed"`
+	Summary   string   `json:"summary"`
+	Text      string   `json:"text"`
+	Result    string   `json:"result"`
+
+	Type     string            `json:"type"`
+	State    string            `json:"state"`
+	Release  string            `json:"release"`
+	Role     string            `json:"role"`
+	Kind     string            `json:"kind"`
+	Fields   map[string]string `json:"fields"`
+	ADRs     map[string]string `json:"adrs"`
+	ADRList  []string          `json:"-"`
+	Key      string            `json:"key"`
+	Value    string            `json:"value"`
+	Project  string            `json:"project"`
+	Owner    string            `json:"owner"`
+	Title    string            `json:"title"`
+	Body     string            `json:"body"`
+	Priority int               `json:"priority"`
+	Severity string            `json:"severity"`
+	Parent   string            `json:"parent"`
+	Depends  []string          `json:"depends_on"`
+	Accept   []string          `json:"acceptance"`
+	Checks   []string          `json:"checks"`
+	Aliases  []string          `json:"aliases"`
+	Base     string            `json:"base"`
+	Name     string            `json:"name"`
+	Order    int               `json:"order"`
+	RelBr    string            `json:"release_branch"`
+}
+
+// createArgs is create_item: "adrs" is a list there (in mark_ready it is a map).
+type createArgs struct {
+	Args
+	ADRs []string `json:"adrs"`
+}
+
+// Next is the answer of a tool that gives the next task.
+type Next struct {
+	Next *Assignment `json:"next"`
+}
+
+// Asked is the answer of ask.
+type Asked struct {
+	Question Question    `json:"question"`
+	Next     *Assignment `json:"next,omitempty"`
+}
+
+// Done is the answer of a tool without a result.
+type Done struct {
+	OK bool `json:"ok"`
+}
+
+// ErrUnknownTool is the error of a tool that does not exist.
+var ErrUnknownTool = errors.New("unknown tool")
+
+// Dispatch runs one tool with JSON arguments. The result is JSON-encodable.
+func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, error) {
+	var a Args
+	if len(raw) > 0 && string(raw) != "null" {
+		dec := json.NewDecoder(strings.NewReader(string(raw)))
+		if tool == OpCreateItem {
+			var ca createArgs
+			if err := dec.Decode(&ca); err != nil {
+				return nil, fmt.Errorf("arguments of %s: %w", tool, err)
+			}
+			a = ca.Args
+			a.ADRList = ca.ADRs
+		} else if err := dec.Decode(&a); err != nil {
+			return nil, fmt.Errorf("arguments of %s: %w", tool, err)
+		}
+	}
+	task := a.Task
+	if task == "" {
+		task = a.ID
+	}
+	switch tool {
+	case OpNextItem:
+		n, err := s.NextItem(c)
+		return Next{n}, err
+	case OpHeartbeat:
+		return s.Heartbeat(c, task, a.Note)
+	case OpAsk:
+		q, n, err := s.Ask(c, AskSpec{Item: a.Item, Text: a.Question, Options: a.Options, Guess: a.Guess,
+			Blocking: a.Blocking, Refs: a.Refs})
+		return Asked{q, n}, err
+	case OpProposeAmendment:
+		return s.ProposeAmendment(c, a.Target, a.Change, a.Rationale)
+	case OpSubmit:
+		n, err := s.Submit(c, task, a.Branch, a.Commit, a.Tests)
+		return Next{n}, err
+	case OpApprove:
+		return Done{true}, s.Approve(c, task, a.Commit)
+	case OpReject:
+		n, err := s.Reject(c, task, a.Findings)
+		return Next{n}, err
+	case OpIntegrated:
+		n, err := s.Integrated(c, task, a.Commit)
+		return Next{n}, err
+	case OpIntegrationFailed:
+		n, err := s.IntegrationFailed(c, task, a.Reason)
+		return Next{n}, err
+	case OpReportCheck:
+		n, err := s.ReportCheck(c, task, a.Commit, a.Passed, a.Summary)
+		return Next{n}, err
+	case OpGetItem:
+		return s.GetItem(c, a.ID)
+	case OpListItems:
+		return s.ListItems(c, Filter{Type: a.Type, State: a.State, Release: a.Release, Role: a.Role, Kind: a.Kind})
+	case OpCreateItem:
+		switch a.Type {
+		case TypeTask, "":
+			return s.CreateTask(c, TaskSpec{Title: a.Title, Body: a.Body, Kind: a.Kind, Role: a.Role, Release: a.Release,
+				Priority: a.Priority, Severity: a.Severity, Parent: a.Parent, DependsOn: a.Depends, Acceptance: a.Accept,
+				ADRs: a.ADRList, Checks: a.Checks, Aliases: a.Aliases, Base: a.Base, Target: a.Target})
+		case TypeRelease:
+			return s.CreateRelease(c, ReleaseSpec{Name: a.Name, Order: a.Order, Target: a.Target,
+				ReleaseBranch: a.RelBr, Body: a.Body, Aliases: a.Aliases})
+		}
+		return nil, fmt.Errorf("create_item: type %q (task or release)", a.Type)
+	case OpUpdateItem:
+		id, err := s.UpdateItem(c, a.ID, a.Fields)
+		return map[string]string{"id": id}, err
+	case OpMarkReady:
+		return Done{true}, s.MarkReady(c, a.ID, a.ADRs)
+	case OpAnswer:
+		return Done{true}, s.Answer(c, a.ID, a.Text)
+	case OpComplete:
+		return Done{true}, s.Complete(c, a.ID, a.Result)
+	case OpCancel:
+		return Done{true}, s.Cancel(c, a.ID, a.Reason)
+	case OpInit:
+		return Done{true}, s.Init(c, a.Project, a.Owner)
+	case OpConfigGet:
+		v, err := s.ConfigGet(c, a.Key)
+		return map[string]string{"value": v}, err
+	case OpConfigSet:
+		return Done{true}, s.ConfigSet(c, a.Key, a.Value)
+	case OpInbox:
+		return s.Inbox(c)
+	case OpRoadmap:
+		return s.Roadmap(c)
+	case OpSweep:
+		return Done{true}, s.Sweep(c)
+	}
+	return nil, fmt.Errorf("%w %q", ErrUnknownTool, tool)
+}

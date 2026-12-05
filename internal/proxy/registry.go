@@ -15,8 +15,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"sync"
 
+	"github.com/scm2342/happiest/internal/funnel"
 	"github.com/scm2342/happiest/internal/metrics"
 )
 
@@ -31,6 +33,13 @@ type Registration struct {
 	// GitTokens are the git credentials from saved secrets (HAPPIEST_GIT_TOKEN_<NAME>), by host name. As the Claude
 	// token: for the proxy only.
 	GitTokens map[string]string `json:"gitTokens,omitempty"`
+	// Role is the role of the work funnel (plan 06): from the backend entry in Happier (HAPPIEST_FUNNEL_ROLE), never
+	// from the session. Empty: a session without a role. A probe (no ID) gets no role.
+	Role string `json:"role,omitempty"`
+	// Project is the workspace of the session (ADR-0015): the project of the work funnel.
+	Project string `json:"project,omitempty"`
+	// Credential is the kind of the model credential (ADR-0018). Only "subscription" now; "api-key" is step F2b.
+	Credential string `json:"credential,omitempty"`
 }
 
 // Entry is one registered session.
@@ -53,6 +62,39 @@ type Registry struct {
 	OnGitTokens func(tokens map[string]string)
 	// MCPTools are the MCP tools that a session can call (mcpfilter.go). nil: all tools (tests only).
 	MCPTools map[string]bool
+	// RoleMCPTools are the MCP tools of Happier that a session with a role of the work funnel can call (question 38).
+	// nil: DefaultMCPTools.
+	RoleMCPTools map[string]bool
+	// OnRegister and OnUnregister get each session with a Happier session ID (the work funnel: its leases).
+	OnRegister, OnUnregister func(e *Entry)
+}
+
+// SessionIDs are the Happier session IDs of the registered sessions (not the probes).
+func (r *Registry) SessionIDs() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, e := range r.byPod {
+		if e.ID != "" {
+			out = append(out, e.ID)
+		}
+	}
+	return out
+}
+
+// toolsFor is the list of the MCP tools of Happier for a session.
+func (r *Registry) toolsFor(e *Entry) map[string]bool {
+	if e == nil || e.Role == "" {
+		return r.MCPTools
+	}
+	if r.RoleMCPTools != nil {
+		return r.RoleMCPTools
+	}
+	m := map[string]bool{}
+	for _, t := range DefaultMCPTools {
+		m[t] = true
+	}
+	return m
 }
 
 func NewRegistry(log *slog.Logger) *Registry {
@@ -165,6 +207,20 @@ func (r *Registry) handle(c net.Conn) {
 		r.OnGitTokens(reg.GitTokens)
 	}
 	reg.GitTokens = nil
+	if reg.ID == "" {
+		reg.Role = "" // a capability probe of Happier: no role, no lease
+	}
+	if reg.Role != "" && !slices.Contains(funnel.SessionRoles, reg.Role) {
+		_ = enc.Encode(reply{Error: fmt.Sprintf("unknown role %q of the work funnel (HAPPIEST_FUNNEL_ROLE)", reg.Role)})
+		return
+	}
+	if reg.Credential == "" {
+		reg.Credential = "subscription"
+	}
+	if reg.Credential != "subscription" {
+		_ = enc.Encode(reply{Error: fmt.Sprintf("credential kind %q is not built (ADR-0018, step F2b)", reg.Credential)})
+		return
+	}
 	e, err := r.add(reg.Registration)
 	if err != nil {
 		_ = enc.Encode(reply{Error: err.Error()})
@@ -173,8 +229,14 @@ func (r *Registry) handle(c net.Conn) {
 	defer func() {
 		r.remove(e)
 		r.Log.Info("session unregistered", "pod", e.Pod, "session", e.ID)
+		if e.ID != "" && r.OnUnregister != nil {
+			r.OnUnregister(e)
+		}
 	}()
-	r.Log.Info("session registered", "pod", e.Pod, "session", e.ID)
+	r.Log.Info("session registered", "pod", e.Pod, "session", e.ID, "role", e.Role, "project", e.Project)
+	if e.ID != "" && r.OnRegister != nil {
+		r.OnRegister(e)
+	}
 	r.Metrics.Inc("happiest_registrations_total")
 	if err := enc.Encode(reply{Token: e.Token}); err != nil {
 		return

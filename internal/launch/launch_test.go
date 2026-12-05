@@ -245,3 +245,40 @@ func TestGitTokensFromEnv(t *testing.T) {
 		t.Fatalf("unset %v", unset)
 	}
 }
+
+func TestRoleAndFunnelServer(t *testing.T) {
+	reg, register := realProxy(t)
+	var got []string
+	rt := &fakeRuntime{agent: func(c net.Conn) {
+		in := bufio.NewScanner(c)
+		for in.Scan() {
+			got = append(got, in.Text())
+			_, _ = c.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}` + "\n"))
+		}
+		c.Close()
+	}}
+	var entries []proxy.Registration
+	reg.OnRegister = func(e *proxy.Entry) { entries = append(entries, e.Registration) }
+	o := opts(rt, register)
+	o.Role, o.Project = "implementer", "p"
+	stdin := strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/workspaces/p","mcpServers":[]}}` + "\n")
+	var stdout strings.Builder
+	if code, err := Run(context.Background(), o, stdin, &stdout); err != nil || code != 0 {
+		t.Fatalf("Run = %d %v", code, err)
+	}
+	if len(entries) != 1 || entries[0].Role != "implementer" || entries[0].Project != "p" || entries[0].Credential != "subscription" {
+		t.Fatalf("registration %+v", entries)
+	}
+	if len(got) != 1 || !strings.Contains(got[0], `"name":"funnel"`) || !strings.Contains(got[0], "http://10.0.0.5:7001/funnel/mcp") {
+		t.Fatalf("agent got %v", got)
+	}
+	// A probe registers without a role and gets no server.
+	entries, got = nil, nil
+	o.Session = session.Session{ID: "123-probe", User: "u", Probe: true}
+	if code, err := Run(context.Background(), o, strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"mcpServers":[]}}`+"\n"), &stdout); err != nil || code != 0 {
+		t.Fatalf("probe Run = %d %v", code, err)
+	}
+	if len(entries) != 0 || len(got) != 1 || strings.Contains(got[0], "funnel") {
+		t.Fatalf("probe: registrations %+v, agent got %v", entries, got)
+	}
+}

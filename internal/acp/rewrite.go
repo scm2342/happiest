@@ -20,6 +20,9 @@ type MCPRewrite struct {
 	HeaderName, HeaderValue string
 	// OnPort is called for each loopback port, before the message goes on (the proxy must permit the port).
 	OnPort func(port int) error
+	// Add are MCP servers that the launcher adds to each session request (the server "funnel" of a session with a
+	// role, plan 06). A server of the client with the same name is replaced.
+	Add []map[string]any
 }
 
 var sessionMethods = map[string]bool{"session/new": true, "session/load": true, "session/resume": true}
@@ -27,7 +30,7 @@ var sessionMethods = map[string]bool{"session/new": true, "session/load": true, 
 // Line changes one JSON-RPC line. Lines that need no change come back unchanged (the same slice).
 // A line that is not JSON, or not a session request with MCP servers, is not changed.
 func (r MCPRewrite) Line(line []byte) ([]byte, error) {
-	if !bytes.Contains(line, []byte(`"mcpServers"`)) {
+	if !bytes.Contains(line, []byte(`"mcpServers"`)) && (len(r.Add) == 0 || !bytes.Contains(line, []byte(`"session/`))) {
 		return line, nil
 	}
 	var msg map[string]json.RawMessage
@@ -43,8 +46,10 @@ func (r MCPRewrite) Line(line []byte) ([]byte, error) {
 		return line, nil
 	}
 	var servers []map[string]any
-	if err := json.Unmarshal(params["mcpServers"], &servers); err != nil {
-		return line, nil
+	if raw, ok := params["mcpServers"]; ok {
+		if err := json.Unmarshal(raw, &servers); err != nil {
+			return line, nil
+		}
 	}
 	changed := false
 	var err error
@@ -86,8 +91,22 @@ func (r MCPRewrite) Line(line []byte) ([]byte, error) {
 		s["headers"] = append(headers, map[string]any{"name": r.HeaderName, "value": r.HeaderValue})
 		changed = true
 	}
+	for _, add := range r.Add {
+		name, _ := add["name"].(string)
+		kept := servers[:0]
+		for _, s := range servers {
+			if n, _ := s["name"].(string); n != name {
+				kept = append(kept, s)
+			}
+		}
+		servers = append(kept, add)
+		changed = true
+	}
 	if !changed {
 		return line, nil
+	}
+	if servers == nil {
+		servers = []map[string]any{}
 	}
 	if params["mcpServers"], err = json.Marshal(servers); err != nil {
 		return nil, err

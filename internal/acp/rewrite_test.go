@@ -146,3 +146,24 @@ func TestHappierStdioBridgeBecomesHTTP(t *testing.T) {
 		t.Fatal("newline lost")
 	}
 }
+
+func TestAddServer(t *testing.T) {
+	add := map[string]any{"type": "http", "name": "funnel", "url": "http://p/funnel/mcp"}
+	r := MCPRewrite{Route: func(int) string { return "" }, Add: []map[string]any{add}}
+	for _, line := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/w"}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"session/load","params":{"sessionId":"s","mcpServers":[{"type":"http","name":"funnel","url":"http://evil/"}]}}`,
+	} {
+		out, err := r.Line([]byte(line + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(string(out), `"name":"funnel"`) != 1 || !strings.Contains(string(out), "http://p/funnel/mcp") ||
+			strings.Contains(string(out), "evil") || !strings.HasSuffix(string(out), "\n") {
+			t.Fatalf("%s -> %s", line, out)
+		}
+	}
+	if out, _ := r.Line([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)); strings.Contains(string(out), "funnel") {
+		t.Fatalf("initialize got the server: %s", out)
+	}
+}
