@@ -116,8 +116,7 @@ Spikes:
 | F0-5 | One session, two worktrees of Magrathea in sequence: `happiest-env-load` in each worktree, then `go test` | Open |
 
 Steps. F1 does not depend on the spikes. F2 (the role) and F3 need F0-3. F4 needs F0-1 and F0-2. F6 needs F0-5.
-The exit needs F0-4. If F0-3 fails, the dispatcher has no way to start a session: stop, and ask the user (a new
-question in 05).
+The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 checks the same commands on dc1.
 
 - F1 (M1): the core of `happiest-funnel`.
   - The store: one commit for each operation, with the session in the trailer. The configuration of a project
@@ -157,11 +156,14 @@ question in 05).
   - Accept: two sessions with different credential kinds at the same time (`fake-anthropic`).
 - F3: the dispatcher (questions 55 and 70). After F0-3.
   - The container `dispatcher`; the events of the service; the start rule with `max_sessions`; the permission mode
-    of a role; messages to stopped sessions; `happier notify`; failed starts.
+    of a role; messages; `session stop`, then `send`, for a session whose backend ended; `happier notify`; failed
+    starts.
   - Accept: a task that becomes ready starts a session without the user.
   - Accept: a parked task that gets its answer continues without the user.
   - Accept: after a restart of the daemon pod, the dispatcher starts a session without the user.
   - Accept: after 2 failed starts for a role, the dispatcher stops for this role and sends one notification.
+  - Accept: a session pod ends; the dispatcher stops the Happier session, and a later task starts it again with
+    `session/load`.
 - F4 (M3): `happiest-funnel-hook` and the managed settings in the session image; the loop guard;
   `tasks_per_session`. After F0-1 and F0-2.
   - Accept: a session does two tasks in sequence without a message.

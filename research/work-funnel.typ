@@ -173,9 +173,11 @@ agent: an agent cannot select or change its role.
 #step(1, "Create the backends in Happier")[
   In the Happier app: Settings → AI backends → Add ACP backend, once for each role. The command is always
   `/bin/happiest-launch`. The difference is one environment variable:
-  `HAPPIEST_FUNNEL_ROLE=spec`, `implementer`, `verifier` or `inbox`. Your existing backend `happiest` stays: a
-  session without a role works as today. The dispatcher needs the ID of each role backend; it goes into the
-  project configuration.
+  `HAPPIEST_FUNNEL_ROLE=spec`, `implementer`, `verifier` or `inbox` (a plain value, not a secret). Give each entry
+  the ID `happiest-<role>`, for example `happiest-implementer`: the dispatcher addresses the backends by these IDs,
+  because Happier has no command that lists them. Switch "Supports session resume" on. Your existing backend
+  `happiest` stays: a session without a role works as today; give it `HAPPIEST_FUNNEL_ROLE` with an empty value, so
+  no caller can set a role on it.
 ]
 #step(2, "Save the credentials")[
   Your Claude setup token is there already, and by default every session uses it: your subscription, also for
@@ -411,13 +413,13 @@ The proxy lets a session push only branches that start with `happiest/`. That ru
     work with it], [Host, a few Claude turns],
   [F0-2], [Claude Code reads the hook settings from the session image], [VM test or dc1],
   [F0-3], [A backend entry carries the role; the dispatcher can start, message and wake sessions with the Happier
-    CLI; such a session gets your saved secrets and runs without permission prompts], [Daemon pod on dc1],
+    CLI; such a session gets your saved secrets and runs without permission prompts. *Passed in a VM.*], [VM test],
   [F0-4], [The Happier app shows a long, continued turn in a usable way], [dc1, you],
   [F0-5], [One session can switch worktrees and load each environment; `go test` of Magrathea passes], [dc1],
 )
 
-If F0-3 fails, the dispatcher has no way to start a session, and you decide again how sessions start. The build
-order is: the core store (F1), the service in the cluster (F2), the dispatcher (F3), the hooks (F4), the inbox
+F0-3 passed in a VM on 2026-12-05: the CLI can start, address, wake and notify sessions, and a caller cannot
+override the role of a backend entry. The build order is: the core store (F1), the service in the cluster (F2), the dispatcher (F3), the hooks (F4), the inbox
 (F5), worktrees and the verifier (F6), Magrathea (F7), publishing (F8). The API-key credential is a separate step
 (F2b) that the first use does not need.
 

@@ -302,6 +302,9 @@ specification.
 - **An agent must not set this variable.** A tool of Happier can start a session with environment variables of the
   caller. The proxy removes them, and permits such a call only for a backend without a role (question 69; 02,
   "MCP").
+- A variable that a backend entry sets cannot be changed by a caller (spike F0-3, for `--env`). Thus the entry
+  `happiest` (no role) also sets `HAPPIEST_FUNNEL_ROLE` to an empty value, as a second protection. To check in step
+  F2: an empty literal is valid in the catalog of Happier.
 - **Project.** The project of a session is the workspace that contains the directory of the session (ADR-0015).
 - A session without a role is a session as today. The funnel does nothing for it.
 - **MCP.** For a session with a role, the launcher adds one MCP server to `session/new` and `session/load`:
@@ -369,29 +372,40 @@ The design:
 
 The funnel specification has no automatic start in its first version. The user decided (question 55): the first
 version in happiest has a dispatcher (step F3 of 04). The dispatcher does the work of `funnel run`, but it starts
-sessions through Happier, not harness processes. If spike F0-3 fails, the dispatcher has no way to start a session:
-the work stops, and the user decides again.
+sessions through Happier, not harness processes. Spike F0-3 passed in a VM on 2026-12-05 (spikes,
+`happier-dispatch.md`); the bullets below use its results.
 
 - A new container `dispatcher` in the daemon pod, with the image of the daemon and the home volume of Happier (the
   Happier CLI and its credential). It runs `happiest-funnel dispatch`. It is trusted code outside the sandboxes.
 - It gets events from the service through the socket for trusted local clients: a task is ready for a role, a new
   blocking question, a session went away.
-- It uses commands of the Happier CLI 0.2.24 (read in the source, not run): `happier session create --backend
-  acpBackend:<backend ID> --path /workspaces/<project> --tag … --permission-mode … --prompt … --json`, `happier
-  session send`, `happier session wait`, `happier notify -t <title> -p <text>`. The backend ID of each role is in the
-  configuration of the project (the user makes the entry in the Happier app).
+- It uses commands of the Happier CLI 0.2.24: `happier session create --backend acpBackend:<backend ID> --path
+  /workspaces/<project> --tag … --env HAPPIEST_FUNNEL_STARTER=dispatcher --permission-mode yolo --prompt …
+  --json`, `happier session stop`, `happier session send`, `happier session wait`, `happier notify -t <title> -p
+  <text>`.
+- **The backend ID.** No CLI command lists the custom backends. The user selects the ID when the user makes the
+  entry in the Happier app, as for the entry `happiest` today (02, "Onboarding"). Thus the IDs have a fixed
+  pattern: `happiest-<role>` (for example `happiest-implementer`). The configuration of the project has these IDs
+  as defaults; the user changes them only for other names. The dispatcher does not read the account settings.
+- **The address of a session** is its session ID from the output of `session create --json`. A tag is only a
+  label: Happier permits two sessions with the same tag, and then refuses `send` to the tag.
 - **The start rule.** For each role: while the role has more work than sessions that can take it, the dispatcher
   starts a session, up to `max_sessions` of the role (default: 1). A session that reached `tasks_per_session` does
   not count.
-- **Messages.** It sends a message to a registered session that stopped, when a task that this session had is ready
-  again. It does the same after a rollout of the daemon pod.
+- **Messages.** It sends a message to a session when a task that this session had is ready again, and after a
+  rollout of the daemon pod. A session whose turn ended gets the message at once.
+- **A session whose backend ended** (the session pod ended; a rollout). Happier does not notice this: the session
+  stays active, and a message does not arrive. Thus the dispatcher acts when the proxy reports that the
+  registration went away ("Leases"): it runs `happier session stop <id>` at once, and sends nothing before. A later
+  `send` then starts a new backend with `session/load` (the entry needs "Supports session resume"). A message that
+  goes to the session before the stop can block the queue of the session.
 - **Notifications.** `happier notify` for a new blocking question, and when the dispatcher stops for a role. The
   notification has only a title and a text.
 - **The permission mode** (the user, question 70). A session without the user must not wait for a permission
   request. The dispatcher starts a session of a worker role in the mode of Happier that approves each request. The
   boundaries are the sandbox, the proxy and the `may` list. The mode is a setting of each role.
 - **The credential.** The dispatcher does not check it before a start. The saved secrets of the user come with the
-  backend entry at each start of a session (to check: spike F0-3, for a session that the CLI starts). After a
+  backend entry at each start of a session, also when the CLI starts it (spike F0-3). After a
   restart of the daemon pod, the first session thus gives the token to the proxy again (02). A launcher without a
   credential ends the session; this is a failed start.
 - **Failed starts.** A session that ends without a call of a tool of the funnel is a failed start. After 2 failed
@@ -610,8 +624,10 @@ Each has a spike in 04 (phase 3), or a check in a step.
 |------------|-------|
 | The hooks of a settings file run under the adapter: SessionStart context, Stop block, the limit of 8; sub-agents | F0-1 |
 | Claude Code reads the managed settings path in the session pod | F0-2 |
-| A backend entry gives a fixed environment variable to the launcher (the role); the ID of a backend entry is readable | F0-3 |
-| `happier session create --backend acpBackend:<ID>` with `--env` and `--permission-mode`, `send`, `wait` and `notify` operate in a container of the daemon pod; such a session gets the saved secrets; it runs a command and a tool of the funnel without a permission request; a message starts a stopped session again | F0-3 |
+| A backend entry gives a fixed environment variable to the launcher (the role) | F0-3: yes |
+| `happier session create --backend acpBackend:<ID>` with `--env` and `--permission-mode`, `send`, `wait` and `notify` operate; such a session gets the saved secrets and runs without a permission request; `stop`, then `send`, starts a session again whose backend ended | F0-3: yes, in a VM; the push of `notify` is not visible there |
+| The same commands operate in the container `dispatcher` on dc1, and the push reaches the phone | Step F3, on dc1 |
+| An empty literal value is valid in a backend entry | Step F2 |
 | Happier shows a turn that the Stop hook continues in a usable way: the abort, a message of the user during the turn, the files of a worktree | F0-4 |
 | One session can change into a worktree and load its environment for each task; `go test` of Magrathea passes there | F0-5 |
 | Claude Code operates with a placeholder for an API key | Step F2b |

@@ -58,7 +58,7 @@ Question 7 in detail (the backend process ends while Happier runs the session, a
 - The permission mode `yolo` operates for the sessions of the dispatcher (question 70).
 - `notify`, `send`, `wait` and tags operate. The dispatcher must not use a tag as the only address: tags are not
   unique. It uses the session ID from the output of `session create --json`.
-- Open points for the user (they change 06 or a decision in 05):
+- Open points, decided by the agent on 2026-12-05 as technical defaults and written into 06, "The dispatcher":
   1. **The ID of a backend entry.** No CLI command gives it. The user must copy it into the configuration of the
      project, or the dispatcher reads the account settings with internal functions of the Happier CLI (as
      `setup.mjs` does; such functions change with each Happier version). Also not verified: whether the app shows
@@ -68,6 +68,10 @@ Question 7 in detail (the backend process ends while Happier runs the session, a
      operates: `happier session stop <id>` first, then `send`; nothing is sent to the session before the stop. The
      dispatcher learns from the proxy that the registration of the session went away (06, "Leases"). Also to
      examine: the launcher could end in a way that Happier sees.
+  Decisions: 1. the user selects the ID when the user makes the entry (02, "Onboarding"); thus a fixed pattern
+  `happiest-<role>`, no reading of the account settings. 2. the dispatcher runs `session stop` when the proxy
+  reports that the registration went away, then `send`. 3. the entry `happiest` sets the variable to an empty
+  value (to check in step F2).
   3. **A defence in depth for question 69.** An entry that sets a variable protects it from `--env`. The entry
      `happiest` (no role) could set `HAPPIEST_FUNNEL_ROLE` to an empty value. Then a caller cannot set it, also
      if the proxy does not remove the variables. To check: an empty literal is valid in the catalog.
@@ -75,6 +79,5 @@ Question 7 in detail (the backend process ends while Happier runs the session, a
 ## Effect on ADRs and ideas
 
 - ADR-0016 (Proposed): the spike F0-3 passes for the questions 1, 3, 4 (with the note on tags), 5, 6, 7 (with the
-  sequence stop, then send), 8 and 9. Question 2 and the sequence of question 7 need a decision of the user
-  (above). 06 does not change until then.
+  sequence stop, then send), 8 and 9. Question 2 and the sequence of question 7 changed 06 (above).
 - No idea changes.
