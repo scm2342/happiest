@@ -1,7 +1,7 @@
 # 06 – Work funnel
 
-Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The user answered questions 50, 51, 53 and 61 on
-2026-12-05. The open points are the other questions from 52 to 64 of 05.
+Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The user answered questions 50 to 64 on
+2026-12-05 (05).
 
 The source is the document "Agent work funnel: build spec v1" of the user (2026-12-05), the file
 `Agent work funnel build spec v1.md` at the top of this repository (not in git yet). This plan calls it "the funnel
@@ -41,23 +41,24 @@ at the same time.
 | D1 | The service is the only writer of the coordination state | Settled | Kept. The service is `happiest-funnel`, one for each user |
 | D2 | The state is in a private git repository of the service | Settled | Kept. A PVC of the user that no session pod mounts. The state has tasks and questions; ADRs and ideas stay in the project (question 51) |
 | D3 | Git stores the state but is not the sync channel | Settled | Kept. A session reaches the service only through `happiest-proxy` |
-| D4 | Claude Code through its real CLI; other harnesses too | Settled | Changed. Claude Code through `claude-agent-acp`, which starts the real binary (ADR-0017). The credential is a setting (question 50). Other harnesses: IDEA-0011, question 56 |
+| D4 | Claude Code through its real CLI; other harnesses too | Settled | Changed. Claude Code through `claude-agent-acp`, which starts the real binary (ADR-0017). The credential is a setting (question 50). Other harnesses: later (IDEA-0011, question 56) |
 | D5 | A question parks one item; the agent continues | Settled | Kept |
 | D6 | MCP over local HTTP, and a CLI for hooks | Provisional | Kept, with another transport: routes of `happiest-proxy` |
-| D7 | One Markdown file with YAML frontmatter for each item | Provisional | Kept for the items in the state repository. Existing registers of a project: question 63 |
-| D8 | Publishing squashes the state into `docs/` on a release branch | Provisional | Kept; the branch is `happiest/publish-<tag>` (the push filter). Question 58 |
+| D7 | One Markdown file with YAML frontmatter for each item | Provisional | Kept for the items in the state repository. The registers of Magrathea move into the funnel (question 63) |
+| D8 | Publishing squashes the state into `docs/` on a release branch | Provisional | Kept; the branch is `happiest/publish-<tag>` (the push filter); only the state at a release (question 58) |
 | D9 | The user answers in a local inbox page, later in Happier | Provisional | Changed. Happier from the start, without a change of Happier: a session with the role `inbox` (question 54) |
 | D10 | Go | Settled | Kept (ADR-0010). The service is a part of the Go module of happiest |
-| D11 | Each user brings own credentials; sharing only by a grant | Settled | happiest has the first part (ADR-0014). Question 59; grants: IDEA-0012 |
+| D11 | Each user brings own credentials; sharing only by a grant | Settled | happiest has the first part (ADR-0014). No store in the service (question 59); grants: IDEA-0012 |
 
 The funnel specification wants one ADR for each of D1 to D10. This plan has one ADR (ADR-0016) for the integration,
 because ADR-0010 to ADR-0015 hold most of these decisions already.
 
-Parts of the funnel specification that this plan does not take (questions 59 and 60 ask the user):
+Parts of the funnel specification that this plan does not take (the user, questions 56, 59 and 60):
 
 - The runners `local` (nono) and `oci` (podman, docker). happiest has one seam for the runtime: the launcher
   (ADR-0009). The service never starts a sandbox.
 - OCI images of a user as the environment. The environment of a workspace is its `.envrc` (02, "Environments").
+  Images of users can come later (IDEA-0014).
 - A credential store in the service. The Happier saved secrets and `happiest-proxy` do this (ADR-0014).
 - `funnel run`, the loop that starts one harness process for each task. In happiest only Happier starts a session.
   Refer to "Who starts a session".
@@ -165,7 +166,8 @@ when an answer is against the guess of a task that is `done`.
   to `review` and to `done`. The verifier sees the open questions of the task.
 - An answer that is against the guess: the service flags a task in `review` for the verifier. For a task that is
   `done`, it makes a task of the kind `finding`.
-- Who decides that a question blocks: question 62.
+- The agent decides if a question blocks. The service makes a question blocking when it refers to an ADR, a
+  requirement, or a subject on a list of the project (the user, question 62).
 - `heartbeat` and each hook answer give the session the answers that arrived for its tasks.
 
 ### Amendments
@@ -315,7 +317,7 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
 - **Push.** The service pushes nothing. A session pushes `happiest/…` branches through the route `/git`.
 - **Registers.** A file that many tasks change causes a conflict at almost each integration: a list of findings
   with a mark "done", a questions file, a status section. Thus the state of a finding and the answer to a question
-  are state of the service, not a change of a file on a task branch (question 63).
+  are state of the service, not a change of a file on a task branch (the user, question 63).
 
 ## Checks
 
@@ -336,7 +338,8 @@ check does not run for each task: it costs CPU hours at the build machines (IDEA
 (or the user in the terminal) puts them into a directory of the project repository, on the branch
 `happiest/publish-<tag>`, in one commit. The IDs do not change. The export has the tasks and the answered questions
 (the ADRs and the ideas are in the project already, question 51). It leaves out the configuration and each
-item with `private: true`. The directory is a setting of the project. Question 58.
+item with `private: true`. The directory is a setting of the project. The export has only the state at the
+release, not the history (the user, question 58).
 
 ## The model credential
 

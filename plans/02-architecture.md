@@ -468,7 +468,7 @@ the time in the queue).
 
 ## Work funnel (planned, 06, ADR-0016)
 
-Planned 2026-12-05, not built. The design is in 06; the open points are questions 50 to 64. The parts that change
+Planned 2026-12-05, not built. The design is in 06; the user answered questions 50 to 64 (05). The parts that change
 this document when they are built:
 
 - **Daemon pod:** a container `funnel` (`happiest-funnel`), with a Unix socket in `/run/happiest` and the PVC

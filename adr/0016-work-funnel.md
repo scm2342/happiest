@@ -41,13 +41,14 @@ Happier starts a session (ADR-0008). The session pod has no secret and reaches t
   session is an agent (question 54).
 - A dispatcher in the daemon pod starts the sessions and starts them again, with the Happier CLI (question 55).
 
-Proposed with this ADR, and open in a question of 05; the answer of the user can change each point:
+- The service stores no credential (question 59). The environment of a session is the `.envrc` of its workspace
+  (question 60).
+- The agent decides if a question blocks its task. The service makes a question blocking when it refers to an ADR,
+  a requirement, or a subject on a list of the project (question 62).
+- The publish step writes only the state at a release (question 58).
 
-| Point | Question |
-|-------|----------|
-| The service stores no credential | 59 |
-
-This ADR stays Proposed until the spikes F0-1 to F0-5 pass, and the exit test of 07 passes on dc1 (04, phase 3).
+The user answered questions 50 to 64 on 2026-12-05 (05). This ADR stays Proposed until the spikes F0-1 to F0-5 pass
+and the exit test of 07 passes on dc1 (04, phase 3).
 
 ## Consequences
 
@@ -74,3 +75,4 @@ This ADR stays Proposed until the spikes F0-1 to F0-5 pass, and the exit test of
   take.
 - IDEA-0013 (the inbox in the Happier app): replaces the session with the role `inbox`, if Happier gets an
   extension point.
+- IDEA-0014 (OCI images of users as environments): not taken now; the roles do not prevent it.

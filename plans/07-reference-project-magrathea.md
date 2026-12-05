@@ -96,7 +96,7 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
     this is the `integration` check of 06.
 12. **A Mac (release 0.39 of Magrathea).** The plan of Magrathea uses a Mac of the user as a Nix builder
     (`aarch64-darwin`) and as a test host over SSH. The build gate has only machines for `kvm`, and a session has
-    no SSH. happiest has no place for this now. Question 64.
+    no SSH. happiest has no place for this now. The user decided: not now (question 64).
 
 Gaps 1 to 3 and 7 to 10 go to step F7 of 04. Gaps 4 and 5 go to the build gate (04, phase 2).
 
@@ -139,7 +139,7 @@ Rules of its AGENTS.md that become a mechanism (06):
 | Sessions in parallel on `main` | Leases, one worktree for each task, the integration branch |
 
 "Decide small technical defaults yourself, and tell the user" can become a question that does not block. This
-makes a new stream of questions (06, "Risks"; question 62).
+makes a new stream of questions (06, "Risks").
 
 Rules that stay conventions: ASD-STE100, the line length, the design priorities, the documentation in the same
 commit, Conventional Commits, "do not weaken the sandbox".
@@ -153,7 +153,7 @@ commit, Conventional Commits, "do not weaken the sandbox".
   that a parent task with its children is one unit of work, with one branch. To decide at step F7.
 - **Registers.** Each fix of a finding changes one line of plan 30 today. On task branches these lines cause a
   conflict at almost each integration. The state of a finding and the answer to a question must be state of the
-  service (question 63).
+  service (the user, question 63).
 - **Releases.** Gap 8. The last steps (the tag, the signature, the push) are tasks of the role `human`.
 - **Old IDs** ("question 271", `S-47`) are in some hundred commit messages, in code and in test names. They stay
   valid as aliases; new numbers continue after the old ones.
@@ -168,9 +168,9 @@ agree. Thus the first use needs changes in Magrathea, as tasks of step F7:
 
 - AGENTS.md: the sections "Open questions", "Flow of the work" and "Git".
 - The two skills (gap 9), and `release/README.md` (gap 8).
-- The registers: question 63.
+- The registers: the questions file and plan 30 stop at their last number.
 
-This changes the process of another project. The user must agree (question 63).
+This changes the process of another project. The user agreed (question 63, 2026-12-05).
 
 ## The first use (04, step F7)
 

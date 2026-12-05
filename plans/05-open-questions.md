@@ -2,7 +2,7 @@
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
 6 and 9 to 17 on 2026-12-01. Questions 50 to 64 are for the work funnel (06, ADR-0016; 2026-12-05). The user
-answered 50 to 55, 57 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 56, 58 to 60 and 62 to 64.
+answered 39 and 50 to 64 on 2026-12-05. Open: 38, 46 and 47.
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -148,7 +148,7 @@ answered 50 to 55, 57 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 56, 58 to 60 a
     - C. All tools (`mcpAllowTools = null`), and the account setting `sessionAgentSpawnPolicyV1` of Happier for
       the directories. Risk: the isolation of the workspaces depends on a setting in the app.
     Recommendation: A. Add a tool only after a check of what it can reach.
-39. **Can a build of one workspace reach another workspace of the same user?** (02, "Workspaces" and
+39. ~~**Can a build of one workspace reach another workspace of the same user?**~~ (02, "Workspaces" and
     "Environments"; questions 26 and 33; ADR-0015)
     Now yes. One Nix builder and one store for each user (question 33). The builder runs builds without the sandbox
     of Nix (`sandbox = false` under gVisor), as one user, and sees all workspaces read-only (the GC roots of
@@ -161,6 +161,10 @@ answered 50 to 55, 57 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 56, 58 to 60 a
     - C. The sandbox of Nix in the builder (user namespaces under gVisor; a spike first). Closes both, if it works.
     - D. One store and one builder for each workspace. Closes both; more disk and more pods.
     Recommendation: A now, with a spike for C. Then decide between C and D.
+    **Decision (user, 2026-12-05):** A now, with a spike for C (the sandbox of Nix in the builder under gVisor). All
+    workspaces of one user are one trust domain for builds. After the spike: a new decision between C and D.
+    Consequence for the work funnel: a build can change files in the store, also the hook program and the managed
+    settings; the hooks are not a boundary (06).
 40. ~~**What happens to the data of a deleted workspace?**~~ (02, "Deletion")
     **Decision (user, 2026-12-03):** a trash of 7 days (Nix option `workspaceTrashDays`). The workspace goes away at
     once; the data stays on dc1 for 7 days, then the job `happiest-trash` deletes it. During this time the admin can
@@ -315,13 +319,16 @@ answered 50 to 55, 57 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 56, 58 to 60 a
     user can also start a session. Its sessions use an API key by default (ADR-0017). Consequence (agent): spike
     F0-3 and the dispatcher come before the hooks in 04. Rejected: only the user (no work after a stop, no
     notification).
-56. **A second harness or another model for the verifier?** (IDEA-0011; ADR-0011; question 4)
+56. ~~**A second harness or another model for the verifier?**~~ (IDEA-0011; ADR-0011; question 4)
     - A. Later. The verifier is Claude Code with its own brief and, if the user wants, another model of Anthropic.
       Risk: the model that wrote the code also verifies it, and can make the same error; the work stops at the
       weekly limit of the subscription.
     - B. Now: OpenCode or Pi with a model from OpenRouter. Risk: a new ADR in place of ADR-0011, a second image, a
       second upstream of the proxy, before the first use of the funnel.
     Recommendation: A.
+    **Decision (user, 2026-12-05):** A. Later (IDEA-0011). The verifier is Claude Code with its own brief; the user
+    can set another model of Anthropic for the role. Rejected for now: a second harness before the first use of the
+    funnel.
 57. ~~**Where does `happiest-funnel` run?**~~ (06, "The service"; ADR-0014)
     The service holds the coordination state. It mounts no workspace (question 61).
     - A. A container in the daemon pod of the user, the state on its own PVC, a Unix socket to the proxy. Risk: the
@@ -333,7 +340,7 @@ answered 50 to 55, 57 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 56, 58 to 60 a
     Recommendation: A. B later, if the restarts are a problem.
     **Decision (user, 2026-12-05):** A. A container in the daemon pod of the user, the state on its own PVC
     (ADR-0016). Rejected: an own pod (more parts; possible later), one service for all users (ADR-0014).
-58. **What does the publish step write into the project repository?** (06, "Publishing")
+58. ~~**What does the publish step write into the project repository?**~~ (06, "Publishing")
     The publish step copies the work items from the state repository of the funnel into the project repository at
     a release. This is an open question of the funnel specification.
     - A. Only the state at the release, in one commit, without private items and without the configuration. Risk:
@@ -341,19 +348,25 @@ answered 50 to 55, 57 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 56, 58 to 60 a
     - B. The full history of the state repository too (for example `git subtree`). Risk: private items and the
       configuration stay in the history.
     Recommendation: A. With option B of question 51 the published part is small: tasks and answered questions.
-59. **Does the funnel service store credentials, and can an admin share a credential?** (06; IDEA-0012; ADR-0014)
+    **Decision (user, 2026-12-05):** A. Only the state at the release, in one commit, without private items and
+    without the configuration. Rejected: the full history (private items stay in it).
+59. ~~**Does the funnel service store credentials, and can an admin share a credential?**~~ (06; IDEA-0012; ADR-0014)
     The funnel specification has a credential store for each user in the service, and shared grants with a log.
     - A. No store. The credentials stay Happier saved secrets, and `happiest-proxy` puts them in. Shared grants and
       token exchange are IDEA-0012. Risk: a team cannot share a credential.
     - B. A store in the service, encrypted at rest. Risk: a second place for secrets.
     Recommendation: A.
-60. **Do users bring their own OCI images as environments?** (06; 02, "Environments"; ADR-0008)
+    **Decision (user, 2026-12-05):** A. No store in the service. The credentials stay Happier saved secrets, and
+    `happiest-proxy` puts them in. Shared grants and token exchange stay IDEA-0012.
+60. ~~**Do users bring their own OCI images as environments?**~~ (06; 02, "Environments"; ADR-0008)
     The funnel specification has environments with an image of the user, local MCP servers and plugins.
     - A. No. The environment is the `.envrc` of the workspace with Nix, the Claude configuration (02) and the MCP
       servers that Happier gives. All sessions use the session image from Nix. Risk: a project without Nix must add
       a `.envrc`; a local MCP server must be in the environment of the workspace.
     - B. Images of users. Risk: a registry, a change of the admission policy, images with unknown content.
     Recommendation: A.
+    **Decision (user, 2026-12-05):** A for now. The environment is the `.envrc` of the workspace; all sessions use
+    the session image from Nix. Images of users can come later (IDEA-0014).
 61. ~~**Where does the git work on a task run: the worktree, and the integration of an approved commit?**~~ (06, "The
     service" and "Code"; ADR-0013)
     An agent can write `.git/config` and `.git/hooks` of its workspace. A git command there can run the code of
@@ -369,7 +382,7 @@ answered 50 to 55, 57 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 56, 58 to 60 a
     **Decision (user, 2026-12-05):** A. The sessions do the git work. The service mounts no workspace and records
     the branch names and the commit IDs (ADR-0016). Rejected: git in the trusted service, and a clone of the
     service.
-62. **Who decides that a question blocks its task?** (06, "Questions")
+62. ~~**Who decides that a question blocks its task?**~~ (06, "Questions")
     A question that does not block lets the agent continue with its own recommendation, until the user answers.
     - A. The agent, for each question. Risk: the agent works on a guess for a decision that is for the user (a
       conflict of ADR-0013, a core concept).
@@ -378,7 +391,10 @@ answered 50 to 55, 57 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 56, 58 to 60 a
     - C. Each question blocks; the recommendation is only a help for the user. Risk: a session has no ready task
       sooner.
     Recommendation: B.
-63. **Do the registers of Magrathea move into the funnel?** (07, "Changes in the Magrathea repository")
+    **Decision (user, 2026-12-05):** B. The agent decides; the service makes a question blocking when it refers to
+    an ADR, a requirement, or a subject on a list of the project (06, "Questions"). Rejected: the agent always (work
+    on a guess for a decision of the user), each question blocks (the sessions stop sooner).
+63. ~~**Do the registers of Magrathea move into the funnel?**~~ (07, "Changes in the Magrathea repository")
     Magrathea has a questions file (390 questions) and a findings list (plan 30, 195 findings). Its AGENTS.md and
     its two review skills tell an agent to write there, and to commit on `main`. Many task branches that change
     these files cause conflicts.
@@ -390,7 +406,11 @@ answered 50 to 55, 57 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 56, 58 to 60 a
     - C. The files stay the registers; only tasks are items. Risk: conflicts at the integration; the rule of the
       brief ("use `ask`") and the rule of AGENTS.md ("put it into the file") are different.
     Recommendation: A.
-64. **Does happiest get a way to a Mac of the user?** (07, gap 12; 02, "Build gate"; question 45)
+    **Decision (user, 2026-12-05):** A. New questions and findings of Magrathea are items of the funnel. The
+    questions file and plan 30 stop at their last number and stay as history. AGENTS.md, the two review skills and
+    `release/README.md` of Magrathea change (07; step F7 of 04). Rejected: files written again by the publish step
+    (code for one project), the files as the registers (conflicts, two rules).
+64. ~~**Does happiest get a way to a Mac of the user?**~~ (07, gap 12; 02, "Build gate"; question 45)
     The plan of Magrathea for release 0.39 uses a Mac of the user as a Nix builder (`aarch64-darwin`) and as a test
     host over SSH. The build gate has machines only for `kvm`, and a session has no SSH.
     - A. Not now. The work on macOS runs on the laptop of the user, outside happiest, or as tasks of the role
@@ -400,3 +420,5 @@ answered 50 to 55, 57 and 61 on 2026-12-05. Open: 38, 39, 46, 47, 56, 58 to 60 a
     - C. As B, and a route of the proxy for commands on a test account of the Mac. Risk: a new way out of the
       sandbox to a machine of the user.
     Recommendation: A until release 0.38 of Magrathea is done; then decide between A and B.
+    **Decision (user, 2026-12-05):** A. Not now. The work on macOS runs outside happiest, or as tasks of the role
+    `human`. Decide again when release 0.38 of Magrathea is done.

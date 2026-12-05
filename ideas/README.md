@@ -18,3 +18,4 @@ This directory keeps ideas that we possibly examine at a later time. An idea is 
 | [IDEA-0011](0011-other-harnesses-and-models-for-a-role.md) | Other harnesses and models for a role | New | ADR-0012, ADR-0016, ADR-0017 |
 | [IDEA-0012](0012-shared-grants-and-token-exchange.md) | Shared grants and token exchange | New | ADR-0012, ADR-0014, ADR-0016 |
 | [IDEA-0013](0013-the-inbox-in-the-happier-app.md) | The inbox of the work funnel in the Happier app | New | ADR-0014, ADR-0016 |
+| [IDEA-0014](0014-oci-images-of-users-as-environments.md) | OCI images of users as environments | New | ADR-0008, ADR-0014, ADR-0016 |

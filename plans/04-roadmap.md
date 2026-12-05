@@ -51,8 +51,9 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
 - Done 2026-12-03 in the VM test `k3s`: workspaces (02, "Workspaces"; ADR-0015; question 29): one PVC for each
   workspace, `happiest-workspace new|list` in the terminal of the daemon pod, a session pod mounts only its
   workspace, the policy `happiest-daemon-changes`. The check of the MCP tools of Happier found tools that reach other
-  sessions: the proxy now permits only a list (02, "MCP"; question 38). Open: question 39 (the Nix builder and the
-  workspaces); on dc1: the deploy controller of k3s keeps the added volumes; a command to delete a workspace.
+  sessions: the proxy now permits only a list (02, "MCP"; question 38). Question 39 (the Nix builder and the
+  workspaces) is decided: accepted for now, with a spike. Open on dc1: the deploy controller of k3s keeps the added
+  volumes; a command to delete a workspace.
 - Done 2026-12-03 in the VM test `k3s`: sync of a workspace with the laptop (Syncthing in the daemon pod,
   `happiest-sync`), as an option. On dc1: the connection through the relays of Syncthing.
 - The restriction of egress, with web access through MCP (IDEA-0003, IDEA-0005), when the user wants it. The option
@@ -80,14 +81,16 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
   2. nixbuild.net as the first machine. On dc1 (the user): the account, the Secret or the saved secret, magrathea
      in `buildWorkspaces`, one full check of magrathea (time and CPU hours).
   3. After one month: questions 46 and 47, and again 48 (all builds out of gVisor).
+  4. A spike for question 39: the sandbox of Nix in the builder under gVisor (user namespaces). Then a decision
+     between option C and option D of question 39.
 
 ## Phase 3 – Work funnel (06, ADR-0016)
 
 Planned 2026-12-05. The first project is Magrathea (07). "M1" to "M7" are the milestones of the funnel specification
 (06). M0 (one ADR for each decision) is not taken: ADR-0016 is the one ADR (06). M7 is not taken as it is: the
 `.envrc` of the workspace and the saved secrets replace a part of it (02); the runners, the images of users, the
-credential store and the grants are questions 59 and 60 and IDEA-0012. The funnel specification moves its own
-roadmap into the funnel at M3; happiest does not (06).
+credential store and the grants are not taken (questions 59 and 60; IDEA-0012, IDEA-0014). The funnel specification
+moves its own roadmap into the funnel at M3; happiest does not (06).
 
 Spikes:
 

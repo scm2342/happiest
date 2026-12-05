@@ -63,4 +63,5 @@ The user needs no kubeconfig, no kubectl and no network access to the API of the
 - IDEA-0003 (egress allowlist): easier. Each namespace can get its own egress policy.
 - IDEA-0006 (merge requests through the proxy): no change. The git credentials come from the saved secrets.
 - IDEA-0012 (shared grants and token exchange): more difficult. The credentials are personal here; a grant is new.
+- IDEA-0014 (OCI images of users): more difficult. The admission policy permits only the session image.
 - IDEA-0013 (the inbox in the Happier app): a write path in the portal changes item 4 of the decision.
