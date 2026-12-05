@@ -1,6 +1,6 @@
 # ADR-0017: The model credential of a session: the subscription or an API key
 
-- Status: Accepted
+- Status: Superseded by ADR-0018
 - Date: 2026-12-05
 - Supersedes: ADR-0011
 

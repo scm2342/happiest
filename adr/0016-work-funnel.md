@@ -23,7 +23,7 @@ Happier starts a session (ADR-0008). The session pod has no secret and reaches t
 - A session reaches the service only through routes of `happiest-proxy`: an MCP server and the hooks of Claude
   Code. The proxy sets the identity, the role and the project of the session. A session does not select its role.
 - The service is the only place of enforcement. The hooks and the settings in a session pod are not a boundary.
-- The harness stays Claude Code through `claude-agent-acp` (ADR-0017). The hooks SessionStart and Stop replace the
+- The harness stays Claude Code through `claude-agent-acp` (ADR-0018). The hooks SessionStart and Stop replace the
   "please continue" of the user.
 - The service starts no sandbox. Only the launcher knows the runtime (ADR-0009).
 - The push filter stays (question 37): task branches are `happiest/<task ID>`.
@@ -33,7 +33,7 @@ Happier starts a session (ADR-0008). The session pod has no secret and reaches t
 - The service mounts no workspace and runs no git command on the files of a project. The sessions do the git work;
   the service records branch names and commit IDs (question 61).
 - An approved commit goes onto the branch `happiest/integration`. The user merges it into `main` (question 53).
-- The model credential of a session is a setting (ADR-0017; question 50).
+- The model credential of a session is a setting (ADR-0018; question 50).
 - One service for each user, a container in the daemon pod (question 57).
 - One worktree for each task in the workspace of the project. The verifier is a check of quality, not a security
   boundary (question 52).
@@ -58,7 +58,7 @@ and the exit test of 07 passes on dc1 (04, phase 3).
   ADR-0005 stays valid for happiest itself until the user decides to manage happiest with the funnel.
 - A project that the funnel manages must change its own rules for agents (07: the AGENTS.md of Magrathea).
 - Some sessions run at the same time: more load on the quota, the Nix builder and the limits of the subscription.
-- The rules of the subscription for unattended sessions are not clear. ADR-0017 makes the credential a setting.
+- The rules of the subscription for unattended sessions are not clear. ADR-0018 makes the credential a setting.
 - A role has a `may` list that the service enforces. This is a second boundary beside the sandbox.
 - A project has one user. A project that some users share is not possible with one service for each user.
 - New rows in the table "kagent fit" (02).
@@ -69,7 +69,7 @@ and the exit test of 07 passes on dc1 (04, phase 3).
   sandbox of kagent.
 - IDEA-0006 (merge requests through the proxy): makes it more useful. A request for the integration branch.
 - IDEA-0010 (build machines): the funnel depends on it for the checks of Magrathea, and raises the load.
-- IDEA-0011 (other harnesses and models for a role): a role can get a field for the harness; ADR-0017 prevents it
+- IDEA-0011 (other harnesses and models for a role): a role can get a field for the harness; ADR-0018 prevents it
   now.
 - IDEA-0012 (shared grants and token exchange): the part of the funnel specification that this decision does not
   take.

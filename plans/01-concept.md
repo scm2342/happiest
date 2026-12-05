@@ -44,7 +44,7 @@ nono wrapper, refer to `~/nixos/home/happier.nix`). nono uses Landlock on the ke
 | R7 | The tests run from an agent sandbox without a weaker sandbox | ADR-0004 |
 | R8 | No long-lived secret in a session pod; the model only through the agent gateway | ADR-0008 |
 | R9 | Only the launcher knows the runtime (`k8s-pod`, later `kagent`) | ADR-0009 |
-| R10 | Claude Code with a credential of the user: the setup token of the subscription, or an API key, as a setting | ADR-0017 |
+| R10 | Claude Code with a credential of the user: the setup token of the subscription, or an API key, as a setting | ADR-0018 |
 | R11 | More users later: every name and Secret contains the user from the start | Question 5 |
 | R12 | Only the funnel service writes the coordination state; no session pod mounts it; a session reaches the service only through `happiest-proxy` | ADR-0016 (Proposed, 2026-12-05) |
 | R13 | The role of a session comes from outside the sandbox; the service enforces what a role may do | ADR-0016 (Proposed) |

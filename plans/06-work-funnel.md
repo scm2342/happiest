@@ -41,7 +41,7 @@ at the same time.
 | D1 | The service is the only writer of the coordination state | Settled | Kept. The service is `happiest-funnel`, one for each user |
 | D2 | The state is in a private git repository of the service | Settled | Kept. A PVC of the user that no session pod mounts. The state has tasks and questions; ADRs and ideas stay in the project (question 51) |
 | D3 | Git stores the state but is not the sync channel | Settled | Kept. A session reaches the service only through `happiest-proxy` |
-| D4 | Claude Code through its real CLI; other harnesses too | Settled | Changed. Claude Code through `claude-agent-acp`, which starts the real binary (ADR-0017). The credential is a setting (question 50). Other harnesses: later (IDEA-0011, question 56) |
+| D4 | Claude Code through its real CLI; other harnesses too | Settled | Changed. Claude Code through `claude-agent-acp`, which starts the real binary (ADR-0018). The credential is a setting (question 50). Other harnesses: later (IDEA-0011, question 56) |
 | D5 | A question parks one item; the agent continues | Settled | Kept |
 | D6 | MCP over local HTTP, and a CLI for hooks | Provisional | Kept, with another transport: routes of `happiest-proxy` |
 | D7 | One Markdown file with YAML frontmatter for each item | Provisional | Kept for the items in the state repository. The registers of Magrathea move into the funnel (question 63) |
@@ -268,12 +268,12 @@ from the start. It is the equivalent of `funnel run` (step F3 of 04).
 - It starts a session for a role when a task is ready and no session of the role runs. It sends a message to a
   stopped session when its parked task is ready again, and after a rollout of the daemon pod. It runs `happier
   notify` for a new blocking question.
-- It has limits: the number of sessions for each role. Its sessions use an API key by default (ADR-0017); without
-  a credential of the configured kind, it starts no session.
+- It has limits: the number of sessions for each role. Without a credential of the configured kind (default: the
+  subscription, ADR-0018), it starts no session.
 - In a session, the SessionStart hook gives the first task, and the Stop hook gives the next task while tasks are
   ready. When no task is ready, the session stops; Happier sends its normal notification ("ready").
 - The user can also start a session in Happier with the backend of a role, in the workspace of the project. Such a
-  session uses the subscription by default.
+  session uses the same credential setting.
 
 ## The inbox: how the user answers
 
@@ -347,16 +347,16 @@ release, not the history (the user, question 58).
 
 ## The model credential
 
-The user decided (question 50, ADR-0017): the credential of a session is a setting, `subscription` or `api-key`.
+The user decided (question 50, ADR-0018): the credential of a session is a setting, `subscription` or `api-key`.
+The default is `subscription` for each session: without a role, with a role, started by the user or by the
+dispatcher. The configuration of the user can set `api-key` for a role, and for each of the two ways to start a
+session.
 
-| Session | Default |
-|---------|---------|
-| Without a role | `subscription` |
-| With a role, started by the user (the Stop hook continues it) | `subscription` |
-| Started by the dispatcher | `api-key` |
+Reason: no document of Anthropic says that this use of the own subscription is against the rules, but no document
+names it (ADR-0018). The setting keeps the other way open.
 
-The configuration of the user can set the kind for each role and for each of the two ways to start a session.
-Today `happiest-proxy` has one model credential for each user. The new work (step F2 of 04):
+Today `happiest-proxy` has one model credential for each user. The kind `api-key` is new work. No session needs it
+at the start; it is a part of step F2 of 04, and can come later than the other parts:
 
 - The credential kind in the entry of a session in the registry of the proxy. The route `/model` selects for each
   session, and sends `x-api-key` for the kind `api-key`.
@@ -406,8 +406,8 @@ Each has a spike in 04 (phase 3).
 ## Risks
 
 - **Work on a wrong guess.** A late answer can make work useless, also work that is the base of later tasks.
-- **The limit of the subscription.** Some sessions at the same time use the weekly limit faster. At the limit, the
-  work stops (no fallback role).
+- **The limit of the subscription.** All sessions use it by default. Some sessions at the same time use the weekly
+  limit faster. At the limit, the work stops, unless a role uses `api-key` (no fallback role).
 - **Conflicts** between tasks that run at the same time. The integration branch shows them early; a field
   `conflicts_with` can come later.
 - **The user is the bottleneck at another place:** the inbox, and the merge to `main`. Measure both (the metrics).

@@ -253,6 +253,10 @@ answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month wit
     dispatcher starts. Each role, and each of the two ways to start a session, can use `subscription` or `api-key`;
     all four options must be possible (ADR-0017, which supersedes ADR-0011; 06, "The model credential"). The user
     accepts the risk of B.
+    **Changed (user, 2026-12-05, later):** the subscription is the default for all sessions, also for sessions that
+    the dispatcher starts (option C as the default). The setting stays: each role can use an API key. Reason: no
+    document says that this use is against the rules; the texts against it are about other cases (ADR-0018, which
+    supersedes ADR-0017).
 51. ~~**Where are the ADRs and the ideas of a project that the funnel manages?**~~ (06, "Work items"; 07)
     The funnel specification (06) puts ADRs and ideas into the state repository of the service, and copies them
     into the project at a release. Magrathea and happiest have them in the project repository, in one history with
@@ -327,7 +331,8 @@ answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month wit
     Recommendation: A first (as v1 of the funnel specification), then B after spike F0-3 and the answer to
     question 50.
     **Decision (user, 2026-12-05):** B from the start. The dispatcher starts the sessions and starts them again; the
-    user can also start a session. Its sessions use an API key by default (ADR-0017). Consequence (agent): spike
+    user can also start a session. Its sessions use the subscription by default (ADR-0018; first an API key,
+    ADR-0017). Consequence (agent): spike
     F0-3 and the dispatcher come before the hooks in 04. Rejected: only the user (no work after a stop, no
     notification).
 56. ~~**A second harness or another model for the verifier?**~~ (IDEA-0011; ADR-0011; question 4)

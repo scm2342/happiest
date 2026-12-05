@@ -115,7 +115,8 @@ starts the sessions (option A of question 55) until another way exists.
   session in the trailer; a lease ends; each item has an owner.
 - F2 (M2): the MCP server; the routes `/funnel/mcp` and `/funnel/hook` of the proxy; the role from the launcher;
   the container `funnel`, its socket and its PVC in the manifest; the `may` lists; the lease follows the
-  registration of the session; the credential kind of a session in the proxy (ADR-0017); the list of Happier
+  registration of the session; the credential kind `api-key` in the proxy (ADR-0018; no session needs it at the
+  start); the list of Happier
   tools for sessions with a role, and the refusal of calls to role backends and role sessions (question 38).
   Accept (VM test `k3s`, a stub agent): two roles claim, ask, submit with a commit ID, approve; a blocking `ask`
   parks the first task and gives the second; a session without a role gets no server; the service refuses a tool
@@ -123,7 +124,7 @@ starts the sessions (option A of question 55) until another way exists.
   reach the service; no session pod can mount the state; a session cannot start a session with a role backend or
   send a message to a session with a role; two sessions with different credential kinds at the same
   time (`fake-anthropic`).
-- F3: the dispatcher (question 55: from the start; its sessions use an API key by default, ADR-0017): it starts a
+- F3: the dispatcher (question 55: from the start; its sessions use the subscription by default, ADR-0018): it starts a
   session for a role when a task is ready, sends a message to a stopped session, and runs `happier notify` for a
   blocking question; a limit of sessions for each role. After F0-3.
   Accept: a task that becomes ready starts a session without the user; a parked task that gets its answer continues

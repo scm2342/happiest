@@ -20,4 +20,5 @@ Each important decision has an ADR. Refer to ADR-0001 for the rules. Use `templa
 | [ADR-0014](0014-users-without-cluster-access.md) | Users without cluster access | Proposed |
 | [ADR-0015](0015-workspaces.md) | Workspaces: one PVC for each workspace, an agent sees only its workspace | Proposed |
 | [ADR-0016](0016-work-funnel.md) | A work funnel: agents do not wait for answers | Proposed |
-| [ADR-0017](0017-the-model-credential-of-a-session.md) | The model credential of a session: the subscription or an API key | Accepted |
+| [ADR-0017](0017-the-model-credential-of-a-session.md) | The model credential of a session: the subscription or an API key | Superseded by ADR-0018 |
+| [ADR-0018](0018-the-model-credential-subscription-by-default.md) | The model credential of a session: the subscription by default, an API key as a setting | Accepted |
