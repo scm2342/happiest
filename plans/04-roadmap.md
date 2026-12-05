@@ -91,12 +91,12 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
   - A test compares the table with `tools/list` of the pinned Happier: a new tool of Happier fails the check.
   - Change the README and the VM test `k3s` with it. The list for sessions with a role comes with step F2 of
     phase 3.
-- Planned 2026-12-05 (questions 77 to 79, ADR-0019): provisioning at the first portal login, for the instance
-  `happiest-next` (02, "Provisioning at the first login"). The portal of `happiest-next`, the provisioner, the
-  template from `mkK3sManifest`, the admission policy of the provisioner. VM test `k3s`: a forged or expired token
-  makes nothing; a token without the group makes nothing; a valid token makes the parts of its user and nothing
-  else; a second login makes nothing new; the policy refuses an object of another shape. On dc1 (the admin): the
-  Keycloak client of the portal of `happiest-next`.
+- Built 2026-12-05 in the VM test `k3s`, not on dc1 (questions 77 to 79, ADR-0019): provisioning at the first portal
+  login, for the instance `happiest-next` (02, "Provisioning at the first login"). The portal of `happiest-next`, the
+  provisioner, the template from `mkK3sManifest`, the admission policy of the provisioner. VM test `k3s`: a forged or
+  expired token makes nothing; a token without the group makes nothing; a valid token makes the parts of its user and
+  nothing else; a second login makes nothing new; the policy refuses an object of another shape. On dc1 (the admin):
+  the Keycloak client of the portal of `happiest-next`.
 - Planned 2026-12-05 (question 39): a spike for the sandbox of Nix in the builder under gVisor (user namespaces).
   Then the user decides between option C and option D of question 39.
 

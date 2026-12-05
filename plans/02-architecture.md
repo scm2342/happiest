@@ -627,8 +627,9 @@ Logout: the user removes the machine and the saved secrets in the app. Removal o
 
 ## Provisioning at the first login (instance happiest-next; ADR-0019, questions 77 to 79)
 
-Planned 2026-12-05, not built. For the instance `happiest-next` the Keycloak group `happiest-users` is the list of
-users (one group for both instances, question 79). The instance `happiest` keeps its Nix list.
+Built 2026-12-05 and tested in the VM test `k3s` (the second instance, with a test issuer in place of Keycloak);
+not on dc1 yet. For the instance `happiest-next` the Keycloak group `happiest-users` is the list of users (one group
+for both instances, question 79). The instance `happiest` keeps its Nix list.
 
 - **The portal** of `happiest-next` (`/happiest-next`, its own Keycloak client in the realm `happiest`, made once by
   the admin). After the login of a member of `happiest-users` whose namespace does not exist, the portal shows
@@ -653,6 +654,31 @@ users (one group for both instances, question 79). The instance `happiest` keeps
 - **The auto-deploy of k3s** does not delete these objects: they are not in the manifest file of the addon.
 - **Not here:** the deprovisioning (IDEA-0015, SCIM; question 78), the scrape targets of these users for the
   monitoring, the provisioning for the instance `happiest`.
+
+Defaults of the build (2026-12-05):
+
+- The manifest option `provision.enable` (default off; it needs the portal). `provision.group` (default
+  `happiest-users`). `portal.jwksUrl` (default: the JWKS of the issuer) for a test issuer.
+- The placeholder user of the template is `zzuserzz`. The letters `u` and `e` are not in the base32 of Nix, thus the
+  placeholder cannot be a part of a store path. The check `provision-template` shows at the evaluation that the
+  template with a user name is the same text as the objects of this user from `mkK3sManifest`.
+- The template is the ConfigMap `happiest-provision-template` (key `template.json`) in the namespace of the portal.
+  Its first object is the namespace; each other object must be in the namespace of the user, else the provisioner
+  does not start.
+- The provisioner listens on port 8080 (`POST /provision`, `GET /healthz`). The portal calls it with the token of
+  the login (`--provision-url`). Only the pods of the portal reach it (a NetworkPolicy).
+- The server-side apply has no force: a field of another manager is a conflict, and the provisioner stops.
+- The provisioner marks its namespaces: the annotation `happiest.dev/provisioned` is `started` before the first
+  object and `complete` after the last one. A namespace with `complete` or without the annotation (a user of the Nix
+  list) gets nothing. A namespace with `started` (a run that failed) gets all objects again at the next login.
+- The ClusterRole `<instance>-provisioner`: `get`, `create`, `patch` on the kinds of the template; `escalate` and
+  `bind` only on the Role `happier-daemon` (the server-side apply names the Role in the path). The admission policy
+  `<instance>-provisioner` applies only to its ServiceAccount: each object has the label `happiest.dev/user` with a
+  valid name and is in the namespace `<prefix>-<user>` of the instance; the Role and the RoleBinding of the daemon
+  are exactly those of the template (a CEL value that Nix makes from the template); a Deployment has only the
+  images of the instance, no host access and the ServiceAccounts of its user; a Service is a ClusterIP; a PVC has
+  the StorageClass of the instance; the only ConfigMap is `happiest-claude-config`.
+- The VM test uses the test tool `jwt-test-issuer` (keys, the JWKS, tokens).
 
 ## Portal (ADR-0014, questions 30 to 32)
 

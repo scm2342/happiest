@@ -12,7 +12,7 @@ dc1 runs two instances of happiest:
 | Instance | For whom | Onboarding |
 |----------|----------|------------|
 | `happiest` | All users | Steps 0 to 9 of this guide (with the portal) |
-| `happiest-next` | Users whom the admin adds to it; first only the admin | The section [The work funnel](#the-work-funnel-instance-happiest-next), after steps 1, 2, 5 and 6 |
+| `happiest-next` | The members of the Keycloak group `happiest-users` (after the deploy of the provisioning; before it, only the users of its Nix list) | The section [The work funnel](#the-work-funnel-instance-happiest-next), after steps 1, 2, 5 and 6 |
 
 Each instance is a separate machine in your Happier account. The work in one instance is not visible in the other.
 
@@ -392,12 +392,24 @@ commands for a batch of answers, the worktree of each task. Until then, a sessio
 dispatcher sends it a message when it has work again.
 
 Before this section: steps 1 and 2 (the Happier account), 5 and 6 (the Claude setup token as a saved secret). The
-portal does not show `happiest-next`.
+portal of the instance `happiest` does not show `happiest-next`; it has its own portal (funnel step 1).
 
-### Funnel step 1: the admin connects your daemon
+### Funnel step 1: get your daemon
 
-The admin adds you to `modules/nixos/k3s-addons/files/happiest-next.nix` in `~/nixos-config` and deploys. Then the
-admin runs, on a laptop with the kubeconfig of dc1, outside an agent sandbox:
+**After the deploy of the version with provisioning (ADR-0019):** you need no deploy and no command of the admin.
+
+1. The admin adds you to the Keycloak group `happiest-users` (the same group as for the instance `happiest`).
+2. Open the portal of `happiest-next`: <https://dc1.example.org/happiest-next>. Log in with Keycloak.
+3. The first time, the portal says "Your daemon is being made". Reload the page after a minute or two.
+4. The portal shows the pairing links. Approve the new machine in the Happier app, as in step 4. In the app, the new
+   machine has the name `happiest-next-<your name>`.
+
+If you leave the group, your daemon stays until the admin removes it (`happiest remove --namespace-prefix
+happiest-next --user <your name>`). An automatic removal comes later (SCIM).
+
+**Until that deploy** (and for a user in the Nix list of the addon): the admin adds you to
+`modules/nixos/k3s-addons/files/happiest-next.nix` in `~/nixos-config` and deploys. Then the admin runs, on a
+laptop with the kubeconfig of dc1, outside an agent sandbox:
 
 ```sh
 nix run ~/temp/happiest#happiest -- setup --namespace-prefix happiest-next --user <your name>
@@ -510,7 +522,9 @@ happiest-funnel --project <name> config set roles.implementer.max_sessions 2
 | git: "no token for …" | Add the variable `HAPPIEST_GIT_TOKEN_<HOST>` (step 7), then start a new session. |
 | git: "push refused for refs/heads/main" | The agent may push only to `happiest/…` branches. |
 | git: "Authentication failed" or "403" from the host | The token is expired or has not enough permissions or repositories (section [Git](#git)). Change the value of the saved secret, then start a new session. |
-| `happiest-next`: no machine `happiest-next-<your name>` in the app | The admin has not run `happiest setup --namespace-prefix happiest-next`, or you did not approve it. |
+| `happiest-next`: no machine `happiest-next-<your name>` in the app | Open the portal of `happiest-next` and approve the pairing link (or, before provisioning: the admin has not run `happiest setup --namespace-prefix happiest-next`). |
+| `happiest-next` portal: "There is no happiest daemon for you" | You are not in the Keycloak group `happiest-users`, or the provisioning is not deployed yet. Ask the admin. |
+| `happiest-next` portal: "Your daemon is being made" for more than five minutes | Tell the admin: `kubectl -n happiest-next-portal logs deploy/happiest-provision`. |
 | `happiest-next`: the dispatcher starts no session | The release is not active (`happiest-funnel roadmap`), no task is ready, or the IDs of the role backends are not `happiest-<role>`. The admin can read the log: `kubectl -n happiest-next-<your name> logs deploy/happier-daemon-<your name> -c dispatcher`. |
 | `happiest-next`: a session with a role has no tools of the funnel | The backend has no `HAPPIEST_FUNNEL_ROLE`, or you started it on the machine of the instance `happiest`. |
 | `nix`: a flake input cannot be fetched | Private inputs do not work yet (section [Project tools](#project-tools-envrc-and-flakenix)). Use a public input, or vendor the code. |
