@@ -133,7 +133,9 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
   - Accept: a release becomes `complete` only when each point of the Definition of Done is true; the service then
     makes one release task; `complete` with a result sets `released`; a new integration sets `active` again.
   - Accept: a session with the role `spec` cannot change the order of the work; its change is a proposal.
-- F2 (M2): the service in the cluster.
+- F2 (M2): the service in the cluster. Built 2026-12-05 and tested in the VM test `k3s` (with a stub agent), not on
+  dc1. Not built here: the full table of the tools of Happier (phase 2, question 69); with the default lists a
+  session cannot call the tools that start or control a session.
   - The MCP server; the routes `/funnel/mcp` and `/funnel/hook` of the proxy; the two sockets of the service.
   - The role from the launcher. The container `funnel` and its PVC in the manifest. The `may` lists.
   - The proxy tells the service about each registration; the service gets the list again after a restart.

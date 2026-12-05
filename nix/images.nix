@@ -337,6 +337,8 @@
           pkgs.busybox
           # The container sync (happiest-sync run).
           pkgs.syncthing
+          # The container funnel: the state repositories (plan 06).
+          pkgs.git
         ];
         extraCommands = "mkdir -p tmp run/happiest workspaces claude-sessions";
         config = {

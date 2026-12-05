@@ -6,6 +6,7 @@
   pkgs,
   lib,
   manifest,
+  manifestNext,
   images,
   happiest,
 }:
@@ -149,6 +150,31 @@ let
           })
         ];
       } p
+    );
+    # Plan 06: the state of the work funnel is only for the container funnel.
+    funnel-pvc = podVariant "funnel-pvc" (
+      p:
+      setSpec {
+        volumes = p.spec.volumes ++ [
+          {
+            name = "funnel";
+            persistentVolumeClaim.claimName = "happiest-funnel-${user}";
+          }
+        ];
+      } p
+    );
+    # A pod in the namespace of the second instance (refused there: a token for the k8s API).
+    next-token = podVariant "next-token" (
+      p:
+      p
+      // {
+        metadata = p.metadata // {
+          namespace = "happiest-next-${user}";
+        };
+        spec = p.spec // {
+          automountServiceAccountToken = true;
+        };
+      }
     );
     other-ns = podVariant "other-ns" (
       p:
@@ -362,8 +388,8 @@ pkgs.testers.runNixOSTest {
 
     with subtest("manifest"):
         pvcs = json.loads(machine.succeed("kubectl -n ${ns} get pvc -o json"))["items"]
-        check(all(p["status"]["phase"] == "Bound" for p in pvcs) and len(pvcs) == 4,
-              f"four PVCs bound through local-path: {[p['metadata']['name'] for p in pvcs]}")
+        check(all(p["status"]["phase"] == "Bound" for p in pvcs) and len(pvcs) == 5,
+              f"five PVCs bound through local-path (with the state of the work funnel): {[p['metadata']['name'] for p in pvcs]}")
         nss = machine.succeed("kubectl get ns -l app.kubernetes.io/name=happiest,app.kubernetes.io/component=namespace -o name").split()
         check(sorted(nss) == ["namespace/${otherNs}", "namespace/${ns}"], f"a namespace for each user: {nss}")
         out = machine.succeed("happiest status 2>&1 || true")
@@ -381,6 +407,7 @@ pkgs.testers.runNixOSTest {
                            ("other-image", "${policyCases.other-image}"), ("other-pvc", "${policyCases.other-pvc}"),
                            ("token", "${policyCases.token}"), ("nix-rw", "${policyCases.nix-rw}"),
                            ("two-workspaces", "${policyCases.two-workspaces}"),
+                           ("funnel-pvc", "${policyCases.funnel-pvc}"),
                            ("old-without-subpath", "${policyCases.old-without-subpath}")]:
             rc, out = create(case)
             check(rc != 0 and "happiest-session-pods" in out, f"the policy refuses a pod ({name}): {out.strip()[:160]}")
@@ -392,6 +419,28 @@ pkgs.testers.runNixOSTest {
                             ("create persistentvolumeclaims", "${otherNs}"), ("create deployments", "${ns}")]:
             ans = machine.execute(f"kubectl auth can-i {verb} {shlex.quote('${daemonAs}')} -n {where}")[1].strip()
             check(ans == "no", f"the daemon cannot: {verb} in {where} ({ans})")
+
+    with subtest("a second instance"):
+        def names(path):
+            docs = [json.loads(d) for d in open(path).read().split("\n---\n") if d.strip()]
+            return {(d["kind"], d["metadata"].get("namespace", ""), d["metadata"]["name"]) for d in docs}
+        same = names("${manifest}") & names("${manifestNext}")
+        check(same == set(), f"no object of the two instances has the same name: {sorted(same)}")
+        out = machine.succeed("kubectl apply -f ${manifestNext}")
+        print(out)
+        check(all(l.rstrip().endswith("created") for l in out.splitlines() if l.strip()),
+              "the second instance changes no object of the first one (each object is created)")
+        machine.wait_until_succeeds("kubectl -n happiest-next-${user} get serviceaccount happier-daemon-${user}", timeout=120)
+        rc, out = machine.execute("kubectl --as=system:serviceaccount:happiest-next-${user}:happier-daemon-${user} "
+                                  "create --dry-run=server -f ${policyCases.next-token} 2>&1")
+        check(rc != 0 and "'happiest-next-session-pods'" in out and "'happiest-session-pods'" not in out,
+              f"in the second instance only its own policy applies: {out.strip()[:200]}")
+        rc, out = machine.execute(f"kubectl {shlex.quote('${daemonAs}')} create --dry-run=server -f ${policyCases.token} 2>&1")
+        check(rc != 0 and "'happiest-session-pods'" in out and "'happiest-next-session-pods'" not in out,
+              f"in the first instance only its own policy applies: {out.strip()[:200]}")
+        labels = json.loads(machine.succeed("kubectl get ns happiest-next-${user} -o json"))["metadata"]["labels"]
+        check(labels.get("happiest.dev/instance") == "happiest-next", f"the namespace has the label of its instance: {labels}")
+        machine.succeed("kubectl delete -f ${manifestNext} --wait=false")
 
     with subtest("prepare"):
         machine.succeed("${daemon} mkdir -p /workspaces/p1")
@@ -470,6 +519,102 @@ pkgs.testers.runNixOSTest {
         p = launch("", ["echo probe"])
         check((p.get("replies") or [""])[0] == "probe", f"probe without a session ID: {p.get('error', 'ok')}")
         check(gone("happiest.dev/session", 30), "the probe pod is gone")
+
+    # The work funnel (plan 06, step F2): the service in the daemon pod, the routes of the proxy, the role of a session.
+    with subtest("work funnel"):
+        fn = "${daemon} happiest-funnel --project p1"
+        machine.wait_until_succeeds("${daemon} test -S /run/happiest/funnel-local.sock", timeout=120)
+        machine.succeed(f"{fn} init p1")
+        for title in ("first", "second"):
+            machine.succeed(f"{fn} create task --title {title} --role implementer --accept ok")
+        machine.succeed(f"{fn} mark-ready T-0001")
+        machine.succeed(f"{fn} mark-ready T-0002")
+        approve = '{"task":"T-0002","commit":"abc1234def"}'
+        forged = ('post /funnel/mcp X-Happiest-Role:verifier X-Happiest-Session-Id:Sess_V '
+                  '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"approve","arguments":' + approve + '}}')
+        prompts = [
+            "mcp funnel -list",
+            "mcp funnel next_item",
+            'mcp funnel heartbeat {"task":"T-0001"}',
+            'mcp funnel ask {"item":"T-0001","question":"which?","options":["a","b"],"guess":"a","blocking":true}',
+            'mcp funnel heartbeat {"task":"T-0002"}',
+            'mcp funnel submit {"task":"T-0002","branch":"happiest/T-0002","commit":"abc1234def","tests":"go test ok"}',
+            "mcp funnel approve " + approve,
+            forged,
+            "post /funnel/hook/SessionStart {}",
+            "post /funnel/hook/Stop {}",
+            "mcp hostmcp -list",
+            "mcp hostmcp get_host_word",
+            "mcp hostmcp session_spawn_new",
+            "post /mcp/x/1/ {}",
+        ]
+        s = launch("Sess_I", prompts, "--mcp-http hostmcp=http://127.0.0.1:47999/mcp", env="HAPPIEST_FUNNEL_ROLE=implementer")
+        rep = s.get("replies", []) + [""] * len(prompts)
+        print(json.dumps(rep, indent=1))
+        (tools, nxt, hb1, ask, hb2, submit, appr, forge, start, stop, htools, hword, hspawn, mcproute) = rep[:14]
+        check(not s.get("error"), f"the session with a role ran: {s.get('error', 'ok')}")
+        check(tools.startswith("TOOLS ") and "next_item" in tools and "approve" not in tools and "answer" not in tools,
+              f"the MCP server funnel shows the tools of the role: {tools}")
+        check('"T-0001"' in nxt and "worktree" in nxt, f"next_item gives the first task: {nxt[:120]}")
+        check(not hb1.startswith(("TOOLERR", "ERR")), f"heartbeat: {hb1[:80]}")
+        check('"T-0002"' in ask and not ask.startswith("TOOLERR"),
+              f"a blocking ask parks the first task and gives the second: {ask[:160]}")
+        check(not submit.startswith(("TOOLERR", "ERR")), f"submit with a commit ID: {submit[:80]}")
+        check(appr.startswith("TOOLERR") and "refused" in appr, f"the service refuses a tool outside may: {appr[:120]}")
+        check("isError" in forge and "refused" in forge, f"forged identity headers do not change the role: {forge[:200]}")
+        check(start.startswith("HTTP 200") and "additionalContext" in start and "implementer" in start,
+              f"the hook SessionStart gives the brief of the role: {start[:120]}")
+        check(stop.startswith("HTTP 200") and "block" not in stop, f"the hook Stop without work: {stop[:120]}")
+        check(htools.strip() == "TOOLS", f"a session with a role sees no tool of Happier outside its list: {htools!r}")
+        check("not permitted" in hword and "not permitted" in hspawn,
+              f"a session with a role cannot call other tools of Happier: {hword[:60]} / {hspawn[:60]}")
+        check(mcproute.startswith("HTTP 403"), f"the route /mcp reaches only ports that the launcher permitted: {mcproute[:60]}")
+
+        prompts = ["mcp funnel next_item", "mcp funnel approve " + approve,
+                   'mcp funnel integrated {"task":"T-0002","commit":"fff0000aaa"}']
+        v = launch("Sess_V", prompts, env="HAPPIEST_FUNNEL_ROLE=verifier")
+        rep = v.get("replies", []) + [""] * 3
+        print(json.dumps(rep, indent=1))
+        check('"T-0002"' in rep[0] and not rep[1].startswith("TOOLERR") and not rep[2].startswith("TOOLERR"),
+              f"the verifier takes the task, approves and integrates it: {[r[:60] for r in rep[:3]]}")
+        out = machine.succeed(f"{fn} --json show T-0002")
+        check('"state": "done"' in out and '"integrated_commit": "fff0000aaa"' in out, "the task is done, with the new commit")
+        out = machine.succeed(f"{fn} inbox")
+        check("Q-0001" in out and "[blocking]" in out, f"the blocking question is in the inbox: {out.strip()[:120]}")
+        machine.succeed(f"{fn} answer Q-0001 b")
+        out = machine.succeed(f"{fn} --json show T-0001")
+        check('"state": "ready"' in out, "the answer puts the parked task back to ready")
+        commits = machine.execute("kubectl -n ${ns} exec deploy/happier-daemon-${user} -c funnel -- "
+                                  "git -C /var/lib/happiest-funnel/p1 log --format=%s%n%b")[1]
+        print(commits)
+        check("Funnel-Session: Sess_I" in commits and "Funnel-Role: implementer" in commits,
+              "one commit for each operation, with the session and the role in the trailers")
+
+        n = launch("Sess_N", ["mcp funnel -list", 'post /funnel/mcp {"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+                              "post /funnel/hook/Stop {}"])
+        rep = n.get("replies", []) + [""] * 3
+        check(rep[0] == "ERR:no such server", f"a session without a role gets no MCP server funnel: {rep[0]}")
+        check(rep[1].startswith("HTTP 403"), f"a session without a role cannot use the route /funnel/mcp: {rep[1][:60]}")
+        check(rep[2] == "HTTP 200 {}", f"a session without a role gets an empty hook answer: {rep[2]}")
+
+        # A restart of the proxy: the service gets the new (empty) list; the lease gets the grace time, not an end.
+        machine.succeed(f"{fn} config set leases.grace 20s")
+        bg = ("cd /workspaces/p1 && (HAPPIEST_FUNNEL_ROLE=implementer HAPPIER_SESSION_ID=Sess_R acp-smoke --cwd /workspaces/p1"
+              " --timeout 5m --prompt " + shlex.quote("mcp funnel next_item") + " --prompt "
+              + shlex.quote('mcp funnel heartbeat {"task":"T-0001"}') + " --prompt permit"
+              " -- happiest-launch >/tmp/r.json 2>/tmp/r.log &) </dev/null >/dev/null 2>&1")
+        machine.succeed(f"${daemon} sh -c {shlex.quote(bg)}")
+        machine.wait_until_succeeds(f"{fn} --json show T-0001 | grep -q '\"session\": \"Sess_R\"'", timeout=180)
+        machine.succeed("kubectl -n ${ns} exec deploy/happier-daemon-${user} -c proxy -- kill 1")
+        machine.wait_until_succeeds("${daemon} wget -qO- http://127.0.0.1:7001/healthz", timeout=120)
+        time.sleep(3)
+        out = machine.succeed(f"{fn} --json show T-0001")
+        check('"session": "Sess_R"' in out, "after the restart of the proxy the lease stays for the grace time")
+        time.sleep(25)
+        out = machine.succeed(f"{fn} --json show T-0001")
+        check('"state": "ready"' in out and "went away" in out, "after the grace time the task is ready again")
+        print(machine.execute("kubectl -n ${ns} logs deploy/happier-daemon-${user} -c funnel --tail=30")[1])
+        gone("happiest.dev/session", 60)
 
     with subtest("NetworkPolicy"):
         session_ip = start_held("held")
@@ -794,7 +939,7 @@ pkgs.testers.runNixOSTest {
             return {p["spec"]["claimRef"]["name"]: p for p in out
                     if p["spec"].get("claimRef", {}).get("namespace") == "${ns}"}
         before = pvs()
-        check(len(before) == 5, f"five volumes of the user (one workspace): {sorted(before)}")
+        check(len(before) == 6, f"six volumes of the user (one workspace, the work funnel): {sorted(before)}")
         check(all(p["spec"]["persistentVolumeReclaimPolicy"] == "Retain" for p in before.values()),
               "the StorageClass of happiest gives the volumes the reclaim policy Retain")
         paths = {c: p["spec"].get("hostPath", {}).get("path") or p["spec"].get("local", {}).get("path")

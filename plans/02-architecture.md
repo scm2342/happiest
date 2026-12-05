@@ -490,30 +490,35 @@ the time in the queue).
 
 ## Work funnel (planned, 06, ADR-0016)
 
-Planned 2026-12-05, not built. The design is in 06; the user answered questions 38, 39 and 50 to 72 (05). The parts
-that change this document when they are built:
+Planned 2026-12-05. The design is in 06; the user answered questions 38, 39 and 50 to 72 (05). Step F2 (04) is
+built and tested in the VM test `k3s`, not on dc1: the container `funnel`, its PVC, the launcher, the proxy and the
+option `instance`. The other parts are planned. The parts that change this document:
 
-- **Daemon pod:** two new containers. `funnel` runs `happiest-funnel`, with two Unix sockets in `/run/happiest` and
-  the PVC `happiest-funnel-<user>` (a fourth volume of the user). It mounts no workspace: `happiest-workspace new`
-  does not change for it. `dispatcher` runs `happiest-funnel dispatch`, with the image of the daemon and the home
-  volume of Happier. The containers and the PVC count for the ResourceQuota.
+- **Daemon pod:** two new containers. `funnel` runs `happiest-funnel serve`, with two Unix sockets in
+  `/run/happiest` and the PVC `happiest-funnel-<user>` (a fifth volume of the user). Built. It mounts no workspace:
+  `happiest-workspace new` does not change for it. `dispatcher` runs `happiest-funnel dispatch`, with the image of
+  the daemon and the home volume of Happier (planned, step F3). The containers and the PVC count for the
+  ResourceQuota.
 - **Dispatcher:** it uses the Happier CLI and the Happier credential to start sessions and to send messages; a
   limit of sessions for each role; the permission mode of a role (06, "The dispatcher"; questions 55 and 70).
-- **Launcher:** it reads `HAPPIEST_FUNNEL_ROLE` from its environment, gives the role to the proxy with the
-  registration, and adds the MCP server `funnel` to `session/new` and `session/load` for a session with a role. It
-  sets the model of a role, and later the environment for the credential kind.
-- **Proxy:** the routes `/funnel/mcp` and `/funnel/hook/<event>`; it sets the identity headers from the registry;
-  it tells the service about each registration and each removal; the list of Happier tools for a session with a
-  role (section "MCP"); later the credential kind `api-key` in the route `/model` (ADR-0018).
+- **Launcher:** it reads `HAPPIEST_FUNNEL_ROLE` from its environment, gives the role and the project (the
+  workspace) to the proxy with the registration, and adds the MCP server `funnel` to `session/new`, `session/load`
+  and `session/resume` for a session with a role. Built. Planned: the model of a role, and later the environment
+  for the credential kind.
+- **Proxy:** the routes `/funnel/mcp` and `/funnel/hook/<event>` (option `--funnel-socket`); it sets the identity
+  headers from the registry; it tells the service about each registration and each removal, and sends the full
+  list; the list of Happier tools for a session with a role (option `--mcp-role-tool`, manifest `mcpRoleTools`).
+  Built. Planned: the credential kind `api-key` in the route `/model` (ADR-0018, step F2b).
 - **Session image:** the program `happiest-funnel-hook` and `/etc/claude-code/managed-settings.json` with the hooks
   SessionStart and Stop. The `settings.json` of the user is still not copied (section "Claude configuration").
 - **Admission policy** `happiest-session-pods`: no change; the PVC of the funnel stays off its list.
 - **Deletion:** `happiest-workspace delete` asks the service first (a claimed task refuses the deletion); the state
   repository of the project goes to a trash directory on the PVC of the funnel for `workspaceTrashDays`; `happiest
   remove` deletes the PVC of the funnel too.
-- **Monitoring:** the metrics of 06, "Interaction with the other parts of happiest".
-- **Tests:** the VM test `k3s` gets the cases of the steps F2 to F6 (04, phase 3); they go into 03 when they are
-  built.
+- **Monitoring:** the proxy counts `happiest_funnel_requests_total` (by route and result). Planned: the metrics of
+  06, "Interaction with the other parts of happiest".
+- **Tests:** the VM test `k3s` has the cases of step F2 (subtests "a second instance" and "work funnel"). The cases
+  of the steps F3 to F6 follow.
 
 ## Git
 
@@ -678,7 +683,8 @@ As agentbot:
 - Secrets out of band, for each user, in the namespace `happiest-<user>`: the Happier credential, the setup token, the
   git credentials.
 - **A second instance on the same cluster** (the user, 2026-12-05): the version with the work funnel (06) runs on
-  dc1 beside the instance that people test now, never in its namespaces. Planned, not built (04, phase 3, step F2):
+  dc1 beside the instance that people test now, never in its namespaces. Built 2026-12-05 (step F2) and tested in the
+  VM test `k3s` (two instances in one cluster); not on dc1 yet:
   - A manifest option `instance` (default `happiest`) is the prefix of each name that the cluster shares: the
     namespaces (`<instance>-<user>`, `<instance>-portal`), the StorageClass, the admission policies and their
     bindings, the ClusterRole of the trash job, the HTTPRoute path of the portal.

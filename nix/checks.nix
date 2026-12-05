@@ -112,9 +112,28 @@
                 "exec sleep 2147483647"
               ];
             };
+            # A second instance in the same cluster (plan 02, "Delivery"): no name of the cluster is the same, and the
+            # admission policies of one instance do not apply to the namespaces of the other.
+            manifestNext = self.lib.mkK3sManifest {
+              inherit pkgs daemonImage sessionImage;
+              instance = "happiest-next";
+              users = [ "sven" ];
+              portal = {
+                routes = false;
+                realm = false;
+              };
+              nix.enable = false;
+              sync.enable = false;
+              gitHosts = [ ];
+              daemonCommand = [
+                "/bin/sh"
+                "-c"
+                "exec sleep 2147483647"
+              ];
+            };
           in
           import ./tests/k3s.nix {
-            inherit pkgs lib manifest;
+            inherit pkgs lib manifest manifestNext;
             inherit (manifest) images;
             happiest = config.packages.happiest;
           };

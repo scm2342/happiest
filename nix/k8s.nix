@@ -6,21 +6,27 @@
 # All documents are JSON (valid YAML). The manifest never contains a Secret: it lives in the world-readable store.
 # Each user has a namespace `<namespacePrefix>-<user>` (ADR-0014): a daemon Deployment (containers `daemon`: Happier,
 # and `proxy`: happiest-proxy), its service account and RBAC, the session service account, three PVCs,
-# NetworkPolicies, a ResourceQuota. For all users: the StorageClass with Retain and the admission policy for the
-# pods that a daemon makes. Session pods are not in here: happiest-launch makes them.
+# NetworkPolicies, a ResourceQuota; with the work funnel (plan 06) the container `funnel` and its PVC. For all users:
+# the StorageClass with Retain and the admission policies for the pods that a daemon makes. Each name that the
+# cluster shares has the prefix `instance` (plan 02, "Delivery"). Session pods are not in here: happiest-launch makes
+# them.
 { self, lib, ... }:
 let
   mkK3sManifest =
     {
       pkgs,
       users ? [ "sven" ],
+      # The instance (plan 02, "Delivery"): the prefix of each name that the cluster shares. A second instance on the
+      # same cluster (dc1: "happiest-next" beside "happiest") gets its own namespaces, StorageClass, admission
+      # policies and portal; its policies apply only to its own namespaces (the label happiest.dev/instance).
+      instance ? "happiest",
       # The namespace of a user is "<namespacePrefix>-<user>" (ADR-0014).
-      namespacePrefix ? "happiest",
+      namespacePrefix ? instance,
       # "gvisor" needs the RuntimeClass (addon gvisor on dc1).
       runtimeClass ? "gvisor",
       # The StorageClass of the manifest: local-path with the reclaim policy Retain. Then the deletion of a PVC (for
       # example by k3s, when the user goes away from `users`) does not delete the data; `happiest remove` does.
-      storageClass ? "happiest-retain",
+      storageClass ? "${instance}-retain",
       storageProvisioner ? "rancher.io/local-path",
       # For each namespace. Requests only: each pod must give requests (the daemon and the session pods do).
       quota ? {
@@ -100,6 +106,11 @@ let
       # The MCP tools that a session can call (plan 02, "MCP"). The other tools of the MCP server of Happier can reach
       # other sessions and the daemon (start a session in any directory, send a prompt to another session). null: all.
       mcpAllowTools ? [ "change_title" ],
+      # The MCP tools of Happier that a session with a role of the work funnel can call (plan 06; question 38).
+      mcpRoleTools ? [ "change_title" ],
+      # The work funnel (plan 06, ADR-0016): the container funnel (happiest-funnel serve) in the daemon pod, and its
+      # state on the PVC happiest-funnel-<user>. No session pod can mount this PVC (the admission policy).
+      funnel ? { },
       # Question 37: the only refs that a session may push to.
       gitPushPrefix ? "refs/heads/happiest/",
       # Limits of the model requests (plan 02, "Limits"): POST /v1/messages for each session (since the start of the
@@ -122,17 +133,22 @@ let
         "app.kubernetes.io/name" = "happiest";
         "app.kubernetes.io/component" = component;
       };
+      instanceLabel = {
+        "happiest.dev/instance" = instance;
+      };
       nsOf = user: "${namespacePrefix}-${user}";
       portalCfg = {
         enable = true;
-        namespace = "happiest-portal";
+        namespace = "${instance}-portal";
         host = "dc1.example.org";
-        path = "/happiest";
+        path = "/${instance}";
+        # The realm "happiest" is the same for all instances: a second instance sets realm = false, and the admin
+        # adds its client in Keycloak.
         issuer = "https://dc1.example.org/kc/realms/happiest";
-        clientId = "happiest-portal";
-        # The client secret of Keycloak, out of band (question 31): kubectl -n happiest-portal create secret generic
-        # happiest-portal-oidc --from-literal=client-secret=…
-        clientSecret = "happiest-portal-oidc";
+        clientId = "${instance}-portal";
+        # The client secret of Keycloak, out of band (question 31): kubectl -n <instance>-portal create secret generic
+        # <instance>-portal-oidc --from-literal=client-secret=…
+        clientSecret = "${instance}-portal-oidc";
         gateway = {
           name = "eg";
           namespace = "envoy";
@@ -149,6 +165,15 @@ let
       }
       // portal;
       portalPort = 7003;
+      funnelCfg = {
+        enable = true;
+        size = "1Gi";
+        resources.requests = {
+          cpu = "20m";
+          memory = "64Mi";
+        };
+      }
+      // funnel;
       syncCfg = {
         enable = true;
         resources.requests = {
@@ -297,6 +322,7 @@ let
           claude = "happiest-claude-${user}";
           home = "happier-home-${user}";
           nixClaim = "happiest-nix-${user}";
+          funnelClaim = "happiest-funnel-${user}";
           allSessionEnv =
             lib.optionalAttrs nixCfg.enable {
               HAPPIEST_NIX_ADDR = "happiest-nix.${namespace}.svc.cluster.local:${toString nixPort}";
@@ -463,6 +489,7 @@ let
               labels =
                 appLabels "namespace"
                 // userLabel
+                // instanceLabel
                 // {
                   "pod-security.kubernetes.io/enforce" = "restricted";
                   "pod-security.kubernetes.io/enforce-version" = "latest";
@@ -548,6 +575,9 @@ let
           (pvc meta user ws workspacesSize)
           (pvc meta user claude claudeSize)
           (pvc meta user home homeSize)
+        ]
+        ++ lib.optional funnelCfg.enable (pvc meta user funnelClaim funnelCfg.size)
+        ++ [
           {
             apiVersion = "apps/v1";
             kind = "Deployment";
@@ -675,6 +705,40 @@ let
                         run
                       ];
                     }
+                    # The work funnel (plan 06): the only writer of the coordination state. No workspace: the sessions do
+                    # the git work. Its two sockets are in /run/happiest (the proxy, the terminal of the daemon).
+                    ++ lib.optional funnelCfg.enable {
+                      name = "funnel";
+                      image = ref daemonImage;
+                      imagePullPolicy = "Never";
+                      command = [
+                        "/bin/happiest-funnel"
+                        "--state"
+                        "/var/lib/happiest-funnel"
+                        "serve"
+                        "--session-socket"
+                        "/run/happiest/funnel.sock"
+                        "--local-socket"
+                        "/run/happiest/funnel-local.sock"
+                      ];
+                      env = [
+                        (env "HAPPIEST_USER" user)
+                        (env "HOME" "/tmp")
+                      ];
+                      inherit (funnelCfg) resources;
+                      securityContext = restricted;
+                      volumeMounts = [
+                        run
+                        {
+                          name = "funnel";
+                          mountPath = "/var/lib/happiest-funnel";
+                        }
+                        {
+                          name = "tmp";
+                          mountPath = "/tmp";
+                        }
+                      ];
+                    }
                     ++ [
                       {
                         name = "proxy";
@@ -704,6 +768,14 @@ let
                               t
                             ]) mcpAllowTools
                         )
+                        ++ lib.concatMap (t: [
+                          "--mcp-role-tool"
+                          t
+                        ]) mcpRoleTools
+                        ++ lib.optionals funnelCfg.enable [
+                          "--funnel-socket"
+                          "/run/happiest/funnel.sock"
+                        ]
                         ++ [
                           "--model-max-session-requests"
                           (toString limitsCfg.perSession)
@@ -776,6 +848,10 @@ let
                       claimName = nixClaim;
                       readOnly = true;
                     };
+                  }
+                  ++ lib.optional funnelCfg.enable {
+                    name = "funnel";
+                    persistentVolumeClaim.claimName = funnelClaim;
                   }
                   ++ [
                     {
@@ -921,7 +997,7 @@ let
             kind = "Namespace";
             metadata = {
               name = namespace;
-              labels = appLabels "portal" // {
+              labels = appLabels "portal" // instanceLabel // {
                 "pod-security.kubernetes.io/enforce" = "restricted";
                 "pod-security.kubernetes.io/enforce-version" = "latest";
               };
@@ -1152,7 +1228,7 @@ let
       sessionPodPolicy = {
         apiVersion = "admissionregistration.k8s.io/v1";
         kind = "ValidatingAdmissionPolicy";
-        metadata = clusterMeta "happiest-session-pods" "policy";
+        metadata = clusterMeta "${instance}-session-pods" "policy";
         spec = {
           failurePolicy = "Fail";
           matchConstraints.resourceRules = [
@@ -1239,7 +1315,7 @@ let
       daemonChangesPolicy = {
         apiVersion = "admissionregistration.k8s.io/v1";
         kind = "ValidatingAdmissionPolicy";
-        metadata = clusterMeta "happiest-daemon-changes" "policy";
+        metadata = clusterMeta "${instance}-daemon-changes" "policy";
         spec = {
           failurePolicy = "Fail";
           matchConstraints.resourceRules = [
@@ -1329,22 +1405,23 @@ let
         {
           apiVersion = "admissionregistration.k8s.io/v1";
           kind = "ValidatingAdmissionPolicyBinding";
-          metadata = clusterMeta "happiest-session-pods" "policy";
+          metadata = clusterMeta "${instance}-session-pods" "policy";
           spec = {
-            policyName = "happiest-session-pods";
+            policyName = "${instance}-session-pods";
             validationActions = [ "Deny" ];
-            matchResources.namespaceSelector.matchLabels = appLabels "namespace";
+            # Only the namespaces of this instance: a second instance has its own session image.
+            matchResources.namespaceSelector.matchLabels = appLabels "namespace" // instanceLabel;
           };
         }
         daemonChangesPolicy
         {
           apiVersion = "admissionregistration.k8s.io/v1";
           kind = "ValidatingAdmissionPolicyBinding";
-          metadata = clusterMeta "happiest-daemon-changes" "policy";
+          metadata = clusterMeta "${instance}-daemon-changes" "policy";
           spec = {
-            policyName = "happiest-daemon-changes";
+            policyName = "${instance}-daemon-changes";
             validationActions = [ "Deny" ];
-            matchResources.namespaceSelector.matchLabels = appLabels "namespace";
+            matchResources.namespaceSelector.matchLabels = appLabels "namespace" // instanceLabel;
           };
         }
       ]

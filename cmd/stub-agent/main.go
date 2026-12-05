@@ -9,8 +9,11 @@
 //	id                <uid>:<gid>
 //	env NAME          the value, or UNSET
 //	connect HOST:PORT OK if a TCP connection opens in 3 s, else ERR:<error>
-//	mcp NAME [TOOL]   the result of the tool (default get_host_word) of the MCP server NAME (HTTP), or ERR:<error>
+//	mcp NAME [TOOL [JSON]]  the result of the tool (default get_host_word) of the MCP server NAME (HTTP), with the
+//	                  arguments JSON (default {}); a tool error gets the prefix "TOOLERR ", else ERR:<error>
 //	mcp NAME -list    TOOLS <the names of tools/list>
+//	post PATH [NAME:VALUE…] [JSON]  POST $HAPPIEST_PROXY_URL<PATH> with the session token (X-Happiest-Session), the
+//	                  extra headers and the body JSON (default {}): "HTTP <status> <body>"
 //	model [PATH]      POST $ANTHROPIC_BASE_URL<PATH> (default /v1/messages) with the token that Claude Code would
 //	                  send (CLAUDE_CODE_OAUTH_TOKEN): "HTTP <status> <body>"
 //	history           the earlier prompts of this session, separated by " | "
@@ -155,7 +158,46 @@ func permit(sessionID string) string {
 	}
 }
 
+// post sends a POST through happiest-proxy with the session token and extra headers (a test can forge a header).
+func post(arg string) string {
+	path, rest, _ := strings.Cut(arg, " ")
+	var headers [][2]string
+	body := "{}"
+	for rest != "" {
+		rest = strings.TrimSpace(rest)
+		if strings.HasPrefix(rest, "{") || strings.HasPrefix(rest, "[") {
+			body = rest
+			break
+		}
+		var tok string
+		tok, rest, _ = strings.Cut(rest, " ")
+		if k, v, ok := strings.Cut(tok, ":"); ok {
+			headers = append(headers, [2]string{k, v})
+		}
+	}
+	req, err := http.NewRequest("POST", os.Getenv("HAPPIEST_PROXY_URL")+path, strings.NewReader(body))
+	if err != nil {
+		return errText(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Happiest-Session", os.Getenv("HAPPIEST_SESSION_TOKEN"))
+	for _, h := range headers {
+		req.Header.Set(h[0], h[1])
+	}
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return errText(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	return fmt.Sprintf("HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(b)))
+}
+
 func callMCP(s mcpServer, tool string) (string, error) {
+	return callMCPArgs(s, tool, "")
+}
+
+func callMCPArgs(s mcpServer, tool, args string) (string, error) {
 	post := func(id int, method string, params any) (map[string]any, error) {
 		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
 		req, _ := http.NewRequest("POST", s.URL, bytes.NewReader(body))
@@ -194,7 +236,13 @@ func callMCP(s mcpServer, tool string) (string, error) {
 		}
 		return "TOOLS " + strings.Join(names, ","), nil
 	}
-	r, err := post(2, "tools/call", map[string]any{"name": tool, "arguments": map[string]any{}})
+	var arguments any = map[string]any{}
+	if args != "" {
+		if err := json.Unmarshal([]byte(args), &arguments); err != nil {
+			return "", fmt.Errorf("arguments: %w", err)
+		}
+	}
+	r, err := post(2, "tools/call", map[string]any{"name": tool, "arguments": arguments})
 	if err != nil {
 		return "", err
 	}
@@ -205,6 +253,9 @@ func callMCP(s mcpServer, tool string) (string, error) {
 	}
 	first, _ := content[0].(map[string]any)
 	text, _ := first["text"].(string)
+	if isErr, _ := res["isError"].(bool); isErr {
+		return "TOOLERR " + text, nil
+	}
 	return text, nil
 }
 
@@ -293,8 +344,11 @@ func run(st *state, sessionID, text string) string {
 			h = h[:len(h)-1]
 		}
 		return strings.Join(h, " | ")
+	case "post":
+		return post(arg)
 	case "mcp":
 		server, tool, _ := strings.Cut(arg, " ")
+		tool, args, _ := strings.Cut(tool, " ")
 		if tool == "" {
 			tool = "get_host_word"
 		}
@@ -303,7 +357,7 @@ func run(st *state, sessionID, text string) string {
 		}
 		for _, s := range st.mcp {
 			if s.Name == server {
-				r, err := callMCP(s, tool)
+				r, err := callMCPArgs(s, tool, args)
 				if err != nil {
 					return errText(err)
 				}
