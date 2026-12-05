@@ -34,6 +34,9 @@ type Model struct {
 	GitTokenNames func() []string
 	// Limits of the model requests (plan 02, "Limits"). Zero values: no limit.
 	Limits Limits
+	// OnLimit gets each refusal because of a limit (the work funnel: the dispatcher stops). until is the end of the
+	// daily limit (00:00 UTC of the next day) for limit_day.
+	OnLimit func(reason string, e *Entry, until time.Time)
 	// Now is the clock of the limits (tests replace it).
 	Now func() time.Time
 
@@ -181,6 +184,14 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			m.Log.Warn("model refused: limit", "pod", entry.Pod, "reason", reason)
 			m.Metrics.Inc("happiest_model_requests_total", "result", reason)
 			refuseLimit(w, reason, m.Limits)
+			if m.OnLimit != nil {
+				now := time.Now().UTC()
+				if m.Now != nil {
+					now = m.Now().UTC()
+				}
+				until := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Add(24 * time.Hour)
+				m.OnLimit(reason, entry, until)
+			}
 			return
 		}
 	}

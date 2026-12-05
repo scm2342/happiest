@@ -82,6 +82,19 @@ func (r *Registry) SessionIDs() []string {
 	return out
 }
 
+// SessionEntries are the registered sessions (not the probes) with their role and project (the work funnel).
+func (r *Registry) SessionEntries() []funnel.SessionInfo {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []funnel.SessionInfo{}
+	for _, e := range r.byPod {
+		if e.ID != "" {
+			out = append(out, funnel.SessionInfo{ID: e.ID, Role: e.Role, Project: e.Project})
+		}
+	}
+	return out
+}
+
 // toolsFor is the list of the MCP tools of Happier for a session.
 func (r *Registry) toolsFor(e *Entry) map[string]bool {
 	if e == nil || e.Role == "" {

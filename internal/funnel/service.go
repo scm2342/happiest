@@ -60,7 +60,7 @@ var May = map[string][]string{
 	RoleSpec:  append(slices.Clone(workerTools), OpCreateItem, OpUpdateItem, OpMarkReady),
 	RoleInbox: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel},
 	RoleHuman: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpConfig,
-		OpSweep},
+		OpSweep, OpNotified},
 }
 
 // ErrRefused is the error of an operation that the role of the caller may not do, or that the state refuses.
@@ -85,6 +85,24 @@ type Service struct {
 	delivered  map[string]map[string]bool
 	// blocks counts the Stop blocks of a session since its last other call (the loop guard).
 	blocks map[string]int
+
+	// For the dispatcher (step F3): the role and the project of each session from the registry of happiest-proxy,
+	// the number of tool calls of each session (a failed start has none), the refusals of the model limits, and a
+	// generation that changes with each change of the state (Changed).
+	info          map[string]SessionInfo
+	toolCalls     map[string]int
+	limitUntil    time.Time
+	limitReason   string
+	limitSessions map[string]bool
+	gen           uint64
+	changed       chan struct{}
+}
+
+// SessionInfo is the role and the project of a session, from the registration in happiest-proxy.
+type SessionInfo struct {
+	ID      string `json:"id"`
+	Role    string `json:"role,omitempty"`
+	Project string `json:"project,omitempty"`
 }
 
 // New makes a service on a state directory: one git repository for each project, <stateDir>/<project>.
@@ -94,7 +112,8 @@ func New(stateDir string, clock Clock) *Service {
 	}
 	return &Service{stateDir: stateDir, clock: clock, projects: map[string]*store{}, started: clock.Now(),
 		registered: map[string]bool{}, goneAt: map[string]time.Time{}, lastSeen: map[string]time.Time{},
-		delivered: map[string]map[string]bool{}, blocks: map[string]int{}}
+		delivered: map[string]map[string]bool{}, blocks: map[string]int{}, info: map[string]SessionInfo{},
+		toolCalls: map[string]int{}, limitSessions: map[string]bool{}, changed: make(chan struct{})}
 }
 
 func (s *Service) now() time.Time { return s.clock.Now().UTC() }
@@ -189,7 +208,11 @@ func (s *Service) do(c Caller, op string, fn func(t *tx) error) error {
 	if c.Session != "" {
 		s.signOfLife(c.Session)
 		delete(s.blocks, c.Session)
+		if c.Role != RoleHuman && op != OpSweep {
+			s.toolCalls[c.Session]++
+		}
 	}
+	defer s.bump()
 	t := &tx{s: s, st: st, c: c, now: s.now()}
 	if err := fn(t); err != nil {
 		if rerr := st.rollback(); rerr != nil {
@@ -219,6 +242,19 @@ func (s *Service) SessionRegistered(session string) {
 	s.registered[session] = true
 	s.lastSeen[session] = s.now()
 	delete(s.goneAt, session)
+	s.bump()
+}
+
+// NoteSession records the role and the project of a session (the registration in happiest-proxy). A session
+// without a role is not a session of the funnel; the service keeps nothing for it.
+func (s *Service) NoteSession(si SessionInfo) {
+	if si.ID == "" || si.Role == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.info[si.ID] = si
+	s.bump()
 }
 
 // SessionGone tells the service that a session went away: its leases get the grace time.
@@ -229,6 +265,7 @@ func (s *Service) SessionGone(session string) {
 	if _, ok := s.goneAt[session]; !ok {
 		s.goneAt[session] = s.now()
 	}
+	s.bump()
 }
 
 // SyncSessions gives the list of the registered sessions, at the start of the service and when the proxy connects
@@ -298,6 +335,7 @@ func (s *Service) SyncAll(sessions []string) error {
 			delete(s.goneAt, id)
 		}
 	}
+	defer s.bump()
 	for _, p := range projects {
 		st, err := s.open(p)
 		if err != nil {

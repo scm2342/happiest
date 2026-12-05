@@ -1,0 +1,247 @@
+package funnel
+
+import (
+	"context"
+	"slices"
+	"time"
+)
+
+// The part of the service for the dispatcher (plan 06, "The dispatcher"; step F3). The dispatcher is a trusted
+// local client (role human). It does not follow single events: it reads the state (DispatchView) each time the state
+// changes (Changed), so that a restart of the dispatcher or of the service loses nothing.
+
+// Local operations for the dispatcher.
+const (
+	OpDispatchView = "dispatch_view"
+	OpNotified     = "notified"
+	OpProjects     = "projects"
+)
+
+// DefaultPermissionMode is the permission mode of a session of a worker role that the dispatcher starts (question
+// 70): the mode of Happier that approves each request.
+const DefaultPermissionMode = "yolo"
+
+// BackendID is the ID of the backend entry of a role in Happier: the configuration, else happiest-<role> (plan 06,
+// "The dispatcher").
+func (rc RoleConfig) BackendIDFor(role string) string {
+	if rc.BackendID != "" {
+		return rc.BackendID
+	}
+	return "happiest-" + role
+}
+
+// PermissionModeFor is the permission mode of the role, with the default of question 70.
+func (rc RoleConfig) PermissionModeFor() string {
+	if rc.PermissionMode != "" {
+		return rc.PermissionMode
+	}
+	return DefaultPermissionMode
+}
+
+// SessionView is one session of the funnel, as the dispatcher sees it.
+type SessionView struct {
+	ID         string    `json:"id"`
+	Role       string    `json:"role"`
+	Registered bool      `json:"registered"`
+	GoneAt     time.Time `json:"gone_at,omitzero"`
+	LastSeen   time.Time `json:"last_seen,omitzero"`
+	// ToolCalls counts the calls of tools of the funnel since the start of the service. A session that ends with
+	// no call is a failed start.
+	ToolCalls int `json:"tool_calls"`
+	// Held counts the tasks that the session held (for tasks_per_session); Holds are the tasks it holds now.
+	Held  int      `json:"held"`
+	Holds []string `json:"holds,omitempty"`
+	// LimitReached: happiest-proxy refused a model request of this session (the limit of each session).
+	LimitReached bool `json:"limit_reached,omitempty"`
+}
+
+// WakeTask is a ready task that a known session had before: the dispatcher sends a message to that session.
+// InWork says if the task also counts in DispatchView.Work.
+type WakeTask struct {
+	Task    string `json:"task"`
+	Role    string `json:"role"`
+	Session string `json:"session"`
+	InWork  bool   `json:"in_work"`
+}
+
+// NotifyQuestion is an open blocking question that the user did not get a notification for.
+type NotifyQuestion struct {
+	ID   string `json:"id"`
+	Item string `json:"item,omitempty"`
+	Text string `json:"text"`
+}
+
+// DispatchView is the state of one project for the dispatcher.
+type DispatchView struct {
+	Gen     uint64                `json:"gen"`
+	Project string                `json:"project"`
+	Roles   map[string]RoleConfig `json:"roles"`
+	// Work counts, for each worker role, the tasks that a new session of the role can get with next_item.
+	Work      map[string]int   `json:"work"`
+	Sessions  []SessionView    `json:"sessions"`
+	Wake      []WakeTask       `json:"wake,omitempty"`
+	Questions []NotifyQuestion `json:"questions,omitempty"`
+	// ModelLimitUntil: happiest-proxy refused a model request because of the daily limit; no session starts before.
+	ModelLimitUntil  time.Time `json:"model_limit_until,omitzero"`
+	ModelLimitReason string    `json:"model_limit_reason,omitempty"`
+}
+
+// bump changes the generation (the mutex is held).
+func (s *Service) bump() {
+	s.gen++
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+// Generation is the generation of the state now.
+func (s *Service) Generation() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gen
+}
+
+// WaitChange waits until the generation is not since, or ctx ends. It gives the generation then.
+func (s *Service) WaitChange(ctx context.Context, since uint64) uint64 {
+	for {
+		s.mu.Lock()
+		gen, ch := s.gen, s.changed
+		s.mu.Unlock()
+		if gen != since {
+			return gen
+		}
+		select {
+		case <-ctx.Done():
+			return gen
+		case <-ch:
+		}
+	}
+}
+
+// SetModelLimit records a refusal of happiest-proxy because of a limit of the model requests: limit_day stops all
+// roles until until; limit_session marks the session.
+func (s *Service) SetModelLimit(reason, session string, until time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch reason {
+	case "limit_day":
+		if until.After(s.limitUntil) {
+			s.limitUntil, s.limitReason = until, reason
+		}
+	case "limit_session":
+		if session != "" {
+			s.limitSessions[session] = true
+		}
+	default:
+		return
+	}
+	s.bump()
+}
+
+// DispatchView gives the state of the project of the caller for the dispatcher. Only the role human.
+func (s *Service) DispatchView(c Caller) (DispatchView, error) {
+	var v DispatchView
+	if c.Role != RoleHuman {
+		return v, refused("only a trusted local client reads the dispatch view")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.open(c.Project)
+	if err != nil {
+		return v, err
+	}
+	if err := s.sweep(st); err != nil {
+		return v, err
+	}
+	now := s.now()
+	t := &tx{s: s, st: st, c: c, now: now}
+	v.Gen, v.Project = s.gen, c.Project
+	v.Roles = map[string]RoleConfig{}
+	for _, r := range WorkerRoles {
+		v.Roles[r] = st.cfg.Roles[r]
+	}
+	v.Roles[RoleInbox] = st.cfg.Roles[RoleInbox]
+	v.Work = map[string]int{}
+	for _, id := range sortedKeys(st.tasks) {
+		task := st.tasks[id]
+		for _, r := range WorkerRoles {
+			if g := t.candidate(task, r, ""); g != groupNone {
+				v.Work[r]++
+			}
+		}
+	}
+	// The sessions: the sessions of the project from the registry, and each session that holds a task or had a
+	// task that is ready now (also after a restart of the service, when the registry info is lost).
+	sessions := map[string]*SessionView{}
+	add := func(id, role string) *SessionView {
+		if id == "" {
+			return nil
+		}
+		sv, ok := sessions[id]
+		if !ok {
+			sv = &SessionView{ID: id, Role: role, Registered: s.registered[id], GoneAt: s.goneAt[id],
+				LastSeen: s.lastSeen[id], ToolCalls: s.toolCalls[id], Held: t.countHeld(id),
+				LimitReached: s.limitSessions[id]}
+			sessions[id] = sv
+		}
+		if sv.Role == "" {
+			sv.Role = role
+		}
+		return sv
+	}
+	for id, si := range s.info {
+		if si.Project == c.Project {
+			add(id, si.Role)
+		}
+	}
+	for _, id := range sortedKeys(st.tasks) {
+		task := st.tasks[id]
+		role := task.Role
+		if task.Lease != nil {
+			add(task.Lease.Session, role).Holds = append(sessions[task.Lease.Session].Holds, task.ID)
+		}
+		if task.ReviewLease != nil {
+			add(task.ReviewLease.Session, RoleVerifier).Holds = append(sessions[task.ReviewLease.Session].Holds,
+				task.ID)
+		}
+		if task.State == StateReady && task.LastSession != "" && slices.Contains(WorkerRoles, role) {
+			if t.candidate(task, role, task.LastSession) != groupNone {
+				add(task.LastSession, role)
+				v.Wake = append(v.Wake, WakeTask{Task: task.ID, Role: role, Session: task.LastSession,
+					InWork: t.candidate(task, role, "") != groupNone})
+			}
+		}
+	}
+	for _, id := range sortedKeys(sessions) {
+		v.Sessions = append(v.Sessions, *sessions[id])
+	}
+	for _, id := range sortedKeys(st.questions) {
+		q := st.questions[id]
+		if q.State == QOpen && q.Blocking && !q.Notified {
+			v.Questions = append(v.Questions, NotifyQuestion{ID: q.ID, Item: q.Item, Text: q.Text})
+		}
+	}
+	if now.Before(s.limitUntil) {
+		v.ModelLimitUntil, v.ModelLimitReason = s.limitUntil, s.limitReason
+	}
+	return v, nil
+}
+
+// MarkNotified records that the user got a notification for these questions (one commit). Only the role human.
+func (s *Service) MarkNotified(c Caller, ids []string) error {
+	return s.do(c, OpNotified, func(t *tx) error {
+		for _, id := range ids {
+			q, ok := t.st.questions[id]
+			if !ok {
+				return refused("no question %s", id)
+			}
+			if q.Notified {
+				continue
+			}
+			q.Notified = true
+			if err := t.save(q); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

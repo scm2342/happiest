@@ -33,12 +33,54 @@ func (t *tx) releaseAllows(task *Task) bool {
 	return true
 }
 
-// held says if a ready task is kept for the session that had it before (default 15 minutes).
-func (t *tx) held(task *Task) bool {
-	if task.LastSession == "" || task.LastSession == t.c.Session || !t.s.registered[task.LastSession] {
+// held says if a ready task is kept for the session that had it before (default 15 minutes). sess is the session
+// that asks.
+func (t *tx) held(task *Task, sess string) bool {
+	if task.LastSession == "" || task.LastSession == sess || !t.s.registered[task.LastSession] {
 		return false
 	}
 	return t.now.Sub(task.ReadyAt) < t.cfg().duration(t.cfg().Leases.Hold)
+}
+
+// The groups of next_item, in their order.
+const (
+	groupHad = iota
+	groupApproved
+	groupReview
+	groupReady
+	groupNone
+)
+
+// candidate says if next_item can give a task to the session sess of the role, and in which group. sess "" is a
+// new session (the dispatcher counts the work with it).
+func (t *tx) candidate(task *Task, role, sess string) int {
+	if !t.releaseAllows(task) || len(t.openBlocking(task.ID)) > 0 {
+		return groupNone
+	}
+	switch task.State {
+	case StateReady:
+		if task.Role != role || t.held(task, sess) {
+			return groupNone
+		}
+		if task.Kind == KindCheck {
+			if r, ok := t.st.releases[task.Release]; ok && sess != "" && r.LastIntegratedBy == sess {
+				return groupNone
+			}
+		}
+		if sess != "" && slices.Contains(task.Sessions, sess) {
+			return groupHad
+		}
+		return groupReady
+	case StateApproved, StateReview:
+		if role != RoleVerifier || task.ReviewLease != nil || (sess != "" && task.SubmittedBy == sess) {
+			return groupNone
+		}
+		if task.State == StateApproved {
+			return groupApproved
+		}
+		return groupReview
+	}
+	return groupNone
 }
 
 func (t *tx) orderKey(task *Task) (int, int, int, int64, string) {
@@ -82,38 +124,13 @@ func (t *tx) pick() *Task {
 	if limit := t.cfg().Roles[role].TasksPerSession; limit > 0 && t.countHeld(sess) >= limit {
 		return nil
 	}
-	var had, approved, review, ready []*Task
+	groups := make([][]*Task, groupNone)
 	for _, task := range t.st.tasks {
-		if !t.releaseAllows(task) || len(t.openBlocking(task.ID)) > 0 {
-			continue
-		}
-		switch task.State {
-		case StateReady:
-			if task.Role != role || t.held(task) {
-				continue
-			}
-			if task.Kind == KindCheck {
-				if r, ok := t.st.releases[task.Release]; ok && r.LastIntegratedBy == sess {
-					continue
-				}
-			}
-			if slices.Contains(task.Sessions, sess) {
-				had = append(had, task)
-			} else {
-				ready = append(ready, task)
-			}
-		case StateApproved, StateReview:
-			if role != RoleVerifier || task.ReviewLease != nil || task.SubmittedBy == sess {
-				continue
-			}
-			if task.State == StateApproved {
-				approved = append(approved, task)
-			} else {
-				review = append(review, task)
-			}
+		if g := t.candidate(task, role, sess); g != groupNone {
+			groups[g] = append(groups[g], task)
 		}
 	}
-	for _, group := range [][]*Task{had, approved, review, ready} {
+	for _, group := range groups {
 		if len(group) > 0 {
 			return t.sorted(group)[0]
 		}

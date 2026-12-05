@@ -25,6 +25,7 @@ type funnelEnv struct {
 	sock  string
 	svc   *funnel.Service
 	srv   *httptest.Server
+	fl    *Funnel
 	human funnel.Caller
 }
 
@@ -56,7 +57,7 @@ func newFunnelEnv(t *testing.T) *funnelEnv {
 	go fl.Run(ctx)
 	srv := httptest.NewServer(HandlerAll(reg, nil, nil, fl, quiet()))
 	t.Cleanup(srv.Close)
-	return &funnelEnv{t: t, reg: reg, sock: sock, svc: svc, srv: srv, human: human}
+	return &funnelEnv{t: t, reg: reg, sock: sock, svc: svc, srv: srv, fl: fl, human: human}
 }
 
 func (e *funnelEnv) register(id, role string) *Lease {
@@ -299,4 +300,45 @@ func atoi(s string) int {
 		n = n*10 + int(c-'0')
 	}
 	return n
+}
+
+// The dispatcher (step F3) needs the role and the project of each session, and the refusals of the model limits.
+func TestFunnelEventsForTheDispatcher(t *testing.T) {
+	e := newFunnelEnv(t)
+	e.register("S-v", funnel.RoleVerifier)
+	view := func() funnel.DispatchView {
+		v, err := e.svc.DispatchView(e.human)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	waitFor(t, func() bool {
+		for _, s := range view().Sessions {
+			if s.ID == "S-v" && s.Role == funnel.RoleVerifier && s.Registered {
+				return true
+			}
+		}
+		return false
+	})
+	until := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
+	model := &Model{Registry: e.reg, Paths: DefaultModelPaths, Log: quiet(), Limits: Limits{PerDay: 1},
+		Now: func() time.Time { return until.Add(-time.Hour) }}
+	var gotReason string
+	var gotUntil time.Time
+	model.OnLimit = func(reason string, en *Entry, u time.Time) {
+		gotReason, gotUntil = reason, u
+		e.fl.Limit(reason, en, u)
+	}
+	lease := e.register("S-i", funnel.RoleImplementer)
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest("POST", "/model/v1/messages", strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer "+lease.Token)
+		model.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if gotReason != "limit_day" || !gotUntil.Equal(until) {
+		t.Fatalf("OnLimit: %q %v", gotReason, gotUntil)
+	}
+	// The service gets the refusal: the dispatcher stops until the end of the day.
+	waitFor(t, func() bool { return view().ModelLimitUntil.Equal(until) })
 }

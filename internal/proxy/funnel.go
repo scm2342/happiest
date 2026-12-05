@@ -41,8 +41,12 @@ type Funnel struct {
 }
 
 type funnelEvent struct {
-	what    string // registered, gone
+	what    string // registered, gone, limit
 	session string
+	role    string
+	project string
+	reason  string    // limit: limit_day or limit_session
+	until   time.Time // limit: the end of the daily limit
 }
 
 func (f *Funnel) init() {
@@ -58,15 +62,28 @@ func (f *Funnel) init() {
 // Attach sets the callbacks of the registry.
 func (f *Funnel) Attach() {
 	f.init()
-	f.Registry.OnRegister = func(e *Entry) { f.queue("registered", e.ID) }
-	f.Registry.OnUnregister = func(e *Entry) { f.queue("gone", e.ID) }
+	f.Registry.OnRegister = func(e *Entry) {
+		f.queue(funnelEvent{what: "registered", session: e.ID, role: e.Role, project: e.Project})
+	}
+	f.Registry.OnUnregister = func(e *Entry) { f.queue(funnelEvent{what: "gone", session: e.ID}) }
 }
 
-func (f *Funnel) queue(what, session string) {
+// Limit tells the service that the proxy refused a model request because of a limit (step F3: the dispatcher
+// stops). until is the end of the daily limit (limit_day).
+func (f *Funnel) Limit(reason string, e *Entry, until time.Time) {
+	f.init()
+	ev := funnelEvent{what: "limit", reason: reason, until: until}
+	if e != nil {
+		ev.session = e.ID
+	}
+	f.queue(ev)
+}
+
+func (f *Funnel) queue(ev funnelEvent) {
 	select {
-	case f.events <- funnelEvent{what, session}:
+	case f.events <- ev:
 	default:
-		f.Log.Warn("funnel: event queue full; the next sync gives the list", "event", what, "session", session)
+		f.Log.Warn("funnel: event queue full; the next sync gives the list", "event", ev.what, "session", ev.session)
 	}
 }
 
@@ -85,11 +102,12 @@ func (f *Funnel) post(path string, body any) error {
 }
 
 func (f *Funnel) sync() error {
-	ids := f.Registry.SessionIDs()
-	if ids == nil {
-		ids = []string{}
+	entries := f.Registry.SessionEntries()
+	ids := make([]string, 0, len(entries))
+	for _, e := range entries {
+		ids = append(ids, e.ID)
 	}
-	return f.post("/sessions/sync", map[string]any{"sessions": ids})
+	return f.post("/sessions/sync", map[string]any{"sessions": ids, "entries": entries})
 }
 
 // Run sends the events and the list of the sessions to the service until ctx ends.
@@ -117,7 +135,14 @@ func (f *Funnel) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case ev := <-f.events:
-			if err := f.post("/sessions/"+ev.what, map[string]string{"session": ev.session}); err != nil {
+			var err error
+			if ev.what == "limit" {
+				err = f.post("/limit", map[string]any{"reason": ev.reason, "session": ev.session, "until": ev.until})
+			} else {
+				err = f.post("/sessions/"+ev.what, map[string]string{"session": ev.session, "role": ev.role,
+					"project": ev.project})
+			}
+			if err != nil {
 				f.Log.Warn("funnel: event", "event", ev.what, "session", ev.session, "err", err)
 				needSync = true
 			}

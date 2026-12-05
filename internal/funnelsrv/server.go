@@ -3,9 +3,10 @@
 //
 //   - The session socket: only happiest-proxy uses it. The proxy sets the caller in headers (funnel.Header*). Routes:
 //     POST /mcp (the MCP server of the funnel, streamable HTTP without a stream), POST /hook/<event> (the hooks of
-//     Claude Code), POST /sessions/registered, /sessions/gone, /sessions/sync (the registry of the proxy).
-//   - The local socket: the trusted local clients (the command in the terminal, later the dispatcher). A client acts
-//     as the user (role human). Route: POST /op.
+//     Claude Code), POST /sessions/registered, /sessions/gone, /sessions/sync (the registry of the proxy), POST
+//     /limit (a refusal of the proxy because of a limit of the model requests; step F3).
+//   - The local socket: the trusted local clients (the command in the terminal, the dispatcher). A client acts as
+//     the user (role human). Routes: POST /op, GET /wait?gen=N (returns when the state changed; step F3).
 package funnelsrv
 
 import (
@@ -21,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -160,7 +162,28 @@ func (s *Server) SessionHandler() http.Handler {
 	mux.HandleFunc("DELETE /mcp", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("POST /hook/{event}", s.hook)
 	mux.HandleFunc("POST /sessions/{what}", s.sessions)
+	mux.HandleFunc("POST /limit", s.limit)
 	return mux
+}
+
+// limit takes a refusal of happiest-proxy because of a limit of the model requests (step F3).
+func (s *Server) limit(w http.ResponseWriter, r *http.Request) {
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var ev struct {
+		Reason  string    `json:"reason"`
+		Session string    `json:"session"`
+		Until   time.Time `json:"until"`
+	}
+	if err := json.Unmarshal(body, &ev); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	s.Svc.SetModelLimit(ev.Reason, ev.Session, ev.Until)
+	s.Log.Info("model limit", "reason", ev.Reason, "session", ev.Session, "until", ev.Until)
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
@@ -223,7 +246,11 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 	}
 	var ev struct {
 		Session  string   `json:"session"`
+		Role     string   `json:"role"`
+		Project  string   `json:"project"`
 		Sessions []string `json:"sessions"`
+		// Entries are the sessions of the sync with their role and project (step F3).
+		Entries []funnel.SessionInfo `json:"entries"`
 	}
 	if err := json.Unmarshal(body, &ev); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -231,10 +258,14 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.PathValue("what") {
 	case "registered":
+		s.Svc.NoteSession(funnel.SessionInfo{ID: ev.Session, Role: ev.Role, Project: ev.Project})
 		s.Svc.SessionRegistered(ev.Session)
 	case "gone":
 		s.Svc.SessionGone(ev.Session)
 	case "sync":
+		for _, e := range ev.Entries {
+			s.Svc.NoteSession(e)
+		}
 		if err := s.Svc.SyncAll(ev.Sessions); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -288,8 +319,17 @@ func (s *Server) LocalHandler() http.Handler {
 		}
 		writeJSON(w, rep)
 	})
+	mux.HandleFunc("GET /wait", func(w http.ResponseWriter, r *http.Request) {
+		since, _ := strconv.ParseUint(r.URL.Query().Get("gen"), 10, 64)
+		ctx, cancel := context.WithTimeout(r.Context(), WaitMax)
+		defer cancel()
+		writeJSON(w, map[string]uint64{"gen": s.Svc.WaitChange(ctx, since)})
+	})
 	return mux
 }
+
+// WaitMax is the longest wait of GET /wait: then it answers with the same generation.
+var WaitMax = 30 * time.Second
 
 // Client is a client of the local socket.
 type Client struct {
@@ -327,4 +367,28 @@ func (cl Client) Call(project, user, tool string, args any, out any) error {
 		return nil
 	}
 	return json.Unmarshal(rep.Result, out)
+}
+
+// Wait waits until the generation of the state is not since (at most WaitMax), and gives it.
+func (cl Client) Wait(ctx context.Context, since uint64) (uint64, error) {
+	hc := &http.Client{Timeout: WaitMax + 10*time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", cl.Socket)
+		}}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://happiest-funnel/wait?gen=%d", since), nil)
+	if err != nil {
+		return since, err
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return since, err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Gen uint64 `json:"gen"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return since, err
+	}
+	return out.Gen, nil
 }

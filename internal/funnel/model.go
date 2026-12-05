@@ -163,9 +163,11 @@ type Question struct {
 	AnsweredBy string    `json:"answered_by,omitempty"`
 	AnsweredAt time.Time `json:"answered_at,omitzero"`
 	Proposal   *Change   `json:"proposal,omitempty"`
-	Aliases    []string  `json:"aliases,omitempty"`
-	Created    time.Time `json:"created"`
-	Body       string    `json:"-"`
+	// Notified: the dispatcher sent the user a notification for this blocking question.
+	Notified bool      `json:"notified,omitempty"`
+	Aliases  []string  `json:"aliases,omitempty"`
+	Created  time.Time `json:"created"`
+	Body     string    `json:"-"`
 }
 
 // Release is a work item of the type release (a milestone for a project without versions).

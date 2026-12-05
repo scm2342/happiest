@@ -117,6 +117,7 @@ type Args struct {
 	Guess     string   `json:"guess"`
 	Blocking  bool     `json:"blocking"`
 	Refs      []string `json:"refs"`
+	IDs       []string `json:"ids"`
 	Target    string   `json:"target"`
 	Change    string   `json:"change"`
 	Rationale string   `json:"rationale"`
@@ -270,6 +271,19 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		return s.Roadmap(c)
 	case OpSweep:
 		return Done{true}, s.Sweep(c)
+	case OpProjects:
+		if c.Role != RoleHuman {
+			return nil, refused("only a trusted local client lists the projects")
+		}
+		ps, err := s.Projects()
+		if ps == nil {
+			ps = []string{}
+		}
+		return ps, err
+	case OpDispatchView:
+		return s.DispatchView(c)
+	case OpNotified:
+		return Done{true}, s.MarkNotified(c, a.IDs)
 	}
 	return nil, fmt.Errorf("%w %q", ErrUnknownTool, tool)
 }
