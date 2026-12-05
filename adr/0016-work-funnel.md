@@ -45,6 +45,8 @@ Decisions of the user of 2026-12-05 (05):
   session is an agent (question 54).
 - A dispatcher in the daemon pod starts the sessions and starts them again, with the Happier CLI (question 55). Its
   worker sessions run in the permission mode that approves each request (question 70).
+- One backend entry `happiest`, made by the daemon. The service gives the role: a ticket of the dispatcher for a
+  worker session, the role `inbox` for a session that the user starts in a project (questions 80 and 81).
 - A session with a role gets only a short list of the MCP tools of Happier. The proxy has a table of these tools
   with a check for each; no session can start or control a session with a role, or set a role (questions 38
   and 69).

@@ -2,7 +2,7 @@
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
 6 and 9 to 17 on 2026-12-01. Questions 50 to 72 are for the work funnel (06, ADR-0016; 2026-12-05). The user
-answered 38, 39 and 50 to 79 on 2026-12-05. Open: 46 and 47 (after one month with the build gate).
+answered 38, 39 and 50 to 81 on 2026-12-05 and 2026-12-06. Open: 46 and 47 (after one month with the build gate).
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -69,6 +69,7 @@ answered 38, 39 and 50 to 79 on 2026-12-05. Open: 46 and 47 (after one month wit
 20. ~~**Configure the custom backend `happiest` automatically?**~~
     **Decision (user, 2026-12-01):** no. Happier has no command for it, and its internal code can change with each
     update. The tool prints the values and the path in the app.
+    **Changed by question 81 (user, 2026-12-06):** the daemon makes the entry; the manual entry is the fallback.
 21. ~~**What does `happiest remove` delete?**~~
     **Decision (user, 2026-12-01):** everything of the user, also the three PVCs (workspaces, Claude sessions,
     Happier home), after the user types the user name (or `--yes`). Before, a warning lists the work in
@@ -607,4 +608,26 @@ answered 38, 39 and 50 to 79 on 2026-12-05. Open: 46 and 47 (after one month wit
       instance with the work funnel.
     Recommendation: A.
     **Decision (user, 2026-12-05):** B. `happiest-admins` stays the group of the admins.
+80. ~~**Where does the role of a session come from?**~~ (06, "How a session reaches the service"; questions 54, 55
+    and 69)
+    Until now the user made five backend entries in the Happier app: `happiest` and one for each role, each with the
+    same secrets. This is much manual work.
+    - A. One backend entry `happiest`. The dispatcher gets a ticket from the service for each session that it
+      starts, and passes it with `--env`; the service binds the role of the ticket. A session that the user starts
+      in the workspace of a project gets the role `inbox`. Risk: a session that a tool of Happier starts in a
+      project must not get `inbox` (the proxy refuses such a call).
+    - B. Keep five entries. Risk: the manual work stays.
+    Recommendation: A.
+    **Decision (user, 2026-12-06):** A. Rejected: five entries. Consequence, added by the agent: the role `inbox`
+    is also the place where the user writes specifications; the role `spec` stays for the sessions of the
+    dispatcher.
+81. ~~**Does the daemon make the backend entry itself?**~~ (06, "How a session reaches the service"; question 20)
+    Question 20 rejected this (2026-12-01): Happier has no command for it, and its internal code can change.
+    - A. After its Happier login, the daemon makes the entry `happiest` if it is not there, and binds the saved
+      secrets whose names begin with `HAPPIEST_`. It uses internal functions of the pinned Happier; a VM test catches
+      a change. Risk: an update of Happier can break it; then the user makes the entry manually.
+    - B. The user makes the entry. Risk: manual work, mistakes in the variable names.
+    Recommendation: A.
+    **Decision (user, 2026-12-06):** A; the manual entry stays the fallback. This changes question 20 for the
+    instance of the work funnel.
 

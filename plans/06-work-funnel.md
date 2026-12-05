@@ -240,9 +240,9 @@ Step F3 (04) built the dispatcher. The values below are the defaults of the agen
      it: first a known session whose backend ended (stop, then a message), then a new session, up to
      `max_sessions`.
 - **A message to a session whose backend ended** comes 3 s after its `stop` (spike F0-3).
-- **A new session:** `--backend acpBackend:<backend ID>`, `--path /workspaces/<project>`, `--tag
-  funnel-<project>-<role>`, `--env HAPPIEST_FUNNEL_STARTER=dispatcher`, the permission mode of the role, and a
-  prompt that tells the session to call `next_item`.
+- **A new session:** `--backend acpBackend:happiest`, `--path /workspaces/<project>`, `--tag
+  funnel-<project>-<role>`, `--env HAPPIEST_FUNNEL_TICKET=<value>` (question 80), the permission mode of the role,
+  and a prompt that tells the session to call `next_item`.
 - **A failed start** is one of three: `session create` fails; a session that the dispatcher started or woke
   registers and goes away without a call of a tool of the funnel; it does not register in 3 minutes. A call of the
   session ends the count of the role. After 2 failed starts in sequence, the dispatcher starts no session of the
@@ -374,15 +374,32 @@ specification.
 
 ## How a session reaches the service
 
-- **Role.** It comes from the backend entry in Happier. The entry sets the environment variable
-  `HAPPIEST_FUNNEL_ROLE` for the launcher. The launcher sends the role to the proxy when it registers the session.
-  The user makes one backend entry for each role (for example `happiest-implementer`). To check: spike F0-3.
-- **An agent must not set this variable.** A tool of Happier can start a session with environment variables of the
-  caller. The proxy removes them, and permits such a call only for a backend without a role (question 69; 02,
-  "MCP").
-- A variable that a backend entry sets cannot be changed by a caller (spike F0-3, for `--env`). Thus the entry
-  `happiest` (no role) also sets `HAPPIEST_FUNNEL_ROLE` to an empty value, as a second protection. To check in step
-  F2: an empty literal is valid in the catalog of Happier.
+- **One backend entry** (the user, question 80): `happiest`. There are no backend entries for the roles. The
+  service gives the role, not the backend entry:
+  - **A session that the dispatcher starts** gets the role of a **ticket**. Before the start, the dispatcher asks
+    the service for a ticket (the role, the project, a random value, valid for 5 minutes, used once). It starts the
+    session with `--env HAPPIEST_FUNNEL_TICKET=<value>`. The launcher sends the ticket with the registration; the
+    proxy gives it to the service, and the service binds the role to the Happier session ID. An agent cannot make a
+    ticket: only the socket for trusted local clients gives one.
+  - **A session that the user starts** in the workspace of a project, without a ticket, gets the role `inbox`: the
+    session that talks to the user. The role `inbox` has the tools to make releases and tasks, to mark them ready,
+    to answer and to complete tasks of the user. Thus it is also the place where the user writes specifications.
+  - A session outside the workspace of a project has no role, as today.
+  - The role stays bound to the session ID: a resume keeps it.
+- **An agent must not get a role.** A tool of Happier can start a session with environment variables of the caller.
+  The proxy removes them (question 69; 02, "MCP"), thus a caller cannot pass a ticket. A session that a tool of
+  Happier starts in the workspace of a project must not get the role `inbox`: the proxy refuses a call of Happier
+  that starts a session in the workspace of a project (to build with the table of question 69; until then the
+  short list of question 38 refuses all such calls).
+- The entry `happiest` must not set `HAPPIEST_FUNNEL_TICKET`, else `--env` cannot set it (spike F0-3: a variable of
+  the entry wins).
+- **The entry is made by the daemon** (the user, question 81). After its Happier login, the daemon makes the entry
+  `happiest` in the account settings, if it is not there: the command `/bin/happiest-launch`, session resume on.
+  It binds each saved secret whose name begins with `HAPPIEST_` to the variable of the same name (for example the
+  secret `HAPPIEST_CLAUDE_TOKEN`). It never removes or changes a value that is there; it only adds missing bindings
+  of such secrets. It uses internal functions of the pinned Happier (as the VM test `happier-secrets`); a VM test
+  catches a change at an update. If this fails, the daemon logs it and the portal shows the values for the manual
+  entry. The manual entry stays possible.
 - **Project.** The project of a session is the workspace that contains the directory of the session (ADR-0015).
 - A session without a role is a session as today. The funnel does nothing for it.
 - **MCP.** For a session with a role, the launcher adds one MCP server to `session/new` and `session/load`:
@@ -394,8 +411,8 @@ specification.
 |------|-------|-----------|
 | `implementer` | `next_item`, `heartbeat`, `ask`, `propose_amendment`, `submit`, `get_item`, `list_items` | Blocks while it has work |
 | `verifier` | `next_item`, `heartbeat`, `ask`, `approve`, `reject`, `integrated`, `integration_failed`, `report_check`, `get_item`, `list_items` | Blocks while it has work |
-| `spec` | The tools of `implementer`, and `create_item`, `update_item`, `mark_ready` | Blocks while it has work |
-| `inbox` | `list_items`, `get_item`, `create_item`, `update_item`, `mark_ready`, `answer`, `complete`, `cancel` | Never blocks: the session talks to the user |
+| `spec` | The tools of `implementer`, and `create_item`, `update_item`, `mark_ready` (a session of the dispatcher, for a task of the role `spec`) | Blocks while it has work |
+| `inbox` | `list_items`, `get_item`, `create_item`, `update_item`, `mark_ready`, `answer`, `complete`, `cancel` (each session that the user starts in a project) | Never blocks: the session talks to the user |
 
 - `update_item` from a session with the role `spec` changes only a task in `draft`, and a release in `planned`. A
   change of the order of the work from this role is a proposal (refer to "Questions").
@@ -473,13 +490,11 @@ sessions through Happier, not harness processes. Spike F0-3 passed in a VM on 20
 - It gets events from the service through the socket for trusted local clients: a task is ready for a role, a new
   blocking question, a session went away.
 - It uses commands of the Happier CLI 0.2.24: `happier session create --backend acpBackend:<backend ID> --path
-  /workspaces/<project> --tag … --env HAPPIEST_FUNNEL_STARTER=dispatcher --permission-mode yolo --prompt …
+  /workspaces/<project> --tag … --env HAPPIEST_FUNNEL_TICKET=<value> --permission-mode yolo --prompt …
   --json`, `happier session stop`, `happier session send`, `happier session wait`, `happier notify -t <title> -p
   <text>`.
-- **The backend ID.** No CLI command lists the custom backends. The user selects the ID when the user makes the
-  entry in the Happier app, as for the entry `happiest` today (02, "Onboarding"). Thus the IDs have a fixed
-  pattern: `happiest-<role>` (for example `happiest-implementer`). The configuration of the project has these IDs
-  as defaults; the user changes them only for other names. The dispatcher does not read the account settings.
+- **The backend.** The dispatcher starts each session with the one entry `happiest` (`acpBackend:happiest`); the
+  ticket gives the role (question 80).
 - **The address of a session** is its session ID from the output of `session create --json`. A tag is only a
   label: Happier permits two sessions with the same tag, and then refuses `send` to the tag.
 - **The start rule.** For each role: while the role has more work than sessions that can take it, the dispatcher
@@ -508,7 +523,8 @@ sessions through Happier, not harness processes. Spike F0-3 passed in a VM on 20
 - **Failed starts.** A session that ends without a call of a tool of the funnel is a failed start. After 2 failed
   starts for a role, the dispatcher stops for this role, sends one notification, and waits for the user or for one
   hour. A refusal of the proxy because of a limit of the model requests stops all roles until the limit resets.
-- The user can also start a session in Happier with the backend of a role, in the workspace of the project.
+- The user starts a session with the backend `happiest` in the workspace of the project; it gets the role `inbox`
+  (question 80).
 - When no task is ready, a session stops; Happier sends its normal notification.
 
 ## The inbox: how the user answers
@@ -682,8 +698,8 @@ Today `happiest-proxy` has one model credential for each user. With the default 
 - The credential kind in the entry of a session in the registry of the proxy. The route `/model` selects for each
   session, and sends `x-api-key` for the kind `api-key`.
 - A saved secret `HAPPIEST_ANTHROPIC_API_KEY`. The launcher sets the environment of the pod for the kind.
-- Who started the session: the dispatcher sets `HAPPIEST_FUNNEL_STARTER=dispatcher` with `--env` (to check: spike
-  F0-3). An agent cannot set it (question 69).
+- Who started the session: the service knows it from the ticket (question 80). A session with a ticket is a
+  session of the dispatcher.
 - To check in step F2b: Claude Code in the pod operates with a placeholder for an API key, as it does with the
   session token.
 
