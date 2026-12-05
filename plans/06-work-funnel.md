@@ -348,7 +348,8 @@ That is not sufficient: the service cannot say what is in a release, what is ope
 - A task can have a `release` and a `priority`. A task without a release is in the backlog.
 - **The order of the work.** The user sets the order of the releases and the priorities, directly or through a
   session with the role `spec`; a `spec` session only proposes a change (the inbox shows it). `next_item` gives a
-  role the ready task with the first release in the order, then the highest priority, then the oldest. The backlog comes last. A project can put findings above a severity first.
+  role the ready task with the first release in the order, then the highest priority, then the oldest. The backlog
+  comes last. A project can put findings above a severity first.
 - **The roadmap** stays a plan file of the project, in prose (question 51). A session with the role `spec` makes the
   releases and their tasks from it. A task can name the plan and the section that it implements. The command
   `happiest-funnel roadmap` (and the tool `list_items`) shows each release: the tasks by state, the open blocking
