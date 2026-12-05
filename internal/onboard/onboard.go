@@ -115,13 +115,15 @@ func sleep(ctx context.Context, d time.Duration) error {
 // Namespace gives the namespace of a user (ADR-0014): "<prefix>-<user>".
 func Namespace(prefix, user string) string { return prefix + "-" + user }
 
-// Users lists the users that have a namespace of happiest (by the label happiest.dev/user).
-func Users(ctx context.Context, run Runner, kubectl string) ([]string, error) {
+// Users lists the users that have a namespace of the instance (by the label happiest.dev/user). The namespaces of an
+// instance have the label app.kubernetes.io/name=<instance>; the instance is the namespace prefix (plan 02,
+// "Delivery").
+func Users(ctx context.Context, run Runner, kubectl, prefix string) ([]string, error) {
 	if run == nil {
 		run = Exec
 	}
 	out, err := run(ctx, kubectl, "get", "namespaces",
-		"-l", "app.kubernetes.io/name=happiest,app.kubernetes.io/component=namespace",
+		"-l", "app.kubernetes.io/name="+prefix+",app.kubernetes.io/component=namespace",
 		"-o", `jsonpath={range .items[*]}{.metadata.labels.happiest\.dev/user}{"\n"}{end}`)
 	if err != nil {
 		return nil, err

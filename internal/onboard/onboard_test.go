@@ -455,8 +455,24 @@ func TestUsers(t *testing.T) {
 		}
 		return []byte("sven\nalice\n"), nil
 	}
-	got, err := Users(context.Background(), run, "kubectl")
+	got, err := Users(context.Background(), run, "kubectl", "happiest")
 	if err != nil || strings.Join(got, ",") != "sven,alice" {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
+// A second instance on the same cluster (plan 02, "Delivery"): the namespaces of an instance have the label
+// app.kubernetes.io/name=<instance>; the users of one instance are not the users of the other.
+func TestUsersOfAnInstance(t *testing.T) {
+	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
+		line := name + " " + strings.Join(args, " ")
+		if !strings.Contains(line, "get namespaces -l app.kubernetes.io/name=happiest-next,app.kubernetes.io/component=namespace") {
+			return nil, errors.New("unexpected: " + line)
+		}
+		return []byte("sven\n"), nil
+	}
+	got, err := Users(context.Background(), run, "kubectl", "happiest-next")
+	if err != nil || strings.Join(got, ",") != "sven" {
 		t.Fatalf("%v %v", got, err)
 	}
 }

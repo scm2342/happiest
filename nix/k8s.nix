@@ -138,6 +138,10 @@ let
       instanceLabel = {
         "happiest.dev/instance" = instance;
       };
+      # The labels of the namespace of a user. app.kubernetes.io/name is the instance (for the default instance
+      # "happiest", as before): the policy bindings of an older revision select app.kubernetes.io/name=happiest and
+      # must not match the namespaces of a second instance (plan 02, "Delivery").
+      namespaceLabels = appLabels "namespace" // { "app.kubernetes.io/name" = instance; } // instanceLabel;
       nsOf = user: "${namespacePrefix}-${user}";
       portalCfg = {
         enable = true;
@@ -497,9 +501,8 @@ let
             metadata = {
               name = namespace;
               labels =
-                appLabels "namespace"
+                namespaceLabels
                 // userLabel
-                // instanceLabel
                 // {
                   "pod-security.kubernetes.io/enforce" = "restricted";
                   "pod-security.kubernetes.io/enforce-version" = "latest";
@@ -1454,7 +1457,7 @@ let
             policyName = "${instance}-session-pods";
             validationActions = [ "Deny" ];
             # Only the namespaces of this instance: a second instance has its own session image.
-            matchResources.namespaceSelector.matchLabels = appLabels "namespace" // instanceLabel;
+            matchResources.namespaceSelector.matchLabels = namespaceLabels;
           };
         }
         daemonChangesPolicy
@@ -1465,7 +1468,7 @@ let
           spec = {
             policyName = "${instance}-daemon-changes";
             validationActions = [ "Deny" ];
-            matchResources.namespaceSelector.matchLabels = appLabels "namespace" // instanceLabel;
+            matchResources.namespaceSelector.matchLabels = namespaceLabels;
           };
         }
       ]

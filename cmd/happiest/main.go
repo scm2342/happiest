@@ -98,7 +98,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "happiest remove: give --user NAME (remove deletes data; no default)")
 			os.Exit(2)
 		}
-		found, err := onboard.Users(ctx, nil, *kubectl)
+		found, err := onboard.Users(ctx, nil, *kubectl, *prefix)
 		switch {
 		case err != nil:
 			fmt.Fprintln(os.Stderr, "happiest: give --user NAME; cannot list the users:", err)
