@@ -159,7 +159,7 @@ func whole(model string, n int, rp reply) map[string]any {
 func scripted(record string) http.Handler {
 	var mu sync.Mutex
 	n := 0
-	var out io.Writer = io.Discard
+	var out = io.Discard
 	if record != "" {
 		f, err := os.OpenFile(record, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 		if err != nil {
