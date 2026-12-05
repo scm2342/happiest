@@ -69,6 +69,13 @@
           happiest = config.packages.happiest;
         };
 
+        # Spikes F0-1 and F0-2 (plan 04, phase 3): the hooks of Claude Code under the adapter, with a fake model.
+        claude-hooks = import ./tests/claude-hooks.nix {
+          inherit pkgs;
+          happiest = config.packages.happiest;
+          claudeAgentAcp = config.packages.claude-agent-acp;
+        };
+
         # What the auto-deploy of k3s does with objects that go away from a manifest (happiest remove, plan 02).
         k3s-prune = import ./tests/k3s-prune.nix { inherit pkgs; };
 
