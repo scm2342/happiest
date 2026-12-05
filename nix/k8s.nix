@@ -110,7 +110,8 @@ let
       mcpRoleTools ? [ "change_title" ],
       # The work funnel (plan 06, ADR-0016): the container funnel (happiest-funnel serve) in the daemon pod, and its
       # state on the PVC happiest-funnel-<user>. No session pod can mount this PVC (the admission policy).
-      # funnel.dispatcher: the container dispatcher (happiest-funnel dispatch; step F3), on by default with the funnel.
+      # funnel.enable: off by default, thus an instance without the funnel (the instance that people test on dc1) does
+      # not change. funnel.dispatcher: the container dispatcher (happiest-funnel dispatch; step F3), on with the funnel.
       funnel ? { },
       # Question 37: the only refs that a session may push to.
       gitPushPrefix ? "refs/heads/happiest/",
@@ -167,7 +168,7 @@ let
       // portal;
       portalPort = 7003;
       funnelCfg = {
-        enable = true;
+        enable = false;
         size = "1Gi";
         resources.requests = {
           cpu = "20m";

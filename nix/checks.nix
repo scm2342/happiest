@@ -126,8 +126,11 @@
                 "-c"
                 "exec sleep 2147483647"
               ];
-              # The VM has no Happier login: the VM test funnel-dispatch tests the dispatcher.
-              funnel.dispatcher.enable = false;
+              # The work funnel (plan 06). The VM has no Happier login: the VM test funnel-dispatch tests the dispatcher.
+              funnel = {
+                enable = true;
+                dispatcher.enable = false;
+              };
             };
             # A second instance in the same cluster (plan 02, "Delivery"): no name of the cluster is the same, and the
             # admission policies of one instance do not apply to the namespaces of the other.
@@ -135,6 +138,7 @@
               inherit pkgs daemonImage sessionImage;
               instance = "happiest-next";
               users = [ "sven" ];
+              funnel.enable = true;
               portal = {
                 routes = false;
                 realm = false;
