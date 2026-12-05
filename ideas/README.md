@@ -19,3 +19,4 @@ This directory keeps ideas that we possibly examine at a later time. An idea is 
 | [IDEA-0012](0012-shared-grants-and-token-exchange.md) | Shared grants and token exchange | New | ADR-0012, ADR-0014, ADR-0016 |
 | [IDEA-0013](0013-the-inbox-in-the-happier-app.md) | The inbox of the work funnel in the Happier app | New | ADR-0014, ADR-0016 |
 | [IDEA-0014](0014-oci-images-of-users-as-environments.md) | OCI images of users as environments | New | ADR-0008, ADR-0014, ADR-0016 |
+| [IDEA-0015](0015-scim-provisioning.md) | Users from Keycloak through SCIM | New | ADR-0014, ADR-0019 |

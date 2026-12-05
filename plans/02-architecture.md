@@ -625,6 +625,35 @@ The onboarding without access to the cluster:
 Logout: the user removes the machine and the saved secrets in the app. Removal of a user: the admin
 (`happiest remove`, then the Nix list). The `happiest` CLI is then a tool of the admin.
 
+## Provisioning at the first login (instance happiest-next; ADR-0019, questions 77 to 79)
+
+Planned 2026-12-05, not built. For the instance `happiest-next` the Keycloak group `happiest-users` is the list of
+users (one group for both instances, question 79). The instance `happiest` keeps its Nix list.
+
+- **The portal** of `happiest-next` (`/happiest-next`, its own Keycloak client in the realm `happiest`, made once by
+  the admin). After the login of a member of `happiest-users` whose namespace does not exist, the portal shows
+  "Your daemon is being made" and asks the provisioner. When the daemon waits for its Happier login, the portal shows
+  the pairing links, as today.
+- **The provisioner** (`happiest-provision`, Go, in the namespace of the portal, its own ServiceAccount):
+  - It takes the access token of the user from the portal, and checks it itself: the signature (JWKS of the realm),
+    the issuer, the expiry, the group `happiest-users`. The user name is `preferred_username`; the provisioner
+    refuses a name that is not a valid part of a Kubernetes name (lowercase letters, digits, `-`, a maximum
+    length).
+  - It makes the parts of this user, and only these: the objects of the user in the manifest, from a template.
+  - It is idempotent: a second login makes nothing new. It never deletes (no deprovisioning, question 77).
+- **The template.** `lib.mkK3sManifest` renders the objects of one user for a placeholder name into a ConfigMap of
+  the provisioner. The provisioner puts in the user name and applies the objects (server-side apply, a field
+  manager of its own). Thus `mkK3sManifest` stays the one definition of the parts of a user. The objects of the
+  cluster (the StorageClass, the admission policies) stay in the manifest of the addon.
+- **The limits of the provisioner.** A ClusterRole: namespaces (create, get), and in the namespaces of the instance:
+  the kinds of the objects of a user (create, get, patch). It needs `bind` for the one Role of the daemon. An
+  admission policy `<instance>-provisioner` permits the ServiceAccount only objects with the labels of the instance
+  and of the user, a namespace `<instance>-<user>`, the Role of the daemon with exactly its rules, and the images of
+  the instance.
+- **The auto-deploy of k3s** does not delete these objects: they are not in the manifest file of the addon.
+- **Not here:** the deprovisioning (IDEA-0015, SCIM; question 78), the scrape targets of these users for the
+  monitoring, the provisioning for the instance `happiest`.
+
 ## Portal (ADR-0014, questions 30 to 32)
 
 A small read-only web page for the first Happier login of a daemon, for users without access to the cluster.

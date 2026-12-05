@@ -22,3 +22,4 @@ Each important decision has an ADR. Refer to ADR-0001 for the rules. Use `templa
 | [ADR-0016](0016-work-funnel.md) | A work funnel: agents do not wait for answers | Proposed |
 | [ADR-0017](0017-the-model-credential-of-a-session.md) | The model credential of a session: the subscription or an API key | Superseded by ADR-0018 |
 | [ADR-0018](0018-the-model-credential-subscription-by-default.md) | The model credential of a session: the subscription by default, an API key as a setting | Accepted |
+| [ADR-0019](0019-users-at-the-first-portal-login.md) | The parts of a user come at the first portal login (instance happiest-next) | Proposed |

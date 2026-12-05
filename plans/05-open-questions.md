@@ -2,7 +2,7 @@
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
 6 and 9 to 17 on 2026-12-01. Questions 50 to 72 are for the work funnel (06, ADR-0016; 2026-12-05). The user
-answered 38, 39 and 50 to 76 on 2026-12-05. Open: 46 and 47 (after one month with the build gate).
+answered 38, 39 and 50 to 79 on 2026-12-05. Open: 46 and 47 (after one month with the build gate).
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -577,4 +577,34 @@ answered 38, 39 and 50 to 76 on 2026-12-05. Open: 46 and 47 (after one month wit
       the user acts.
     Recommendation: A.
     **Decision (user, 2026-12-05):** A. Rejected: a draft that the user confirms.
+77. ~~**How does a new user get the parts of happiest without a deploy?**~~ (02, "Provisioning at the first login";
+    ADR-0019; ADR-0014)
+    Today the admin adds a user to Keycloak and to the Nix list, and deploys. The user wants to add a user only in
+    Keycloak.
+    - A. A provisioner reads the members of the Keycloak group every minute (a read-only client), and makes and
+      removes the parts of each user. Risk: a component with rights to make namespaces and role bindings; one more
+      credential.
+    - B. The provisioner makes the parts of a user at the first login of the user in the portal. Risk: as A for the
+      rights; a user that leaves the group keeps a running daemon until a removal comes.
+    - C. Keep the Nix list. Risk: a deploy for each user.
+    Recommendation: A.
+    **Decision (user, 2026-12-05):** B, for the instance `happiest-next`. No deprovisioning for now: it comes with
+    SCIM (IDEA-0015). Rejected: the poll of Keycloak, the Nix list (for `happiest-next`). The instance `happiest`
+    keeps its Nix list.
+78. ~~**What happens when a user leaves the Keycloak group?**~~ (IDEA-0015)
+    - A. The daemon stops at once (zero replicas, the session pods go); the data stays until `happiest remove`.
+      Risk: data piles up.
+    - B. As A, and a deletion after the trash time. Risk: data goes without a decision of the admin.
+    - C. Nothing automatic. Risk: a removed user keeps a running daemon.
+    Recommendation: A.
+    **Decision (user, 2026-12-05):** A, as the behaviour of the deprovisioning that comes with SCIM (IDEA-0015).
+    Until then nothing is automatic: the admin removes a user (`happiest remove --namespace-prefix happiest-next`;
+    confirmed by the user, 2026-12-05).
+79. ~~**How do the Keycloak groups map to the two instances?**~~ (02, "Delivery" and "Provisioning at the first
+    login")
+    - A. One group for each instance (`happiest-users`, `happiest-next-users`). Risk: one more group.
+    - B. One group for both: `happiest-users` gives a user both instances. Risk: each tester can also use the
+      instance with the work funnel.
+    Recommendation: A.
+    **Decision (user, 2026-12-05):** B. `happiest-admins` stays the group of the admins.
 

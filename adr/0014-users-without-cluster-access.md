@@ -37,8 +37,8 @@ Facts from Happier 0.2.24 (the source of the CLI, 2026-12-02):
 4. **A small portal for the first Happier login.** A read-only web page behind Keycloak shows the logged-in user only
    the pairing link (and a QR code) of the own daemon, and the status. It stores no token and has no write access.
    It reads the link from the daemon over the network of the cluster, not with `exec`.
-5. **The admin** adds a user (Keycloak and the Nix list), removes a user (`happiest remove`) and debugs with kubectl.
-   A StorageClass with the reclaim policy `Retain` replaces the patch of the PVs.
+5. **The admin** adds a user (Keycloak and the Nix list; for the instance `happiest-next`, Keycloak only:
+   ADR-0019), removes a user (`happiest remove`) and debugs with kubectl. A StorageClass with the reclaim policy `Retain` replaces the patch of the PVs.
 
 The user needs no kubeconfig, no kubectl and no network access to the API of the cluster.
 
