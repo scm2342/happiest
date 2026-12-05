@@ -1,0 +1,40 @@
+@startuml
+!include style.iuml
+skinparam state {
+  BorderColor #33475b
+  FontColor #33475b
+  BackgroundColor #ffffff
+  StartColor #33475b
+  EndColor #33475b
+}
+hide empty description
+
+state "draft" as draft #e6e0f5
+state "ready" as ready #fdf3c8
+state "claimed" as claimed #dcebfb
+state "in_progress" as prog #dcebfb
+state "blocked" as blocked #fde8d4
+state "review" as review #fdf3c8
+state "approved" as approved #dcebfb
+state "done" as done #dff3e6
+state "cancelled" as cancelled #eef1f5
+
+[*] --> draft : create_item
+draft --> ready : mark_ready\n(Definition of Ready passes)
+ready --> claimed : next_item\n(lease)
+claimed --> prog : first heartbeat;\nsession made the worktree
+prog --> blocked : ask (blocking)\nsession gets the next task
+blocked --> ready : you answer the\nlast blocking question
+prog --> review : submit\n(branch, commit, tests)
+review --> review : next_item of a verifier\n(review lease)
+review --> approved : approve (commit)
+review --> ready : reject\n(findings)
+approved --> done : integrated\n(new commit)
+approved --> ready : integration_failed\n(conflict)
+claimed --> ready : lease ends
+prog --> ready : lease ends
+ready --> done : you complete a\n"human" task (result)
+draft --> cancelled : you cancel
+ready --> cancelled : you cancel
+done --> [*] : with its release:\nyou do the release task
+@enduml

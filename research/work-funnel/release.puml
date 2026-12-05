@@ -1,0 +1,52 @@
+@startuml
+!include style.iuml
+skinparam defaultFontSize 13
+skinparam activity {
+  BorderColor #33475b
+  FontColor #33475b
+  BackgroundColor #ffffff
+  DiamondBorderColor #33475b
+  DiamondBackgroundColor #fdf6e3
+}
+skinparam partition {
+  BorderColor #c8d2dd
+  FontColor #33475b
+}
+|#fde8d4|You|
+start
+:Set the order of the releases
+and the priorities;
+|#e6e0f5|spec|
+:Creates release **0.38** and its
+tasks from the roadmap file;
+|#fde8d4|You|
+:Make release 0.38 **active**
+(one active release for a branch);
+|#eef1f5|service|
+:Creates the template tasks
+(VERSION, README);
+|#dcebfb|agents|
+:Implementers and verifiers work
+through the tasks, earliest
+release first;
+|#eef1f5|service|
+while (Definition of Done passes?) is (no)
+  :Shows what is missing
+  (happiest-funnel roadmap);
+endwhile (yes)
+note right
+  The last point is a full check
+  that a verifier ran and reported.
+end note
+:Release is **complete**: creates the
+release task, with the commit ID;
+|#fde8d4|You|
+:Your own check, then
+merge, tag, sign, push;
+:Complete the task with the tag;
+|#eef1f5|service|
+:Release is **released**;
+:Creates the follow-up tasks
+(upgrade test), publish step;
+stop
+@enduml

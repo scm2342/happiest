@@ -1,0 +1,57 @@
+@startuml
+!include style.iuml
+skinparam defaultFontSize 14
+skinparam ArrowFontSize 12
+skinparam componentStyle rectangle
+skinparam nodesep 28
+skinparam ranksep 46
+skinparam rectangle {
+  BorderColor #33475b
+  FontColor #33475b
+}
+skinparam component {
+  BorderColor #33475b
+  FontColor #22313f
+}
+skinparam database {
+  BorderColor #33475b
+  FontColor #22313f
+}
+
+actor "You" as you #fde8d4
+rectangle "Happier app (phone, laptop)" as app #fde8d4
+
+rectangle "your namespace on the cluster" as ns #fbfcfd {
+  rectangle "daemon pod — trusted, holds all credentials" as dpod #eef1f5 {
+    component "Happier daemon\n+ launcher" as daemon #ffffff
+    component "dispatcher\n(own container)" as disp #d5dde6
+    component "happiest-funnel\n(the service)" as funnel #d5dde6
+    database "state repository\ntasks, questions" as state #ffffff
+    component "happiest-proxy" as proxy #d5dde6
+  }
+  rectangle "session pods — gVisor, no secret, one for each session" as spods #f7f9fb {
+    component "spec" as s1 #e6e0f5
+    component "implementer" as s2 #dcebfb
+    component "verifier" as s3 #dff3e6
+    component "inbox" as s4 #fdf3c8
+  }
+  database "workspace of the project\nworktrees, one .git" as ws #ffffff
+}
+cloud "Anthropic API\ngit host" as out #ffffff
+cloud "build machines\n(KVM)" as bm #ffffff
+
+you -right-> app
+app -down-> daemon : relay
+funnel -left-> disp : "a task\nis ready"
+disp -left-> daemon : start / wake\na session
+funnel -right-> state : only\nwriter
+daemon -down-> spods : one pod for\neach session
+proxy -up-> funnel : checked request\n+ user, role, project
+spods -up-> proxy : MCP tools, hooks,\nmodel, git
+s1 -[hidden]right-> s2
+s2 -[hidden]right-> s3
+s3 -[hidden]right-> s4
+spods -down-> ws : code, commits
+proxy -right-> out : puts in the credential;\npush only to happiest/…
+proxy -right-> bm : build gate:\nVM tests (KVM)
+@enduml

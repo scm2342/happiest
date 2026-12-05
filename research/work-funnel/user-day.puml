@@ -1,0 +1,56 @@
+@startuml
+!include style.iuml
+skinparam activity {
+  BorderColor #33475b
+  FontColor #33475b
+  BackgroundColor #ffffff
+  DiamondBorderColor #33475b
+  DiamondBackgroundColor #fdf6e3
+}
+skinparam partition {
+  BorderColor #c8d2dd
+  FontColor #33475b
+}
+|#fde8d4|You|
+start
+:Describe what you want
+to a **spec** session;
+|#e6e0f5|spec|
+:Writes the plan and the ADRs
+on a task branch;
+:Writes tasks with
+acceptance criteria;
+:Asks you the design questions
+in batches;
+|#fde8d4|You|
+:Answer in the **inbox** session;
+|#e6e0f5|spec|
+:mark_ready
+(the service checks the
+Definition of Ready);
+|#dcebfb|implementer|
+repeat
+  :Takes the next ready task;
+  :Worktree, code, tests, submit;
+  |#dff3e6|verifier|
+  :Checks the commit against
+  the criteria;
+  if (good?) then (yes)
+    :approve, then put the commit
+    onto happiest/integration;
+  else (no)
+    :reject with findings;
+  endif
+  |#dcebfb|implementer|
+repeat while (a task is ready?) is (yes)
+->no;
+|#fde8d4|You|
+:Phone: "ready" notification;
+:Answer new questions,
+do your **human** tasks
+(phone test, signature);
+:When a release is complete:
+one task for you (merge, tag,
+sign, push);
+stop
+@enduml

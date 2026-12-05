@@ -1,0 +1,26 @@
+skinparam backgroundColor transparent
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 12
+skinparam roundCorner 10
+skinparam ArrowColor #33475b
+skinparam ArrowFontColor #33475b
+skinparam ArrowFontSize 11
+skinparam NoteBackgroundColor #fdf6e3
+skinparam NoteBorderColor #c9a227
+skinparam NoteFontSize 11
+skinparam TitleFontColor #33475b
+skinparam LegendBackgroundColor #f7f9fb
+skinparam LegendBorderColor #c8d2dd
+!$human = "#fde8d4"
+!$humanB = "#d9772b"
+!$spec = "#e6e0f5"
+!$specB = "#6b4fbb"
+!$impl = "#dcebfb"
+!$implB = "#1f5f8b"
+!$veri = "#dff3e6"
+!$veriB = "#1f7a4d"
+!$inbox = "#fdf3c8"
+!$inboxB = "#c9a227"
+!$svc = "#eef1f5"
+!$svcB = "#33475b"

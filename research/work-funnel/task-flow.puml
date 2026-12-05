@@ -1,0 +1,65 @@
+@startuml
+!include style.iuml
+skinparam sequence {
+  LifeLineBorderColor #6b7c93
+  ParticipantBorderColor #33475b
+  ParticipantFontColor #33475b
+  GroupBorderColor #c8d2dd
+  GroupBackgroundColor #f7f9fb
+  DividerBackgroundColor #eef1f5
+  DividerBorderColor #c8d2dd
+}
+actor "You" as you $human
+participant "inbox\nsession" as inbox $inbox
+participant "happiest-funnel\n(service)" as svc $svc
+participant "dispatcher" as disp $svc
+participant "implementer\nsession" as impl $impl
+participant "verifier\nsession" as veri $veri
+
+== Two tasks are ready ==
+svc -> disp : T-0042 and T-0043 are ready
+disp -> impl : start a session (role implementer)
+impl -> svc : SessionStart hook
+svc --> impl : the brief of the role
+impl -> svc : next_item
+svc --> impl : T-0042, branch, base, worktree path
+impl -> svc : heartbeat(T-0042)
+impl -> impl : worktree, code, tests
+
+== A question that blocks ==
+impl -> svc : ask(T-0042, options, guess, blocking)
+svc --> impl : Q-0013 recorded; next: T-0043
+note right of svc : T-0042 is parked.\nThe session does not wait.
+impl -> impl : works on T-0043
+svc -> disp : new blocking question
+disp -> you : push notification
+you -> inbox : "what is open?"
+inbox -> svc : list_items
+you -> inbox : the answer
+inbox -> svc : answer(Q-0013)
+svc -> svc : T-0042 is ready again
+
+== Submit and verify ==
+impl -> svc : submit(T-0043, commit, tests)
+svc --> impl : next: T-0042 (it had it before)
+svc -> disp : T-0043 is in review
+disp -> veri : start a session (role verifier)
+veri -> svc : SessionStart hook
+svc --> veri : the brief of the role
+veri -> svc : next_item
+svc --> veri : T-0043, the commit, the criteria
+veri -> veri : checks the commit
+alt the work is good
+  veri -> svc : approve(T-0043, commit)
+  veri -> veri : puts the commit onto\nhappiest/integration
+  veri -> svc : integrated(T-0043, new commit)
+else it is not
+  veri -> svc : reject(T-0043, findings)
+  note right of svc : T-0043 is ready again,\nwith the findings.
+end
+
+== At the end of a turn ==
+impl -> svc : Stop hook
+svc --> impl : block: "you hold T-0042, continue"
+note over impl : No "please continue" from you.
+@enduml
