@@ -396,7 +396,7 @@ portal of the instance `happiest` does not show `happiest-next`; it has its own 
 
 ### Funnel step 1: get your daemon
 
-**After the deploy of the version with provisioning (ADR-0019):** you need no deploy and no command of the admin.
+Deployed on dc1 on 2026-12-06: you need no deploy and no command of the admin.
 
 1. The admin adds you to the Keycloak group `happiest-users` (the same group as for the instance `happiest`).
 2. Open the portal of `happiest-next`: <https://dc1.example.org/happiest-next>. Log in with Keycloak.
@@ -407,9 +407,9 @@ portal of the instance `happiest` does not show `happiest-next`; it has its own 
 If you leave the group, your daemon stays until the admin removes it (`happiest remove --namespace-prefix
 happiest-next --user <your name>`). An automatic removal comes later (SCIM).
 
-**Until that deploy** (and for a user in the Nix list of the addon): the admin adds you to
-`modules/nixos/k3s-addons/files/happiest-next.nix` in `~/nixos-config` and deploys. Then the admin runs, on a
-laptop with the kubeconfig of dc1, outside an agent sandbox:
+A user in the Nix list of the addon (`modules/nixos/k3s-addons/files/happiest-next.nix` in `~/nixos-config`; now
+only the admin) has the daemon already: the portal shows the pairing links at once (step 4 above). Without the
+portal, the admin runs, on a laptop with the kubeconfig of dc1, outside an agent sandbox:
 
 ```sh
 nix run ~/temp/happiest#happiest -- setup --namespace-prefix happiest-next --user <your name>

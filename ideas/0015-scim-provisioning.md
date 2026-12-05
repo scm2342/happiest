@@ -21,7 +21,10 @@ Happier account of the user controls.
 
 ## Notes
 
-- Keycloak has no SCIM client in the core; an extension or a SCIM bridge is necessary.
+- Keycloak has no SCIM client in the core; an extension or a SCIM bridge is necessary. The Keycloak of dc1 has an
+  outbound SCIM extension already (seen 2026-12-06: the options `spi-scim-outbound--default--*`, now permitted only
+  for the host `floci`, a stand-in of AWS IAM Identity Center for a test of the work of the user). The provisioner
+  could be one more target of it.
 - The SCIM endpoint needs its own authentication (a token of Keycloak), and must stay inside the cluster or behind
   the gateway.
 - The same deprovisioning can later apply to the instance `happiest`.
