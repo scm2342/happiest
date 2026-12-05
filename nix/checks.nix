@@ -53,6 +53,14 @@
           daemonEntry = config.packages.happiest-daemon-entry;
         };
 
+        # Spike F0-3 (plan 04, phase 3): what the dispatcher of the work funnel can do with the Happier CLI.
+        happier-dispatch = import ./tests/happier-dispatch.nix {
+          inherit pkgs;
+          happier = inputs'.mypackages.packages.happier;
+          happierServer = config.packages.happier-server;
+          happiest = config.packages.happiest;
+        };
+
         # What the auto-deploy of k3s does with objects that go away from a manifest (happiest remove, plan 02).
         k3s-prune = import ./tests/k3s-prune.nix { inherit pkgs; };
 

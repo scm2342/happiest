@@ -14,6 +14,12 @@
 //	model [PATH]      POST $ANTHROPIC_BASE_URL<PATH> (default /v1/messages) with the token that Claude Code would
 //	                  send (CLAUDE_CODE_OAUTH_TOKEN): "HTTP <status> <body>"
 //	history           the earlier prompts of this session, separated by " | "
+//	permit            sends session/request_permission to the client and waits up to $STUB_AGENT_PERMIT_TIMEOUT
+//	                  (default 20 s): "PERMIT <optionId>", "PERMIT cancelled", "PERMIT error <message>" or
+//	                  "PERMIT timeout"
+//
+// With STUB_AGENT_TRACE=<file>, the agent appends one line for each ACP message that it gets: its PID, the method
+// (or "response <id>") and the session ID. The file also gets "<pid> start" at each start and "<pid> permit <result>".
 //
 // The sessions are kept in $CLAUDE_CONFIG_DIR/stub-sessions/<id>.json, as Claude Code keeps its sessions in its
 // configuration directory: session/load in a new pod works only with the same configuration directory.
@@ -53,6 +59,7 @@ type state struct {
 }
 
 var (
+	lines    = make(chan []byte, 64)
 	sessions = map[string]*state{}
 	out      = json.NewEncoder(os.Stdout)
 	dir      = filepath.Join(envOr("CLAUDE_CONFIG_DIR", os.TempDir()), "stub-sessions")
@@ -77,6 +84,76 @@ func save(id string) {
 }
 
 func errText(err error) string { return "ERR:" + err.Error() }
+
+func trace(format string, a ...any) {
+	path := os.Getenv("STUB_AGENT_TRACE")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%d "+format+"\n", append([]any{os.Getpid()}, a...)...)
+}
+
+// permit asks the client for a permission, as Claude Code does before a tool call. The client must see a tool call
+// first (Happier withdraws a request without one). Other messages that arrive while it waits are handled.
+func permit(sessionID string) string {
+	const toolCallID = "stub-permit-1"
+	send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": sessionID,
+		"update": map[string]any{"sessionUpdate": "tool_call", "toolCallId": toolCallID, "title": "stub permit",
+			"kind": "execute", "status": "pending", "rawInput": map[string]any{"command": "true"}}}})
+	reqID := "stub-permit-req"
+	send(map[string]any{"id": reqID, "method": "session/request_permission", "params": map[string]any{
+		"sessionId": sessionID,
+		"toolCall": map[string]any{"toolCallId": toolCallID, "title": "stub permit", "kind": "execute",
+			"status": "pending", "rawInput": map[string]any{"command": "true"}},
+		"options": []any{
+			map[string]any{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+			map[string]any{"optionId": "reject", "name": "Reject", "kind": "reject_once"},
+		}}})
+	timeout := 20 * time.Second
+	if d, err := time.ParseDuration(os.Getenv("STUB_AGENT_PERMIT_TIMEOUT")); err == nil {
+		timeout = d
+	}
+	deadline := time.After(timeout)
+	for {
+		select {
+		case <-deadline:
+			trace("permit timeout")
+			return "PERMIT timeout"
+		case line, ok := <-lines:
+			if !ok {
+				return "PERMIT error stdin closed"
+			}
+			var m struct {
+				ID     any `json:"id"`
+				Result struct {
+					Outcome struct {
+						Outcome  string `json:"outcome"`
+						OptionID string `json:"optionId"`
+					} `json:"outcome"`
+				} `json:"result"`
+				Error *struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if json.Unmarshal(line, &m) == nil && m.ID == reqID {
+				trace("response %s", reqID)
+				if m.Error != nil {
+					return "PERMIT error " + m.Error.Message
+				}
+				if m.Result.Outcome.Outcome == "selected" {
+					return "PERMIT " + m.Result.Outcome.OptionID
+				}
+				return "PERMIT " + m.Result.Outcome.Outcome
+			}
+			handle(line)
+		}
+	}
+}
 
 func callMCP(s mcpServer, tool string) (string, error) {
 	post := func(id int, method string, params any) (map[string]any, error) {
@@ -143,7 +220,7 @@ func command(text string) string {
 	return ""
 }
 
-func run(st *state, text string) string {
+func run(st *state, sessionID, text string) string {
 	cmd, arg, _ := strings.Cut(command(text), " ")
 	switch cmd {
 	case "echo":
@@ -206,6 +283,10 @@ func run(st *state, text string) string {
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
 		return fmt.Sprintf("HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	case "permit":
+		r := permit(sessionID)
+		trace("permit %s", r)
+		return r
 	case "history":
 		h := st.History
 		if len(h) > 0 {
@@ -256,6 +337,11 @@ func handle(line []byte) {
 		} `json:"prompt"`
 	}
 	_ = json.Unmarshal(msg.Params, &p)
+	if msg.Method != "" {
+		trace("%s %s", msg.Method, p.SessionID)
+	} else if msg.ID != nil {
+		trace("response %v", msg.ID)
+	}
 	switch msg.Method {
 	case "initialize":
 		send(map[string]any{"id": msg.ID, "result": map[string]any{"protocolVersion": 1,
@@ -296,7 +382,7 @@ func handle(line []byte) {
 		}
 		st.History = append(st.History, text.String())
 		save(p.SessionID)
-		reply := run(st, text.String())
+		reply := run(st, p.SessionID, text.String())
 		send(map[string]any{"method": "session/update", "params": map[string]any{"sessionId": p.SessionID,
 			"update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": reply}}}})
 		send(map[string]any{"id": msg.ID, "result": map[string]any{"stopReason": "end_turn"}})
@@ -308,17 +394,24 @@ func handle(line []byte) {
 }
 
 func main() {
-	in := bufio.NewReaderSize(os.Stdin, 1<<20)
-	for {
-		line, err := in.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 {
-			handle(line)
-		}
-		if err != nil {
-			if !errors.Is(err, io.EOF) {
-				fmt.Fprintln(os.Stderr, "stub-agent:", err)
+	trace("start")
+	go func() {
+		in := bufio.NewReaderSize(os.Stdin, 1<<20)
+		for {
+			line, err := in.ReadBytes('\n')
+			if len(bytes.TrimSpace(line)) > 0 {
+				lines <- line
 			}
-			return
+			if err != nil {
+				if !errors.Is(err, io.EOF) {
+					fmt.Fprintln(os.Stderr, "stub-agent:", err)
+				}
+				close(lines)
+				return
+			}
 		}
+	}()
+	for line := range lines {
+		handle(line)
 	}
 }

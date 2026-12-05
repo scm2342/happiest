@@ -2,7 +2,8 @@
 // custom ACP backend that binds the secret to an environment variable (plan 04, ADR-0014). The app does this in
 // real use; the test has no app. It uses the functions of the Happier CLI itself (dist of 0.2.24; the export names
 // are pinned to this version). Environment: HAPPIER_SERVER_URL, HAPPIER_HOME_DIR, DIST, SECRET_VALUE,
-// BACKEND_COMMAND. The script never prints the secret.
+// BACKEND_COMMAND. Optional BACKENDS_JSON: a JSON list of backend entries (id, name, title, command, args, env) in
+// place of the one entry `secrettest` (VM test happier-dispatch). The script never prints the secret.
 import { randomBytes } from "node:crypto";
 
 const dist = process.env.DIST;
@@ -42,6 +43,20 @@ const nonce = new Uint8Array(randomBytes(24));
 const boxed = nacl.secretbox(new TextEncoder().encode(process.env.SECRET_VALUE), nonce, key);
 const encrypted = { t: "enc-v1", c: Buffer.concat([nonce, boxed]).toString("base64") };
 const now = Date.now();
+const backends = process.env.BACKENDS_JSON
+  ? JSON.parse(process.env.BACKENDS_JSON).map((b) => ({ args: [], ...b, createdAt: now, updatedAt: now }))
+  : [
+      {
+        id: "secrettest",
+        name: "secrettest",
+        title: "Secret test",
+        command: process.env.BACKEND_COMMAND,
+        args: [],
+        env: { HAPPIEST_TEST: { t: "savedSecret", secretId: "s1" } },
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
 await updateAccountSettings({
   credentials: creds,
   mutate: (raw) => ({
@@ -49,20 +64,9 @@ await updateAccountSettings({
     secrets: [{ id: "s1", name: "test", encryptedValue: { _isSecretValue: true, encryptedValue: encrypted } }],
     acpCatalogSettingsV1: {
       v: 2,
-      backends: [
-        {
-          id: "secrettest",
-          name: "secrettest",
-          title: "Secret test",
-          command: process.env.BACKEND_COMMAND,
-          args: [],
-          env: { HAPPIEST_TEST: { t: "savedSecret", secretId: "s1" } },
-          createdAt: now,
-          updatedAt: now,
-        },
-      ],
+      backends,
     },
   }),
 });
-console.log("settings: written (saved secret s1, backend secrettest)");
+console.log(`settings: written (saved secret s1, backends ${backends.map((b) => b.id).join(", ")})`);
 process.exit(0);
