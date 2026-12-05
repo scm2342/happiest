@@ -1,7 +1,7 @@
 # 06 – Work funnel
 
-Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The user answered questions 50 to 64 on
-2026-12-05 (05).
+Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The user answered questions 38, 39 and 50 to 72
+on 2026-12-05 (05). Nothing is built. The unverified points are spikes (the section "Unverified assumptions").
 
 The source is the document "Agent work funnel: build spec v1" of the user (2026-12-05), the file
 `Agent work funnel build spec v1.md` at the top of this repository (not in git yet). This plan calls it "the funnel
@@ -20,13 +20,17 @@ Facts from Magrathea (07):
 - During the 14 commits of the last review round, no agent asked a question.
 - Magrathea does not record how long an agent waited for an answer.
 
-Thus the gain for Magrathea is not only a question that does not block. It is also a queue of tasks that are
-ready, sessions that take the next task without the user, a second agent that verifies, and more than one session
-at the same time.
+Thus a question that does not block is only one part of the gain for Magrathea. The other parts are:
+
+- a queue of tasks that are ready;
+- sessions that take the next task without the user;
+- a second agent that verifies;
+- more than one session at the same time.
 
 ## Concept
 
-- A **work item** is an object in a store: an idea, an ADR, a task or a question.
+- A **work item** is an object in the store of the service: a task, a question or a release. ADRs, ideas and plans
+  are files of the project (question 51).
 - A **question** parks one task. The agent then takes the next task that is ready. The agent does not wait.
 - A **role** says what a session does: `spec`, `implementer`, `verifier`, `inbox`. The role `human` is the user.
 - Only the service writes the store. Agents and the user talk to the service.
@@ -39,14 +43,14 @@ at the same time.
 | # | Decision of the funnel specification | Status there | In happiest |
 |---|--------------------------------------|--------------|-------------|
 | D1 | The service is the only writer of the coordination state | Settled | Kept. The service is `happiest-funnel`, one for each user |
-| D2 | The state is in a private git repository of the service | Settled | Kept. A PVC of the user that no session pod mounts. The state has tasks and questions; ADRs and ideas stay in the project (question 51) |
+| D2 | The state is in a private git repository of the service | Settled | Kept. A PVC of the user that no session pod mounts. The state has tasks, questions and releases; ADRs and ideas stay in the project (question 51) |
 | D3 | Git stores the state but is not the sync channel | Settled | Kept. A session reaches the service only through `happiest-proxy` |
-| D4 | Claude Code through its real CLI; other harnesses too | Settled | Changed. Claude Code through `claude-agent-acp`, which starts the real binary (ADR-0018). The credential is a setting (question 50). Other harnesses: later (IDEA-0011, question 56) |
+| D4 | Claude Code through its real CLI; other harnesses too | Settled | Changed. Claude Code through `claude-agent-acp`, which starts the real binary (ADR-0018). Other harnesses: later (IDEA-0011, question 56) |
 | D5 | A question parks one item; the agent continues | Settled | Kept |
 | D6 | MCP over local HTTP, and a CLI for hooks | Provisional | Kept, with another transport: routes of `happiest-proxy` |
 | D7 | One Markdown file with YAML frontmatter for each item | Provisional | Kept for the items in the state repository. The registers of Magrathea move into the funnel (question 63) |
 | D8 | Publishing squashes the state into `docs/` on a release branch | Provisional | Kept; the branch is `happiest/publish-<tag>` (the push filter); only the state at a release (question 58) |
-| D9 | The user answers in a local inbox page, later in Happier | Provisional | Changed. Happier from the start, without a change of Happier: a session with the role `inbox` (question 54) |
+| D9 | The user answers in a local inbox page, later in Happier | Provisional | Changed. Happier, without a change of Happier: a session with the role `inbox` (question 54) |
 | D10 | Go | Settled | Kept (ADR-0010). The service is a part of the Go module of happiest |
 | D11 | Each user brings own credentials; sharing only by a grant | Settled | happiest has the first part (ADR-0014). No store in the service (question 59); grants: IDEA-0012 |
 
@@ -60,8 +64,8 @@ Parts of the funnel specification that this plan does not take (the user, questi
 - OCI images of a user as the environment. The environment of a workspace is its `.envrc` (02, "Environments").
   Images of users can come later (IDEA-0014).
 - A credential store in the service. The Happier saved secrets and `happiest-proxy` do this (ADR-0014).
-- `funnel run`, the loop that starts one harness process for each task. In happiest only Happier starts a session.
-  Refer to "Who starts a session".
+- `funnel run` as a loop that starts a harness process. The dispatcher replaces it: it asks Happier to start a
+  session through the launcher (refer to "The dispatcher").
 - A project that some users share. One service and one state volume belong to one user (ADR-0014). Each item keeps
   the field `owner` (the user) of the funnel specification, thus a later change stays possible.
 - The fallback role for the weekly limit of the subscription (IDEA-0011). At the limit, the work stops.
@@ -74,14 +78,15 @@ Parts of the funnel specification that this plan does not take (the user, questi
  namespace happiest-<user>
 ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
 │ happier-daemon-<user> pod (runc, trusted)                                                    │
-│   daemon:  happier daemon ──▶ happiest-launch (one for each session; it gives the role       │
-│            of the session to the proxy)                                                      │
-│   proxy:   happiest-proxy :7001  /model  /git  /mcp  /funnel/mcp  /funnel/hook               │
-│                 │ checks the session token; sets user, session, role, project                │
-│                 ▼ Unix socket                                                                │
-│   funnel:  happiest-funnel ──▶ state repository (PVC happiest-funnel-<user>)                 │
-│            no workspace, no credential                                                       │
-│                 ▲                                                                            │
+│   daemon:     happier daemon ──▶ happiest-launch (one for each session; it gives the role    │
+│               of the session to the proxy)                                                   │
+│   dispatcher: happiest-funnel dispatch ──▶ Happier CLI: start a session, send a message      │
+│   proxy:      happiest-proxy :7001  /model  /git  /mcp  /funnel/mcp  /funnel/hook            │
+│                    │ checks the session token; sets user, session, role, project             │
+│                    ▼ Unix socket (sessions)          ▲ Unix socket (trusted local clients)   │
+│   funnel:     happiest-funnel ──▶ state repository (PVC happiest-funnel-<user>)              │
+│               no workspace, no credential                                                    │
+│                    ▲                                                                         │
 │ session pod (runsc), role implementer        session pod (runsc), role verifier              │
 │   claude: MCP server "funnel", hooks ──▶ :7001/funnel/…      git in /workspaces/<project>    │
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -91,71 +96,124 @@ Parts of the funnel specification that this plan does not take (the user, questi
 ## The service (`happiest-funnel`)
 
 - A Go program (ADR-0010), a new container `funnel` in the daemon pod of the user (the user, question 57).
-- It listens on a Unix socket in `/run/happiest`, not on a TCP port. Thus the route `/mcp/<session>/<port>` of the
-  proxy cannot reach it. A session pod reaches it only through the routes `/funnel/…` of `happiest-proxy`.
+- It listens on two Unix sockets in `/run/happiest`, not on a TCP port. Thus the route `/mcp/<session>/<port>` of
+  the proxy cannot reach it.
+  - The socket for sessions: only `happiest-proxy` uses it, for the routes `/funnel/…`.
+  - The socket for trusted local clients: the dispatcher, and the command `happiest-funnel` in the terminal of the
+    daemon pod. A client there acts as the user.
+- Each process of the daemon pod can reach the two sockets. The daemon pod is trusted for the state, as the user
+  who has a shell there (ADR-0014). Thus D1 protects the state from the agents, not from the user.
 - The proxy checks the session token. It deletes each identity header of the request, and sets the user, the
   session, the role and the project from its registry.
 - The state repository is on a new PVC, `happiest-funnel-<user>` (StorageClass `happiest-retain`). Only the
   container `funnel` mounts it. The admission policy `happiest-session-pods` has a list of PVC names; this PVC is
   not on it.
-- **The service mounts no workspace and runs no git command on the files of a project.** An agent can write
-  `.git/config` and `.git/hooks` of its workspace. A git command of the service there would run the code of an agent
-  outside the sandbox, beside the state. The sessions do the git work; the service records commit IDs (the user,
-  question 61).
+- **The service mounts no workspace and runs no git command on the files of a project** (the user, question 61).
+  An agent can write `.git/config` and `.git/hooks` of its workspace. A git command of the service there would run
+  the code of an agent outside the sandbox, beside the state. The sessions do the git work; the service records
+  commit IDs.
 - One state repository for each project. A project is one workspace (ADR-0015) at first.
 - The service commits each operation: one commit for each operation, with the session in the commit trailer.
 - The service has no credential: no model token, no git token, no Happier credential.
 - The core (the store, the state machine, the Definition of Ready) does not use Kubernetes. Thus unit tests run it
   in a temporary directory.
-- The user owns the daemon pod and has a shell there (ADR-0014). Thus D1 protects the state from the agents, not
-  from the user.
 - **The service is the only place of enforcement.** The hooks, the settings and the brief in a session pod help the
   agent. They are not a boundary: an agent can call the routes directly with its session token, and a build can
   change files in the Nix store of the user (question 39).
+- **What a session reports, the service cannot check:** a commit ID, the result of a check, the status of an ADR.
+  The controls are the verifier, and the check of the user before a push (question 72).
+
+## Configuration
+
+Only the service writes the state repository, also its configuration. No session can change it.
+
+- `config/project.yaml` in the state repository of a project. Its keys:
+  - the ID formats and the first free numbers;
+  - for each role: the model, `tasks_per_session`, `max_sessions`, the permission mode, the credential kind, the ID
+    of the backend entry in Happier;
+  - the checks of the levels `submit`, `approve` and `integration`;
+  - the subjects that make a question blocking (question 62);
+  - the integration method (merge or rebase);
+  - the template tasks of a release;
+  - the directory for the publish step.
+- The user writes it in the terminal of the daemon pod: `happiest-funnel init <project>` and `happiest-funnel config
+  set <key> <value>`. Each change is one commit.
+- Not here: the limits of the model requests. They are the manifest option `modelLimits` (02, "Limits").
 
 ## Work items
 
 The model of the funnel specification stays: tasks, questions, the leases and the Definition of Ready. ADRs, ideas
 and plans are files of the project repository, not items of the state (the user, question 51). A task refers to an
-ADR by its ID. The Definition of Ready needs the status of each linked ADR: the session that calls `mark_ready`
-reports it from the integration branch, because the service reads no workspace. The verifier checks it.
-Magrathea shows what else must change (07):
+ADR by its ID. A task of the role `spec` changes a plan, an ADR or an idea on its branch, as each other change of
+the project. Magrathea shows what else must change (07):
 
 | Change | Reason |
 |--------|--------|
 | A task has a `kind`: `step`, `finding`, `spike`, `check` | A finding of a review has a severity and a round; the result of a spike is a document |
-| The role `human` | Some work is only for the user: a test on a phone, a signature, a merge, a login |
+| The role `human` | Some work is only for the user: a test on a phone, a release, a login |
 | A task of the role `human` has a `result` (text) | The project needs a record of the result, for example the table of the phone tests of Magrathea |
 | A question can refer to each item, or to no item | Most questions of Magrathea are about a plan, a release or a finding |
-| Each item can have `aliases` | Old names stay valid: "question 271", `S-47`, `F15` are in commit messages and in code |
+| Each item can have `aliases` | An imported entry keeps its old name, for example "question 130" |
 | A project sets its ID formats and the first free numbers | Magrathea continues its numbers; a project never uses a number again |
 | A task can have a `parent` | A review round makes many findings |
 | A task has a `base` and a `target` branch | A fix for a release branch does not start from the newest state (07) |
 | A task has a `release` and a `priority`; a release is an item | Refer to "Releases and the roadmap" |
 | A task names its checks (`checks`) | Refer to "Checks" |
 
-A task of the role `spec` changes a plan, an ADR or an idea on its branch, as each other change of the project.
+### Definition of Ready
+
+The service checks it when a task goes from `draft` to `ready`, not at the other transitions to `ready`:
+
+- The task has a minimum of one acceptance criterion.
+- The task has a role.
+- Each task in `depends_on` is `done`.
+- No blocking question of the task is open.
+- Each linked ADR has the status `Accepted`. The service reads no workspace. Thus the caller of `mark_ready` reads
+  the status on the integration branch and reports it. The verifier checks it later.
+- The release of the task exists.
 
 ### Task states
 
-The table of the funnel specification, with the changes of this plan in the last column.
+| From | To | Trigger | Rule |
+|------|----|---------|------|
+| draft | ready | `mark_ready`: the user, or a session with the role `spec` or `inbox` | The Definition of Ready passes |
+| ready | claimed | `next_item` of a session with the role of the task | Atomic; sets a lease. The answer has the branch, the base and the path of the worktree |
+| claimed | in\_progress | The first `heartbeat` of the session for the task | The session made the worktree |
+| in\_progress | blocked | `ask` with `blocking: true` | The lease ends. The answer of the tool has the next task |
+| blocked | ready | The last open blocking question of the task gets an answer | The branch, the worktree and the notes stay |
+| in\_progress | review | `submit` with the branch, the commit ID and a summary of the tests | The lease ends |
+| review | review, with a review lease | `next_item` of a verifier | Atomic. Not the session that submitted |
+| review | approved | `approve` with the commit ID that the verifier checked | Only the session with the review lease; the lease stays |
+| review | ready | `reject` with findings | Only the session with the review lease |
+| approved | done | `integrated` with the new commit ID on the target branch | The answer has the next task |
+| approved | ready | `integration_failed` with the reason (a conflict) | A finding goes to the task |
+| claimed, in\_progress | ready | The lease ends | The work on the branch stays |
+| review, approved | the same state, without a lease | The review lease ends | Another verifier takes the task |
+| ready | done | `complete` with a `result`: the user, for a task of the role `human` | No lease, no branch, no review |
+| draft, ready, blocked | cancelled | `cancel` with a reason: the user | The service withdraws the open questions of the task |
 
-| From | To | Trigger | Rule | Change |
-|------|----|---------|------|--------|
-| draft | ready | the user, or a session with the role `spec` or `inbox` | The Definition of Ready passes | |
-| ready | claimed | `next_item` of a worker | Atomic; sets a lease. The service prefers the session that had the task before | |
-| claimed | in\_progress | the first call of the worker for the task | The service gives the branch name and the base; the session makes the worktree | The service does not make the worktree (question 61) |
-| in\_progress | blocked | `ask` with `blocking: true` | The answer of the tool has the next task | |
-| blocked | ready | the last open blocking question gets an answer | The branch, the worktree and the notes stay | |
-| in\_progress | review | `submit` with the branch, the commit ID and a summary of the tests | | |
-| review | done | `approve` of a verifier with the commit ID that it checked | Not the session that submitted. Then the integration (question 53) | The commit ID is new |
-| review | ready | `reject` of a verifier, with findings | | |
-| done | ready | the integration fails (a conflict), or the full check fails | A finding goes to the task | New |
-| claimed, in\_progress | ready | the lease ends | The work on the branch stays | Refer to "Leases" |
-| ready | done | the user, for a task of the role `human` | With the `result`. No lease, no branch, no review | New |
+- A task of the kind `check` has the role `verifier` and no review. The verifier ends it with `report_check`: the
+  commit ID, passed or failed, and a summary. A failed check makes a new task of the kind `finding`.
+- A verifier can ask a blocking question about a task in `review`. The review lease ends, and no verifier gets the
+  task until the answer.
+- The service makes a task of the kind `finding` when an answer is against the guess of a task that is `done`.
 
-The service makes tasks of the kind `check` (refer to "Checks"). The service makes a task of the kind `finding`
-when an answer is against the guess of a task that is `done`.
+### Which task `next_item` gives
+
+1. A task that the calling session had before, and that is ready again.
+2. For a verifier: a task in `approved` without a lease, then a task in `review` without a lease.
+3. A ready task of the role, in this order: the order of the releases, then the priority, then the oldest first.
+
+Limits:
+
+- `next_item` gives only tasks of a release that is `active`, and tasks without a release (the backlog).
+- While a release is active, `next_item` gives no task of a later release and no task of the backlog with the same
+  target branch (the user, question 71). Thus the commit of a release has only the work of this release. Risk:
+  when each task of the active release is parked, the sessions have no work.
+- A project can set a severity. `next_item` then gives each finding of this severity or higher before all other
+  tasks of the same release.
+- A ready task that a registered session had before is kept for this session for 15 minutes.
+- A session that reached `tasks_per_session` gets no task.
 
 ### Questions
 
@@ -168,22 +226,29 @@ when an answer is against the guess of a task that is `done`.
 - An answer that is against the guess: the service flags a task in `review` for the verifier. For a task that is
   `done`, it makes a task of the kind `finding`.
 - The agent decides if a question blocks. The service makes a question blocking when it refers to an ADR, a
-  requirement, or a subject on a list of the project (the user, question 62).
+  requirement, or a subject on the list of the project (the user, question 62).
 - `heartbeat` and each hook answer give the session the answers that arrived for its tasks.
+- A **proposal** is a question with the options "accept" and "reject" and a change that the service applies when
+  the user accepts. A session with the role `spec` uses it for a change of the order of the work (refer to
+  "Releases and the roadmap").
 
 ### Amendments
 
 `propose_amendment(target, change, rationale)` is for a gap that an agent finds in a specification. The target is
 an item, or a file of the project repository (a plan, an ADR). The service stores the proposal as a task of the
-role `spec` in the state `draft`, with the target. The inbox shows it with the questions. The user rejects it,
-or marks it ready. A metric counts questions and amendments: many questions on one subject show
-a gap in a specification.
+role `spec` in the state `draft`, with the target. The inbox shows it with the questions. The user cancels it, or
+marks it ready. A metric counts questions and amendments: many questions on one subject show a gap in a
+specification.
 
 ### Leases
 
-- `next_item` gives a lease. A lease lives while its session is registered at `happiest-proxy`. The proxy tells
-  the service when a session goes away; the service then starts a grace time (default: 15 minutes).
-- A session that comes back within the grace time (a resume after a rollout of the daemon pod, with the same Happier
+- The identity of a session is its Happier session ID. A registration without a session ID (a capability probe of
+  Happier) gets no role and no lease.
+- A lease lives while its session is registered at `happiest-proxy`. The proxy tells the service when a session
+  registers and when it goes away. The service then starts a grace time (default: 15 minutes).
+- The service does not depend on this message. At its start, and when the proxy connects again, the service gets
+  the list of the registered sessions. It starts the grace time for each lease whose session is not on the list.
+- A session that comes back within the grace time (a resume after a rollout of the daemon pod, with the same
   session ID) keeps its tasks.
 - After the grace time the task goes to `ready`. The branch and the worktree stay; the next session continues
   there.
@@ -193,33 +258,32 @@ a gap in a specification.
 
 ## How a session reaches the service
 
-- **Role.** It comes from outside the sandbox. Happier gives environment variables to the custom backend. The
-  launcher reads `HAPPIEST_FUNNEL_ROLE` and sends the role to the proxy when it registers the session. The user
-  makes one backend entry for each role in Happier (for example `happiest-implementer`). To check: spike F0-3.
-- **Project.** The workspace of the session directory.
+- **Role.** It comes from the backend entry in Happier. The entry sets the environment variable
+  `HAPPIEST_FUNNEL_ROLE` for the launcher. The launcher sends the role to the proxy when it registers the session.
+  The user makes one backend entry for each role (for example `happiest-implementer`). To check: spike F0-3.
+- **An agent must not set this variable.** A tool of Happier can start a session with environment variables of the
+  caller. The proxy removes them, and permits such a call only for a backend without a role (question 69; 02,
+  "MCP").
+- **Project.** The project of a session is the workspace that contains the directory of the session (ADR-0015).
 - A session without a role is a session as today. The funnel does nothing for it.
 - **MCP.** For a session with a role, the launcher adds one MCP server to `session/new` and `session/load`:
   `funnel`, HTTP, the URL `http://<daemon pod IP>:7001/funnel/mcp`.
-- **Tools.** `next_item`, `heartbeat`, `ask`, `propose_amendment`, `submit`, `approve`, `reject`, `get_item`,
-  `list_items`, `create_item`, `update_item`, `mark_ready`, `answer`. The answer of `ask` (blocking), `submit`,
-  `approve` and `reject` has the next task, as in the funnel specification.
 - **The `may` list** of a role says which tools a session can call. The service enforces it. It limits only the
   tools of the funnel. What a session can do with git is the subject of the push filter (02, "Git").
-- This route does not use the tool lists of the MCP server of Happier (02, "MCP").
-- **The MCP tools of Happier and the roles** (the user, question 38). A session with a role gets only a short list
-  of these tools. For each session, the proxy refuses a call that starts a session with the backend of a role, and
-  a call that sends a message or an answer to a session with a role. Without this rule, an implementer can start a
-  verifier and tell it to approve.
 
 | Role | `may` | Stop hook |
 |------|-------|-----------|
-| `implementer` | `next_item`, `heartbeat`, `ask`, `propose_amendment`, `submit`, `get_item`, `list_items` | Blocks while work is ready |
-| `verifier` | `next_item`, `heartbeat`, `ask`, `approve`, `reject`, `get_item`, `list_items` | Blocks while work is ready |
-| `spec` | The tools of `implementer`, and `create_item`, `update_item`, `mark_ready` | Blocks while work is ready |
-| `inbox` | `list_items`, `get_item`, `create_item`, `update_item`, `mark_ready`, `answer` | Never blocks: the session talks to the user |
+| `implementer` | `next_item`, `heartbeat`, `ask`, `propose_amendment`, `submit`, `get_item`, `list_items` | Blocks while it has work |
+| `verifier` | `next_item`, `heartbeat`, `ask`, `approve`, `reject`, `integrated`, `integration_failed`, `report_check`, `get_item`, `list_items` | Blocks while it has work |
+| `spec` | The tools of `implementer`, and `create_item`, `update_item`, `mark_ready` | Blocks while it has work |
+| `inbox` | `list_items`, `get_item`, `create_item`, `update_item`, `mark_ready`, `answer`, `complete`, `cancel` | Never blocks: the session talks to the user |
 
-The funnel specification gives `answer` to no agent: only the user answers. This plan gives it to the role `inbox`,
-because Happier has no inbox (refer to "The inbox"; the user, question 54).
+- `update_item` from a session with the role `spec` changes only a task in `draft`, and a release in `planned`. A
+  change of the order of the work from this role is a proposal (refer to "Questions").
+- The funnel specification gives `answer` to no agent: only the user answers. This plan gives it to the role
+  `inbox`, because Happier has no inbox (refer to "The inbox"; the user, question 54).
+- The MCP tools of Happier are a different subject (02, "MCP"; questions 38 and 69). A session with a role gets
+  only a short list of them.
 
 ## Hooks: no "please continue"
 
@@ -238,10 +302,15 @@ The design:
 | Hook | Effect |
 |------|--------|
 | SessionStart | Registers the session at the service. Returns the brief of the role and the tasks that the session holds, as `additionalContext` (a maximum of 10,000 characters). Runs again after a compaction |
-| Stop | For a worker role: if the session holds a task, or a task is ready for its role, `decision: block`; the reason names the next step. Else the session stops |
+| Stop | For a worker role: blocks while the session has work. Else the session stops |
 
-- The brief of each role says: do not ask in the text; use the tool `ask`. If a turn ends while the session holds a
-  task in progress, the Stop hook says: continue, or `submit`, or `ask`.
+- **A hook never claims a task.** Only `next_item` does. The brief tells a new session to call `next_item`.
+- "The session has work" means one of the two:
+  - The session holds a task in `claimed`, `in_progress`, or `review` or `approved` with its review lease. The Stop
+    hook then says: continue, or `submit`, or `ask`. A parked task (`blocked`) is not held.
+  - The session is below `tasks_per_session`, and `next_item` has a task for it. The Stop hook then says: call
+    `next_item`.
+- The brief of each role says: do not ask in the text; use the tool `ask`.
 - The settings are in the session image, at the path of the managed settings of Claude Code
   (`/etc/claude-code/managed-settings.json`). To check: spike F0-2.
 - The hook command is `happiest-funnel-hook <event>` in the session image. It sends the hook JSON to
@@ -251,45 +320,69 @@ The design:
 - **Loop guard.** The service counts the blocks of a session without another call between them. After 3 it lets
   the session stop.
 - **Tasks for each session.** A role has the option `tasks_per_session`. The context of a session grows with each
-  task. Default: 1 for `verifier`, because a verifier must start without the context of other work; no limit
-  for the other roles. The dispatcher starts the next session.
+  task. Default: 1 for `verifier`, because a verifier must start without the context of other work; no limit for
+  the other roles. The dispatcher starts the next session.
 - **Sub-agents.** The review skills of Magrathea start 5 sub-agents in one turn (07). To check in spike F0-1: the
   adapter keeps the Agent tool, and the Stop hook does not block a turn that waits for sub-agents.
 
-## Who starts a session
+## The dispatcher
 
-In the funnel specification, v1 has no automatic start. The user decided (question 55): happiest has a dispatcher
-from the start. It is the equivalent of `funnel run` (step F3 of 04).
+The funnel specification has no automatic start in its first version. The user decided (question 55): the first
+version in happiest has a dispatcher (step F3 of 04). The dispatcher does the work of `funnel run`, but it starts
+sessions through Happier, not harness processes. If spike F0-3 fails, the dispatcher has no way to start a session:
+the work stops, and the user decides again.
 
-- A program in the container `daemon`, where the Happier CLI and its credential are. It is trusted code outside
-  the sandboxes. A session with a role gets no tool of Happier that starts or controls a session (question 38).
-- It uses commands of the Happier CLI 0.2.24 (read in the source, not run): `happier session create --backend …
-  --path … --tag … --prompt …`, `happier session send`, `happier session wait`, `happier notify`. To check: spike
-  F0-3.
-- It starts a session for a role when a task is ready and no session of the role runs. It sends a message to a
-  stopped session when its parked task is ready again, and after a rollout of the daemon pod. It runs `happier
-  notify` for a new blocking question.
-- It has limits: the number of sessions for each role. Without a credential of the configured kind (default: the
-  subscription, ADR-0018), it starts no session.
-- In a session, the SessionStart hook gives the first task, and the Stop hook gives the next task while tasks are
-  ready. When no task is ready, the session stops; Happier sends its normal notification ("ready").
-- The user can also start a session in Happier with the backend of a role, in the workspace of the project. Such a
-  session uses the same credential setting.
+- A new container `dispatcher` in the daemon pod, with the image of the daemon and the home volume of Happier (the
+  Happier CLI and its credential). It runs `happiest-funnel dispatch`. It is trusted code outside the sandboxes.
+- It gets events from the service through the socket for trusted local clients: a task is ready for a role, a new
+  blocking question, a session went away.
+- It uses commands of the Happier CLI 0.2.24 (read in the source, not run): `happier session create --backend
+  acpBackend:<backend ID> --path /workspaces/<project> --tag … --permission-mode … --prompt … --json`, `happier
+  session send`, `happier session wait`, `happier notify -t <title> -p <text>`. The backend ID of each role is in the
+  configuration of the project (the user makes the entry in the Happier app).
+- **The start rule.** For each role: while the role has more work than sessions that can take it, the dispatcher
+  starts a session, up to `max_sessions` of the role (default: 1). A session that reached `tasks_per_session` does
+  not count.
+- **Messages.** It sends a message to a registered session that stopped, when a task that this session had is ready
+  again. It does the same after a rollout of the daemon pod.
+- **Notifications.** `happier notify` for a new blocking question, and when the dispatcher stops for a role. The
+  notification has only a title and a text.
+- **The permission mode** (the user, question 70). A session without the user must not wait for a permission
+  request. The dispatcher starts a session of a worker role in the mode of Happier that approves each request. The
+  boundaries are the sandbox, the proxy and the `may` list. The mode is a setting of each role.
+- **The credential.** The dispatcher does not check it before a start. The saved secrets of the user come with the
+  backend entry at each start of a session (to check: spike F0-3, for a session that the CLI starts). After a
+  restart of the daemon pod, the first session thus gives the token to the proxy again (02). A launcher without a
+  credential ends the session; this is a failed start.
+- **Failed starts.** A session that ends without a call of a tool of the funnel is a failed start. After 2 failed
+  starts for a role, the dispatcher stops for this role, sends one notification, and waits for the user or for one
+  hour. A refusal of the proxy because of a limit of the model requests stops all roles until the limit resets.
+- The user can also start a session in Happier with the backend of a role, in the workspace of the project.
+- When no task is ready, a session stops; Happier sends its normal notification.
 
 ## The inbox: how the user answers
 
-Happier stays as it is. Happier 0.2.24 has no extension point for a new type of inbox item. The user decided for
-a session with the role `inbox` (question 54).
+Happier stays as it is. Happier 0.2.24 has no extension point for a new type of inbox item. The user decided for a
+session with the role `inbox` (question 54).
 
 - **A session with the role `inbox`.** The user talks to it in the Happier app, on the phone or the laptop. The
-  session lists the open questions, the proposed amendments and the tasks of the role `human`, in batches. It
-  records the answers with the tool `answer`; one call can hold a batch of answers.
+  session lists, in batches: the open questions, the proposals for the order of the work, the proposed amendments,
+  and the tasks of the role `human`.
+- It records the answers with the tool `answer`; one call can hold a batch of answers. It completes a task of the
+  role `human` with `complete` and the result that the user gives. It cancels a task with `cancel`.
 - **This session is an agent.** It can record an answer that the user did not give. Today an agent also writes
   the decisions of the user into the questions file; the trust is the same. The service records the session of
   each answer. A permission request of Happier for `answer` is not a control: Happier approves all requests in
-  the permission mode `yolo`, and a session can call the route without the tool.
-- **The terminal.** `happiest-funnel inbox` and `happiest-funnel answer <id> "<text>"` in the terminal of the daemon
-  pod (as `happiest-workspace`). No session pod can do this.
+  some permission modes, and a session can call the route without the tool.
+- **The terminal.** In the terminal of the daemon pod (as `happiest-workspace`), where no session pod can act:
+
+  ```
+  happiest-funnel inbox
+  happiest-funnel answer <id> "<text>"
+  happiest-funnel complete <task> "<result>"
+  happiest-funnel cancel <task> "<reason>"
+  happiest-funnel roadmap
+  ```
 - **Speed.** The target is the speed of today: 35 answers in 40 minutes (Magrathea, 2026-12-05).
 - This plan does not build the HTTP API of the funnel specification for an inbox page. The portal stays read-only
   (ADR-0014). IDEA-0013 keeps the inbox in the app.
@@ -301,7 +394,7 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
 (question 53).
 
 - **Branch.** `happiest/<task ID>`, for example `happiest/T-0042`. The push filter of the proxy permits it
-  (question 37 does not change). The base is the field `base` of the task; the default is the integration branch.
+  (question 37 does not change). The base is the field `base` of the task; the default is the target branch.
 - **Worktree.** The session makes it: `/workspaces/<project>/.worktrees/<task ID>`. The answer of `next_item`
   names the path, the branch and the base. The directory `.worktrees` is in `.git/info/exclude` and in the ignore
   list of Syncthing. No agent writes the files of the main checkout of the workspace.
@@ -312,13 +405,16 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
 - A session pod mounts its workspace. Thus all sessions of one project see all worktrees and the one `.git`
   directory. The design does not isolate the implementer from the verifier. A session can move each branch. The
   verifier is a check of quality, not a security boundary. The user accepted this (question 52).
-- **Commit IDs.** `submit` and `approve` carry a commit ID. The service records them. The published record says
-  which commit a verifier approved.
+- **Commit IDs.** `submit`, `approve` and `integrated` carry a commit ID. The service records them. The published
+  record says which commit a verifier approved.
 - **Integration.** A task often needs the result of an earlier task. Magrathea has approximately 67 commits each
   day; a person cannot merge each task. Thus, after `approve`, the verifier session puts the approved commit onto
-  the target branch of the task (default `happiest/integration`) and reports the new commit ID. A project sets the
-  method; for Magrathea: rebase, one commit for each task. A conflict sends the task back to `ready`. The user
-  merges `happiest/integration` into `main` (a task of the role `human`).
+  the target branch, in its own worktree `.worktrees/_integration-<target>`. A project sets the method; for
+  Magrathea: rebase, one commit for each task. The verifier then calls `integrated` with the new commit ID, or
+  `integration_failed` with the reason.
+- **The target branch** of a task is the target branch of its release; without a release, `happiest/integration`.
+- **The way to `main`.** The user puts the target branch onto the release branch of the project as a part of the
+  release task (refer to "Releases and the roadmap"; question 68). There is no separate merge task.
 - **Push.** The service pushes nothing. A session pushes `happiest/…` branches through the route `/git`.
 - **Registers.** A file that many tasks change causes a conflict at almost each integration: a list of findings
   with a mark "done", a questions file, a status section. Thus the state of a finding and the answer to a question
@@ -326,104 +422,127 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
 
 ## Checks
 
-A project says which commands prove what (the configuration of the project in the state repository):
+A project says which commands prove what (`config/project.yaml`):
 
 | Level | When | Example for Magrathea |
 |-------|------|-----------------------|
 | `submit` | The implementer, before `submit` | `go test` of the changed packages, the linter, one VM test that the task names |
 | `approve` | The verifier | The checks of the task, and the acceptance criteria |
-| `integration` | A task of the kind `check`, made by the service after a number of integrations or once each day | The full `check` (51 builds with KVM through the build gate, 02) |
+| `integration` | A task of the kind `check`. The service makes it after a number of integrations, once each day, and for a release | The full `check` (51 builds with KVM through the build gate, 02) |
 
-`submit` needs a summary of the tests that ran (the rule "`Tested: …`" of AGENTS.md, as a mechanism). The full
-check does not run for each task: it costs CPU hours at the build machines (IDEA-0010).
+- `submit` needs a summary of the tests that ran (the rule "`Tested: …`" of AGENTS.md, as a mechanism).
+- The full check does not run for each task: it costs CPU hours at the build machines (IDEA-0010).
+- A verifier runs a `check` task, but not the session that did the last integration. Its result is a report of an
+  agent (question 72).
 
 ## Releases and the roadmap
 
-The user decided on 2026-12-05 (questions 65 to 68). The funnel specification has only a field `roadmap` of a task.
-That is not sufficient: the service cannot say what is in a release, what is open, and which task comes first.
+The user decided on 2026-12-05 (questions 65 to 68, 71 and 72). The funnel specification has only a field `roadmap`
+of a task. That is not sufficient: the service cannot say what is in a release, what is open, and which task comes
+first.
 
 - **A release is an item** (the type `release`; a project without versions calls it a milestone). It has a name
-  (for example `0.38`), a place in the order of the releases, a target branch (default `happiest/integration`; for a
-  patch release `happiest/release-0.35`), and a state.
+  (for example `0.38`), a place in the order of the releases, a target branch, a release branch, and a state.
+  - The target branch: where the approved work goes. Default `happiest/integration`; for a patch release, for
+    example `happiest/release-0.35`.
+  - The release branch: where the user puts the result. Default `main`; for a patch release, for example
+    `release-0.35` (07, gap 8).
 - A task can have a `release` and a `priority`. A task without a release is in the backlog.
-- **The order of the work.** The user sets the order of the releases and the priorities, directly or through a
-  session with the role `spec`; a `spec` session only proposes a change (the inbox shows it). `next_item` gives a
-  role the ready task with the first release in the order, then the highest priority, then the oldest. The backlog
-  comes last. A project can put findings above a severity first.
 - **The roadmap** stays a plan file of the project, in prose (question 51). A session with the role `spec` makes the
   releases and their tasks from it. A task can name the plan and the section that it implements. The command
   `happiest-funnel roadmap` (and the tool `list_items`) shows each release: the tasks by state, the open blocking
   questions, the tasks of the role `human`.
+- **The order of the work** (question 66). The user sets the order of the releases and the priority of each task:
+  in the terminal, or by an answer in the inbox. A session with the role `spec` makes a release in the state
+  `planned` and tasks in the state `draft`, with a release and a priority. Each other change of the order from this
+  role is a proposal: the service stores it, the inbox shows it, and the answer of the user applies it.
 
 The states of a release:
 
 | State | Meaning | Who |
 |-------|---------|-----|
-| planned | It has tasks, but no session takes them before the earlier releases | The user or `spec` |
-| active | Its tasks are in the order of the work | The user or `spec` |
-| ready | The Definition of Done passes | The service |
+| planned | `next_item` does not give its tasks | A session with the role `spec`, or the user |
+| active | `next_item` gives its ready tasks. Only one release for each target branch is active (question 71) | The user (a `spec` session proposes it) |
+| complete | The Definition of Done passes | The service |
 | released | The user completed the release task | The user |
 
-**Definition of Done** of a release (the service checks it):
+**Definition of Done** of a release (the service checks it, question 67):
 
-- Each task of the release is `done`, or the user moved it to another release.
+- Each task of the release is `done` or `cancelled`. The release task and the tasks that the service makes after
+  the tag do not count.
 - No blocking question of the release is open.
-- The `integration` check passed on the newest commit of the target branch.
+- An `integration` check passed on the commit of the last integration onto the target branch. When the last task
+  of an active release is `done`, the service makes this `check` task. A later integration onto the target branch
+  makes the result invalid.
 - Each task of the role `human` that the release needs is done (for example a test on a phone).
 
-When it passes, the service makes one task of the role `human`: "release 0.38", with the commit ID. The user merges
-the target branch into `main`, makes the tag and the signature, and pushes. The user completes the task with the
-result (the tag). The release is then `released`, and the publish step can run.
+When it passes, the service makes **the release task**: one task of the role `human` ("release 0.38") with the
+commit ID of the check (question 68). The user puts this commit onto the release branch, makes the tag and the
+signature, and pushes. The user completes the task with the result (the tag). The release is then `released`, and
+the publish step can run.
 
-**Release tasks.** A project has a list of tasks that each release needs, as templates: for Magrathea the change of
-`VERSION`, the status in the README, the new upgrade test after the tag. The service makes them when a release
-becomes active (before the tag) or released (after the tag).
+- The user can leave the release task open; the release stays `complete`.
+- A new task, a new blocking question or a new integration puts the release back to `active`. The service then
+  cancels the open release task.
+- **The check of the user** (question 72). The commit ID and the result of the check are reports of sessions. The
+  release task names the commit ID, not only the branch. The user runs the own check before the push; for
+  Magrathea, the pre-push hook runs the full check. A false report thus costs one failed run, not a bad release.
 
-**The cadence.** Magrathea made 49 tags in 14 days. Each release needs the user once (question 68). A project can
-make fewer releases; the funnel does not decide this. If the visits are too many, a command for the laptop of the
-user can do the four steps of a ready release (not planned now).
+**Template tasks of a release.** A project has templates for the tasks that each release needs. For Magrathea: the
+change of `VERSION`, the status in the README, the new upgrade test after the tag. The service makes them when a
+release becomes active (before the tag) or released (after the tag). A task after the tag belongs to the next
+release.
+
+**Work without a release.** `next_item` gives a task of the backlog only while no release is active on its target
+branch. Its commits go to the release branch with the next release. A project without releases uses one milestone
+at a time.
+
+**The cadence.** Magrathea made 49 tags in 14 days. Each release needs one action of the user (question 68). A
+project can make fewer releases; the funnel does not decide this. If the user must do this too frequently, a
+command on the laptop of the user can do the steps of the release task (not planned now).
 
 ## Publishing
 
 `happiest-funnel publish --release <tag>` writes the items of a project as files to its standard output. A session
 (or the user in the terminal) puts them into a directory of the project repository, on the branch
-`happiest/publish-<tag>`, in one commit. The IDs do not change. The export has the tasks and the answered questions
-(the ADRs and the ideas are in the project already, question 51). It leaves out the configuration and each
-item with `private: true`. The directory is a setting of the project. The export has only the state at the
-release, not the history (the user, question 58).
+`happiest/publish-<tag>`, in one commit. The IDs do not change. The export has the release, its tasks and the
+answered questions (the ADRs and the ideas are in the project already, question 51). It leaves out the
+configuration and each item with `private: true`. The directory is a setting of the project. The export has only
+the state at the release, not the history (the user, question 58).
 
 ## The model credential
 
 The user decided (question 50, ADR-0018): the credential of a session is a setting, `subscription` or `api-key`.
 The default is `subscription` for each session: without a role, with a role, started by the user or by the
-dispatcher. The configuration of the user can set `api-key` for a role, and for each of the two ways to start a
-session.
+dispatcher. The configuration can set `api-key` for a role, and for each of the two ways to start a session.
 
 Reason: no document of Anthropic says that this use of the own subscription is against the rules, but no document
 names it (ADR-0018). The setting keeps the other way open.
 
-Today `happiest-proxy` has one model credential for each user. The kind `api-key` is new work. No session needs it
-at the start; it is a part of step F2 of 04, and can come later than the other parts:
+Today `happiest-proxy` has one model credential for each user. With the default settings no session uses the kind
+`api-key`. It is its own step (F2b of 04), not a condition for the first use:
 
 - The credential kind in the entry of a session in the registry of the proxy. The route `/model` selects for each
   session, and sends `x-api-key` for the kind `api-key`.
 - A saved secret `HAPPIEST_ANTHROPIC_API_KEY`. The launcher sets the environment of the pod for the kind.
-- To check: Claude Code in the pod operates with a placeholder for an API key, as it does with the session token.
-- A test with `fake-anthropic`: two sessions with different kinds at the same time.
+- Who started the session: the dispatcher sets `HAPPIEST_FUNNEL_STARTER=dispatcher` with `--env` (to check: spike
+  F0-3). An agent cannot set it (question 69).
+- To check in step F2b: Claude Code in the pod operates with a placeholder for an API key, as it does with the
+  session token.
 
-The model of a role: the launcher sets it in the environment of the pod. The managed settings are one file for all
-roles.
+A role can have its own model. The launcher sets the model in the environment of the pod. The managed settings
+cannot set it, because they are one file for all roles.
 
 ## Interaction with the other parts of happiest
 
-- **A rollout of the daemon pod** (a new workspace, an update) stops the sessions and the service. The state is in
-  git. A session that resumes within the grace time keeps its tasks ("Leases"). The dispatcher sends a
-  message to each session after a rollout.
+- **A rollout of the daemon pod** (a new workspace, an update) stops the sessions, the dispatcher and the service.
+  The state is in git. A session that resumes within the grace time keeps its tasks ("Leases"). The dispatcher
+  sends a message to each session after a rollout.
 - **Limits of the model requests.** The defaults of 02, "Limits" are "no limit". The funnel needs values before the
   first run without the user. `perSession` counts all tasks of a session. At a limit, the proxy refuses the request
-  and the turn ends; the session then holds its task until the lease ends.
-- **The quota.** Some sessions at the same time, the container `funnel` and one more PVC need more of the
-  ResourceQuota of the namespace (07, gap 2).
+  and the turn ends; the dispatcher stops (refer to "The dispatcher").
+- **The quota.** Some sessions at the same time, the containers `funnel` and `dispatcher` and one more PVC need
+  more of the ResourceQuota of the namespace (07, gap 2).
 - **The Nix builder.** All sessions of a user share one builder and one store (question 39). More sessions make
   more builds at the same time.
 - **Deletion** (02, "Deletion"). `happiest-workspace delete` asks the service first; the service refuses while a
@@ -434,30 +553,35 @@ roles.
   (02): the MCP server `funnel` through the proxy; the hooks of Claude Code (the settings and the hook program in
   the sandbox); the worktrees of a workspace.
 - **Monitoring.** Metrics of the service through the proxy: items by state, open questions, the age of the oldest
-  open blocking question, questions and amendments, approved tasks that are not on `main`, hook calls, blocks,
-  stops by the loop guard.
+  open blocking question, questions and amendments, releases by state, hook calls, blocks, stops by the loop
+  guard, starts and failed starts of the dispatcher.
 
 ## Unverified assumptions
 
-Each has a spike in 04 (phase 3).
+Each has a spike in 04 (phase 3), or a check in a step.
 
-| Assumption | Spike |
+| Assumption | Where |
 |------------|-------|
 | The hooks of a settings file run under the adapter: SessionStart context, Stop block, the limit of 8; sub-agents | F0-1 |
 | Claude Code reads the managed settings path in the session pod | F0-2 |
-| A custom backend entry gives a fixed environment variable to the launcher (the role) | F0-3 |
-| `happier session create --backend happiest`, `send`, `wait` and `notify` operate in the daemon pod; a message starts a stopped session again | F0-3 |
+| A backend entry gives a fixed environment variable to the launcher (the role); the ID of a backend entry is readable | F0-3 |
+| `happier session create --backend acpBackend:<ID>` with `--env` and `--permission-mode`, `send`, `wait` and `notify` operate in a container of the daemon pod; such a session gets the saved secrets; it runs a command and a tool of the funnel without a permission request; a message starts a stopped session again | F0-3 |
 | Happier shows a turn that the Stop hook continues in a usable way: the abort, a message of the user during the turn, the files of a worktree | F0-4 |
 | One session can change into a worktree and load its environment for each task; `go test` of Magrathea passes there | F0-5 |
+| Claude Code operates with a placeholder for an API key | Step F2b |
 
 ## Risks
 
 - **Work on a wrong guess.** A late answer can make work useless, also work that is the base of later tasks.
 - **The limit of the subscription.** All sessions use it by default. Some sessions at the same time use the weekly
   limit faster. At the limit, the work stops, unless a role uses `api-key` (no fallback role).
-- **Conflicts** between tasks that run at the same time. The integration branch shows them early; a field
+- **Conflicts** between tasks that run at the same time. The integration shows them early; a field
   `conflicts_with` can come later.
-- **The user is the bottleneck at another place:** the inbox, and the merge to `main`. Measure both (the metrics).
+- **The user is the bottleneck at another place:** the inbox, and the release task. Measure both (the metrics).
+- **No work.** Only one release is active for a target branch. When each of its tasks is parked, the sessions stop
+  until the user answers.
+- **A false report.** A session can report a wrong commit ID or a check that did not pass (question 72).
+- **No person sees the tool calls** of a session that the dispatcher starts (question 70).
 - **Two histories.** Today a decision and its code are in one history. With a state repository they are in two.
 - **A new stream of questions.** Today an agent writes a small technical default into a plan, without a question.
   If each default becomes a question that does not block, the inbox gets more items than today.

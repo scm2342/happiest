@@ -17,12 +17,13 @@ later on the same day:
 
 - One process `happiest-proxy` for each user, in the daemon pod of the user (Go, ADR-0010). It holds the setup
   token and the git credentials of the user.
-- Routes: `/model` (ADR-0011: it replaces the session token with the setup token), `/git/<host>` (git smart HTTP,
+- - Routes: `/model` (ADR-0018, before ADR-0011: it replaces the session token with the setup token), `/git/<host>`
+  (git smart HTTP,
   push filter for `refs/heads/happiest/`), `/mcp/<session>/<port>` (the MCP server of Happier).
 - Each launcher registers its session at the proxy and gets a session token. A session pod has only this token. The
   proxy refuses tokens of sessions that are not registered.
-- This is the proxy that ADR-0011 names. The decision of ADR-0011 (the subscription, no token in the pod) does not
-  change.
+- This is the proxy that ADR-0011 names. The rule "no token in the pod" does not change. ADR-0018 now has the
+  decision about the credential.
 
 ## Consequences
 

@@ -43,4 +43,4 @@ Facts (code.claude.com, "Authentication" and "Agent SDK overview", read 2026-12-
 ## Related ideas
 
 - IDEA-0001 (kagent as the runtime): makes it more difficult. kagent expects an API key.
-- IDEA-0011 (other harnesses and models for a role): prevents it (now ADR-0017).
+- IDEA-0011 (other harnesses and models for a role): prevents it (now ADR-0018).

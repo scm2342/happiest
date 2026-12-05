@@ -7,8 +7,8 @@
 
 ## Idea
 
-Show the open questions of the work funnel (06) as a list in the Happier app, with a push notification for each
-blocking question and an answer with one touch.
+Show the open questions of the work funnel (06) as a list in the Happier app, with an answer by one touch. (The
+dispatcher sends a notification for each blocking question already.)
 
 Possible ways (Happier 0.2.24, read in the source on 2026-12-05):
 

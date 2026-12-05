@@ -1,9 +1,8 @@
 # 05 – Open questions
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
-6 and 9 to 17 on 2026-12-01. Questions 50 to 64 are for the work funnel (06, ADR-0016; 2026-12-05). The user
-answered 38, 39 and 50 to 64 on 2026-12-05. The user answered 65 to 68 (releases and the roadmap) on the
-same day. Open: 46 and 47 (after one month with the build gate).
+6 and 9 to 17 on 2026-12-01. Questions 50 to 72 are for the work funnel (06, ADR-0016; 2026-12-05). The user
+answered 38, 39 and 50 to 72 on 2026-12-05. Open: 46 and 47 (after one month with the build gate).
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -156,7 +155,9 @@ same day. Open: 46 and 47 (after one month with the build gate).
     the work funnel (06) gets all tools by default (`mcpAllowTools = null`). A session with a role gets only a short
     list by default (a second option, default `change_title`). The proxy refuses a call that starts a session with
     the backend of a role, or that sends a message or an answer to a session with a role, from each session. Both
-    lists are settings. Consequences (agent): this changes question 26: a session without a role can start a session
+    lists are settings. Rejected: A and B (the agent features of Happier do not work). Question 69 adds the checks
+    of the proxy. Consequences, added by the agent: the decision of question 26 has a new limit (refer to the note
+    there): a session without a role can start a session
     in another workspace, and the limit is then the account setting `sessionAgentSpawnPolicyV1` of Happier. The tool
     `action_execute` can run each action: the proxy must check its action too, else the tool stays refused. To
     build: 04, phase 2.
@@ -227,7 +228,8 @@ same day. Open: 46 and 47 (after one month with the build gate).
 50. ~~**Which model credential do the sessions of the work funnel use?**~~ (06, "The model credential";
     ADR-0011; question 10)
     The work funnel (06) gives tasks to sessions that have a role. A hook of Claude Code (the Stop hook) gives such
-    a session its next task at the end of a turn, without the user. Later a program (the dispatcher) starts sessions.
+    a session its next task at the end of a turn, without the user. A program (the dispatcher) starts sessions
+    (question 55).
     The user said (2026-12-05): `claude-agent-acp` is acceptable if the rules of Anthropic for the subscription
     permit it. Read on 2026-12-05 (the text, not legal advice):
     - Permitted: the own subscription with the unmodified Claude Code binary (code.claude.com, "Legal and
@@ -248,17 +250,16 @@ same day. Open: 46 and 47 (after one month with the build gate).
       Risk: no answer comes, and then A, B or C is necessary.
     The API key in A and B is new work, and needs a new ADR that supersedes ADR-0011 (06). A replacement of the
     adapter by `claude -p` does not change the question, and Happier needs ACP.
-    Recommendation: D. The steps F1 to F6 of 04 use a stub agent and a small number of attended turns. Thus the
-    answer is necessary only before step F7.
-    **Decision (user, 2026-12-05):** B as the default, and the credential is a setting: the subscription for
-    sessions that the user starts, also when the Stop hook continues them; an API key for sessions that the
-    dispatcher starts. Each role, and each of the two ways to start a session, can use `subscription` or `api-key`;
-    all four options must be possible (ADR-0017, which supersedes ADR-0011; 06, "The model credential"). The user
-    accepts the risk of B.
-    **Changed (user, 2026-12-05, later):** the subscription is the default for all sessions, also for sessions that
-    the dispatcher starts (option C as the default). The setting stays: each role can use an API key. Reason: no
-    document says that this use is against the rules; the texts against it are about other cases (ADR-0018, which
-    supersedes ADR-0017).
+    Recommendation: D. The first steps of 04 use a stub agent and a small number of attended turns. Thus the
+    answer is necessary only before the first use with Magrathea.
+    **Decision (user, 2026-12-05, first answer; superseded):** B as the default, and the credential is a setting
+    (ADR-0017).
+    **Decision (user, 2026-12-05, second answer):** C as the default. The subscription is the default for all
+    sessions, also for sessions that the dispatcher starts. The credential stays a setting: each role, and each of
+    the two ways to start a session, can use `subscription` or `api-key` (ADR-0018, which supersedes ADR-0017; 06,
+    "The model credential"). The user accepts the risk of C. Reason: no document says that this use is against the
+    rules; the texts against it are about other cases. Rejected: A (API cost for all work of the funnel), B as the
+    default, D (the work does not wait for an answer of Anthropic).
 51. ~~**Where are the ADRs and the ideas of a project that the funnel manages?**~~ (06, "Work items"; 07)
     The funnel specification (06) puts ADRs and ideas into the state repository of the service, and copies them
     into the project at a release. Magrathea and happiest have them in the project repository, in one history with
@@ -332,10 +333,10 @@ same day. Open: 46 and 47 (after one month with the build gate).
       user; question 50.
     Recommendation: A first (as v1 of the funnel specification), then B after spike F0-3 and the answer to
     question 50.
-    **Decision (user, 2026-12-05):** B from the start. The dispatcher starts the sessions and starts them again; the
-    user can also start a session. Its sessions use the subscription by default (ADR-0018; first an API key,
-    ADR-0017). Consequence (agent): spike F0-3 and the dispatcher come before the hooks in 04. Rejected: only the
-    user (no work after a stop, no notification).
+    **Decision (user, 2026-12-05):** B. The first version has the dispatcher. It starts the sessions and starts
+    them again. The user can also start a session. Rejected: only the user (no work after a stop, no
+    notification). The credential of these sessions is the subject of question 50. Consequence, added by the agent:
+    spike F0-3 and the dispatcher (step F3) come before the hooks (step F4) in 04.
 56. ~~**A second harness or another model for the verifier?**~~ (IDEA-0011; ADR-0011; question 4)
     - A. Later. The verifier is Claude Code with its own brief and, if the user wants, another model of Anthropic.
       Risk: the model that wrote the code also verifies it, and can make the same error; the work stops at the
@@ -489,3 +490,51 @@ same day. Open: 46 and 47 (after one month with the build gate).
     **Decision (user, 2026-12-05):** A. One task of the user for each release: the merge, the tag, the signature and
     the push together. A command for the laptop can come later, when the visits are too many. Rejected: separate
     tasks for the merge and the release.
+69. ~~**How does the proxy keep an agent from a role, when a session without a role has all MCP tools of
+    Happier?**~~ (06, "How a session reaches the service"; 02, "MCP"; questions 38 and 26)
+    Found on 2026-12-05 in the source of Happier 0.2.24 (not run): the tool that starts a session takes environment
+    variables of the caller. The launcher reads the role of the work funnel, and other values that it trusts, from
+    its environment. Other tools start an agent with a backend, or control another session.
+    - A. A table in the proxy: each tool of Happier with a class and a check. The proxy removes the environment
+      variables of the caller, permits only a backend without a role as the target, and refuses a tool that is not
+      in the table. Risk: a new tool of Happier does not operate until it is in the table; "all tools" of question
+      38 becomes "all tools of the table".
+    - B. As A, and the role does not come from an environment variable: the dispatcher tells the service about
+      each session before the start, and a session of the user gets its role by a command in the terminal. Risk:
+      one more step for the user.
+    - C. Back to the short list of question 38, option A. Risk: the agent features of Happier do not work.
+    Recommendation: A.
+    **Decision (user, 2026-12-05):** A. Rejected: the role by a ticket (more steps), the short list.
+70. ~~**Which permission mode has a session that the dispatcher starts?**~~ (06, "The dispatcher")
+    A session without the user waits at its first permission request (a command, a change of a file, a tool) and
+    holds its task.
+    - A. The mode of Happier that approves each request, for the worker roles, as a setting of each role. The
+      boundaries are the sandbox, the proxy and the list of tools of the role. Risk: no person sees a tool call of
+      these sessions.
+    - B. The default mode, and a notification for each request. Risk: the work stops at almost each step.
+    - C. A list of permitted tools for each role; each other call waits for the user. Risk: more configuration;
+      the sessions stop at each call that is not on the list.
+    Recommendation: A.
+    **Decision (user, 2026-12-05):** A. Rejected: the default mode, a list for each role.
+71. ~~**How does a release get only its own work?**~~ (06, "Releases and the roadmap"; question 65)
+    All approved work goes onto one integration branch. When each task of the current release is claimed or parked,
+    a session takes a task of a later release. The commit of release 0.38 then has work of release 0.39.
+    - A. While a release is active, the sessions get no task of a later release or of the backlog for the same
+      target branch. Risk: the sessions have no work when each task of the active release waits for an answer.
+    - B. One branch for each active release; only its tasks go there. Risk: the branches become different; more
+      merges and conflicts.
+    - C. Accept it: a release has all work that is on the branch. Risk: a release has work that the user planned
+      for later.
+    Recommendation: A.
+    **Decision (user, 2026-12-05):** A. Rejected: a branch for each release, mixed releases.
+72. ~~**Who says that the full check of a release passed?**~~ (06, "Releases and the roadmap"; question 61)
+    The service mounts no workspace (question 61). Thus the result of a check and each commit ID are reports of
+    agent sessions.
+    - A. A session with the role `verifier` runs the check and reports the commit and the result; not the session
+      that did the last integration. The task of the user for the release names the commit ID. The user runs the
+      own check before the push (the pre-push hook of Magrathea runs the full check). Risk: a false report costs
+      one failed run of the user.
+    - B. A job outside the sessions runs the check on the commit, through the build gate, and the service reads
+      its result. Risk: new parts, after the build gate.
+    Recommendation: A.
+    **Decision (user, 2026-12-05):** A. Rejected for now: a job outside the sessions.

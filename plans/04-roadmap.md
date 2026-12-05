@@ -81,19 +81,29 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
   2. nixbuild.net as the first machine. On dc1 (the user): the account, the Secret or the saved secret, magrathea
      in `buildWorkspaces`, one full check of magrathea (time and CPU hours).
   3. After one month: questions 46 and 47, and again 48 (all builds out of gVisor).
-  4. The MCP tools of Happier (question 38, user 2026-12-05): the default of `mcpAllowTools` becomes all tools; the
-     check of the action of `action_execute`. The list for sessions with a role and the refusal of calls to role
-     sessions come with step F2 of phase 3. Change the README and the VM test `k3s` with it.
-  5. A spike for question 39: the sandbox of Nix in the builder under gVisor (user namespaces). Then a decision
-     between option C and option D of question 39.
+
+- Planned 2026-12-05 (questions 38 and 69): the MCP tools of Happier (02, "MCP").
+  - The proxy gets a table of the tools of the pinned Happier, with a class and a check for each tool. It refuses a
+    tool that is not in the table.
+  - The proxy removes the environment variables of the caller from a call that starts a session or an agent, and
+    permits only a backend on a list of the manifest.
+  - A session without a role then gets all tools of the table (`mcpAllowTools = null`).
+  - A test compares the table with `tools/list` of the pinned Happier: a new tool of Happier fails the check.
+  - Change the README and the VM test `k3s` with it. The list for sessions with a role comes with step F2 of
+    phase 3.
+- Planned 2026-12-05 (question 39): a spike for the sandbox of Nix in the builder under gVisor (user namespaces).
+  Then the user decides between option C and option D of question 39.
 
 ## Phase 3 – Work funnel (06, ADR-0016)
 
 Planned 2026-12-05. The first project is Magrathea (07). "M1" to "M7" are the milestones of the funnel specification
-(06). M0 (one ADR for each decision) is not taken: ADR-0016 is the one ADR (06). M7 is not taken as it is: the
-`.envrc` of the workspace and the saved secrets replace a part of it (02); the runners, the images of users, the
-credential store and the grants are not taken (questions 59 and 60; IDEA-0012, IDEA-0014). The funnel specification
-moves its own roadmap into the funnel at M3; happiest does not (06).
+(06).
+
+- This plan does not take M0 (one ADR for each decision): ADR-0016 is the one ADR (06).
+- This plan takes only a part of M7. The `.envrc` of the workspace and the saved secrets do the work of the
+  environments (02). The plan does not take the runners, the images of users, the credential store and the grants
+  (questions 59 and 60; IDEA-0012, IDEA-0014).
+- The funnel specification moves its own roadmap into the funnel at M3; happiest does not (06).
 
 Spikes:
 
@@ -101,56 +111,76 @@ Spikes:
 |------|---------|--------|
 | F0-1 | Hooks under the adapter, on the host (as `smoke-host`; uses Claude turns): a SessionStart hook gives a word as context; a Stop hook blocks once, then always (count the continuations, read `stop_hook_active`); Claude asks a question in the text (no tool `AskUserQuestion`); a turn with sub-agents (the Agent tool) and the Stop hook | Open |
 | F0-2 | The same hooks from the managed settings path in the session image (VM test `k3s` or dc1) | Open |
-| F0-3 | In the daemon pod: a backend entry with a fixed environment variable reaches the launcher; `happier session create --backend happiest --path … --tag … --prompt …`, `send`, `wait`, `notify`; a message to a stopped session starts a new pod with `session/load` | Open |
+| F0-3 | In a container of the daemon pod: the ID of a backend entry; a backend entry with a fixed environment variable reaches the launcher; `happier session create --backend acpBackend:<ID> --path … --tag … --env … --permission-mode … --prompt …`, `send`, `wait`, `notify`; such a session gets the saved secrets, and runs a command without a permission request; a message to a stopped session starts a new pod with `session/load` | Open |
 | F0-4 | On dc1 (the user): how the app shows a turn that the Stop hook continues; the abort; a message during the turn; the files of a worktree | Open |
 | F0-5 | One session, two worktrees of Magrathea in sequence: `happiest-env-load` in each worktree, then `go test` | Open |
 
-Steps. F1 does not depend on the spikes. F2 and F3 need F0-3 (the role, the Happier CLI). If F0-3 fails, the user
-starts the sessions (option A of question 55) until another way exists.
+Steps. F1 does not depend on the spikes. F2 (the role) and F3 need F0-3. F4 needs F0-1 and F0-2. F6 needs F0-5.
+The exit needs F0-4. If F0-3 fails, the dispatcher has no way to start a session: stop, and ask the user (a new
+question in 05).
 
-- F1 (M1): the core of `happiest-funnel`: the store with one commit for each operation, the item types `task` and
-  `question`, each transition of the table of 06, the Definition of Ready, leases, the role `human`, the field
-  `owner`, aliases, the ID formats of a project; releases, the order of the work and the Definition of Done of a
-  release (06, "Releases and the roadmap"); the CLI (`create`, `list`, `mark-ready`, `inbox`, `answer`).
-  Accept: a test for each transition and for each refused transition; one commit for each operation with the
-  session in the trailer; a lease ends; each item has an owner.
-- F2 (M2): the MCP server; the routes `/funnel/mcp` and `/funnel/hook` of the proxy; the role from the launcher;
-  the container `funnel`, its socket and its PVC in the manifest; the `may` lists; the lease follows the
-  registration of the session; the credential kind `api-key` in the proxy (ADR-0018; no session needs it at the
-  start); the list of Happier
-  tools for sessions with a role, and the refusal of calls to role backends and role sessions (question 38).
-  Accept (VM test `k3s`, a stub agent): two roles claim, ask, submit with a commit ID, approve; a blocking `ask`
-  parks the first task and gives the second; a session without a role gets no server; the service refuses a tool
-  outside `may`; a session that sends its own identity headers does not change its role; the route `/mcp` does not
-  reach the service; no session pod can mount the state; a session cannot start a session with a role backend or
-  send a message to a session with a role; two sessions with different credential kinds at the same
-  time (`fake-anthropic`).
-- F3: the dispatcher (question 55: from the start; its sessions use the subscription by default, ADR-0018): it starts a
-  session for a role when a task is ready, sends a message to a stopped session, and runs `happier notify` for a
-  blocking question; a limit of sessions for each role. After F0-3.
-  Accept: a task that becomes ready starts a session without the user; a parked task that gets its answer continues
-  without the user; no session starts without a credential of the configured kind.
+- F1 (M1): the core of `happiest-funnel`.
+  - The store: one commit for each operation, with the session in the trailer. The configuration of a project
+    (`init`, `config set`).
+  - The item types `task`, `question` and `release`. Each transition of the table of 06. The Definition of Ready.
+  - Leases and review leases, the role `human`, the field `owner`, aliases, the ID formats of a project.
+  - `next_item`: the order of the work and its limits (06, "Which task `next_item` gives").
+  - Releases: the states, the Definition of Done, the release task, the template tasks, proposals.
+  - The CLI: `init`, `config`, `create`, `list`, `mark-ready`, `inbox`, `answer`, `complete`, `cancel`, `roadmap`.
+  - Accept: a test for each transition and for each refused transition.
+  - Accept: one commit for each operation; a lease ends; each item has an owner.
+  - Accept: `next_item` gives the tasks in the order release, priority, age; no task of a later release while a
+    release is active on the same target branch.
+  - Accept: a release becomes `complete` only when each point of the Definition of Done is true; the service then
+    makes one release task; `complete` with a result sets `released`; a new integration sets `active` again.
+  - Accept: a session with the role `spec` cannot change the order of the work; its change is a proposal.
+- F2 (M2): the service in the cluster.
+  - The MCP server; the routes `/funnel/mcp` and `/funnel/hook` of the proxy; the two sockets of the service.
+  - The role from the launcher. The container `funnel` and its PVC in the manifest. The `may` lists.
+  - The proxy tells the service about each registration; the service gets the list again after a restart.
+  - The list of tools of Happier for a session with a role (02, "MCP").
+  - Accept (VM test `k3s`, a stub agent): two roles claim, ask, submit with a commit ID, approve, integrate.
+  - Accept: a blocking `ask` parks the first task and gives the second.
+  - Accept: a session without a role gets no server; the service refuses a tool outside `may`.
+  - Accept: a session that sends its own identity headers does not change its role; the route `/mcp` does not reach
+    the service; no session pod can mount the state.
+  - Accept: a session cannot start a session with a role backend, cannot give a role through an environment
+    variable, and cannot send a message to a session with a role.
+  - Accept: the proxy restarts, and each lease gets the grace time.
+- F2b: the credential kind `api-key` (ADR-0018). Not necessary for the exit of this phase.
+  - The kind in the registration; `x-api-key` in the route `/model`; the saved secret; the environment of the pod.
+  - Check: Claude Code operates with a placeholder for an API key.
+  - Accept: two sessions with different credential kinds at the same time (`fake-anthropic`).
+- F3: the dispatcher (questions 55 and 70). After F0-3.
+  - The container `dispatcher`; the events of the service; the start rule with `max_sessions`; the permission mode
+    of a role; messages to stopped sessions; `happier notify`; failed starts.
+  - Accept: a task that becomes ready starts a session without the user.
+  - Accept: a parked task that gets its answer continues without the user.
+  - Accept: after a restart of the daemon pod, the dispatcher starts a session without the user.
+  - Accept: after 2 failed starts for a role, the dispatcher stops for this role and sends one notification.
 - F4 (M3): `happiest-funnel-hook` and the managed settings in the session image; the loop guard;
   `tasks_per_session`. After F0-1 and F0-2.
-  Accept: a session does two tasks in sequence without a message; a session without a role stops as today; the
-  session stops when the proxy does not answer.
-- F5 (M4): the inbox: the role `inbox` with a batch of answers, the terminal.
-  Accept: the answer to the last open blocking question puts its task to `ready` in one second; an answer against a
-  guess flags the task for the verifier, or makes a finding; 35 answers need not more than 40 minutes.
-- F6 (M5, without the second harness): the worktree and the environment of a task (after F0-5), the integration
-  (question 53), the role `verifier`.
-  Accept: the verifier rejects a task with findings, and the implementer takes it again; a conflict at the
-  integration sends the task back.
-- F7: Magrathea (07): the gaps 1 to 3 and 7 to 10, the workspace, the configuration of the project, the changes in
+  - Accept: a session does two tasks in sequence without a message.
+  - Accept: a session without a role stops as today; the session stops when the proxy does not answer.
+- F5 (M4): the inbox: the role `inbox` and the terminal.
+  - A batch of answers; proposals for the order of the work; amendments; tasks of the role `human` with a result.
+  - Accept: the answer to the last open blocking question puts its task to `ready` in one second.
+  - Accept: an answer against a guess flags the task for the verifier, or makes a finding.
+  - Accept: 35 answers need not more than 40 minutes.
+- F6 (M5, without the second harness): the worktree and the environment of a task (07, gap 7; `.worktrees` in the
+  ignore list of Syncthing); the integration (question 53); the role `verifier`; `check` tasks. After F0-5.
+  - Accept: the verifier rejects a task with findings, and the implementer takes it again.
+  - Accept: a conflict at the integration sends the task back.
+- F7: Magrathea (07): the gaps 1 to 3 and 8 to 10, the workspace, the configuration of the project, the changes in
   the Magrathea repository (question 63). Needs the build gate of phase 2, and values for the limits of the model
   requests (06).
-  Accept: the exit test of 07.
+  - Accept: the exit test of 07.
 - F8 (M6): the publish step (question 58).
-  Accept: a branch `happiest/publish-<tag>` with the items, the IDs not changed, no configuration, no private item.
+  - Accept: a branch `happiest/publish-<tag>` with the items, the IDs not changed, no configuration, no private
+    item.
 
-Exit: the exit test of 07 passes on dc1. A run of two hours needs no "continue" and no start of a session by the
-user. ADR-0016 can then become Accepted, if the user has
-answered its questions (ADR-0016).
+Exit: the spikes F0-1 to F0-5 pass, and the exit test of 07 passes on dc1. A run of two hours needs no "continue"
+and no start of a session by the user. ADR-0016 can then become Accepted.
 
 ## Phase 4 – kagent (when IDEA-0001 is promoted)
 

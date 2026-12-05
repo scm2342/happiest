@@ -4,9 +4,9 @@ Status: **draft** (2026-12-05). Magrathea (`~/temp/magrathea`, a management syst
 project that the user wants to develop with happiest and the work funnel (06). This document lists what Magrathea
 needs, what happiest gives, and the gaps.
 
-The facts are from a read of both repositories on 2026-12-05. Nothing was built or run. The numbers are from
-`origin/main` of Magrathea, commit `461cb731` (2026-12-05; `VERSION` 0.37.0, not released; the last tag is
-`v0.36.0`). The numbers change each day: the VM tests grew from 39 to 50 in three days.
+The facts are from a read of both repositories on 2026-12-05. The agent did not build or run a part of Magrathea. The
+numbers are from `origin/main` of Magrathea, commit `461cb731` (2026-12-05; `VERSION` 0.37.0, not released; the last
+tag is `v0.36.0`). The numbers change each day: the VM tests grew from 39 to 50 in three days.
 
 ## Scope
 
@@ -72,8 +72,8 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
    share it.
 5. **Uploads.** Without `builders-use-substitutes`, the builder uploads each closure to the build machine, also the
    Android SDK and the images of the other distributions. Set it in the entry of the gate.
-6. **Long runs.** A session has no time limit in the code. This is correct for the funnel. 02 named
-   `activeDeadlineSeconds` and a reaper for old pods; corrected on 2026-12-05.
+6. **Long runs.** No gap. A session pod has no time limit (`activeDeadlineSeconds` is not set; 02, "Session
+   pod"). A session of the funnel can thus run for hours.
 7. **The environment of a worktree.** The session loads the environment of its start directory once. In a new
    worktree the link `third_party/nebula` is not there: `go build` fails. The devshell commands are those of the
    start directory, not of the task branch. Fix: 06, "Code" (`happiest-env-load` in the worktree for each task);
@@ -98,7 +98,9 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
     (`aarch64-darwin`) and as a test host over SSH. The build gate has only machines for `kvm`, and a session has
     no SSH. happiest has no place for this now. The user decided: not now (question 64).
 
-Gaps 1 to 3 and 7 to 10 go to step F7 of 04. Gaps 4 and 5 go to the build gate (04, phase 2).
+Gap 7 and the entry `.worktrees` of gap 3 go to step F6 of 04. Gaps 1, 2, the other parts of 3, and 8 to 10 go to
+step F7. Gaps 4 and 5 go to the build gate (04, phase 2). Gap 6 needs no work. Gap 11 changes gap 1 when Magrathea
+moves to GitHub. Gap 12 has no step (question 64).
 
 ## The process of Magrathea today
 
@@ -137,6 +139,7 @@ Rules of its AGENTS.md that become a mechanism (06):
 | "A bug fix includes a failing test first" | A check of the verifier |
 | "Agents do not push to `main`, tag or sign" | The push filter of the proxy (question 37); tasks of the role `human` |
 | Sessions in parallel on `main` | Leases, one worktree for each task, the integration branch |
+| The roadmap as phases and release sections of a file | Releases as items, with an order and a Definition of Done |
 
 "Decide small technical defaults yourself, and tell the user" can become a question that does not block. This
 makes a new stream of questions (06, "Risks").
@@ -154,11 +157,13 @@ commit, Conventional Commits, "do not weaken the sandbox".
 - **Registers.** Each fix of a finding changes one line of plan 30 today. On task branches these lines cause a
   conflict at almost each integration. The state of a finding and the answer to a question must be state of the
   service (the user, question 63).
-- **Releases.** Gap 8, and 06, "Releases and the roadmap": a release is an item with a Definition of Done; the
-  last steps (the merge, the tag, the signature, the push) are one task of the role `human`. The release tasks of
-  Magrathea (`VERSION`, the README status, the upgrade test) are templates of the project.
+- **Releases.** Gap 8, and 06, "Releases and the roadmap": a release is an item with a Definition of Done. The
+  last steps (the release branch, the tag, the signature, the push) are one task of the role `human`, the release
+  task. The tasks that each release of Magrathea needs (`VERSION`, the README status, the upgrade test) are
+  template tasks of the project. With 49 tags in 14 days, the user gets some release tasks each day.
 - **Old IDs** ("question 271", `S-47`) are in some hundred commit messages, in code and in test names. They stay
-  valid as aliases; new numbers continue after the old ones.
+  the names of entries in the history files. An item gets an alias only when an old entry is imported. New numbers
+  continue after the old ones.
 - **`doc/` of Magrathea must not refer to plans, ADRs or questions.** The publish step writes to a directory that
   the project sets, not into `doc/`.
 
@@ -177,17 +182,28 @@ This changes the process of another project. The user agreed (question 63, 2026-
 ## The first use (04, step F7)
 
 1. A workspace `magrathea` with the sizes of gap 2, on the list `buildWorkspaces`.
-2. The configuration of the project in the state repository: the roles, the ID formats, the checks of 06, the
-   integration method (rebase), the directory for the publish step.
-3. The changes in the Magrathea repository (above).
-4. No import of the old registers at first. The 390 questions and the 195 findings stay in their files as history.
-   A session with the role `spec` writes the open work (the next plan steps) as tasks.
-5. Exit test:
+2. The backend entries of the roles in Happier, and the configuration of the project (06, "Configuration"): the
+   roles with their backend IDs and limits, the ID formats, the checks of 06, the integration method (rebase), the
+   subjects that make a question blocking, the template tasks of a release, the directory for the publish step.
+3. The limits of the model requests in the manifest (02, "Limits"). The credential kind stays `subscription`
+   (ADR-0018).
+4. The changes in the Magrathea repository (above).
+5. No import of the old registers at first. The 390 questions and the 195 findings stay in their files as history.
+   Exception: the open question and the open findings become items, with the old ID as an alias.
+6. A session with the role `spec` makes the next release and the open work (the next plan steps) as tasks of this
+   release. The user makes the release active.
+7. Exit test:
+   - The dispatcher starts the implementer and the verifier sessions; the user starts none.
    - One implementer session completes two tasks in sequence without a message of the user.
    - A blocking question parks the first task, and the session takes the second task.
+   - The user gets a notification, and answers in a session with the role `inbox`. The parked task continues
+     without a message of the user.
    - A verifier session rejects one task with a finding, and the implementer takes the task again.
    - The `submit` check of one task is a named VM test through the build gate.
    - One task changes code and `doc/`, and the checks `tested-records` and `gen-up-to-date` pass.
    - Two tasks that change the same file reach the integration branch.
+   - A finding and an answer are items of the service; no task branch changes plan 30 or the questions file.
    - One full `check` runs as an `integration` task; record the time and the CPU hours.
    - One review round with sub-agents makes findings as tasks.
+   - One release goes from `active` to `complete` by its Definition of Done. The user completes the release task
+     with the tag. The template tasks of the release exist.

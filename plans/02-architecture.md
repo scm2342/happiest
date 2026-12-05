@@ -76,7 +76,7 @@ current one, and pods that no launcher holds. A session pod has no maximum age.
 | Runtime | `runtimeClassName: gvisor` | Its own kernel boundary (01, goal 1) |
 | Security | Pod Security `restricted`; non-root; read-only root; all capabilities dropped | Platform default |
 | Service account | `happier-session`, `automountServiceAccountToken: false` | No token for the k8s API |
-| Model credential | `CLAUDE_CODE_OAUTH_TOKEN` = the session token; the proxy puts in the setup token | ADR-0011 (R8) |
+| Model credential | `CLAUDE_CODE_OAUTH_TOKEN` = the session token; the proxy puts in the setup token | ADR-0018 (R8) |
 | Model | `ANTHROPIC_BASE_URL=http://<daemon pod IP>:7001/model` (`happiest-proxy`) | No key in the sandbox |
 | Process | `acp-bridge` (Go, TCP :7000 to stdio) starts `claude-agent-acp` for one connection | The adapter speaks only stdio |
 | Image | `image-session`: `acp-bridge`, `claude-agent-acp` 0.112.0 (`nix/adapter`, lock file), bash, coreutils, git, ripgrep, curl, jq | `nix/images.nix` |
@@ -99,7 +99,7 @@ One process for each user, in the daemon pod (Go, ADR-0010). It holds all creden
 Happier credential. Each request of a session pod carries the session token (as the bearer token, or in the git
 credential); the proxy refuses a token of a session that is not registered. Routes:
 
-- `/model/…` (ADR-0011): to `https://api.anthropic.com`. Claude Code in the session pod has
+- `/model/…` (ADR-0018): to `https://api.anthropic.com`. Claude Code in the session pod has
   `ANTHROPIC_BASE_URL=http://<daemon pod IP>:7001/model` and its session token as `CLAUDE_CODE_OAUTH_TOKEN`. The proxy
   checks the session token, replaces it with the setup token, and removes `x-api-key`. It reads the setup token from
   the file of the Secret `claude-oauth-<user>` (mounted only into the container `proxy`, mode 0440 for the group
@@ -207,15 +207,26 @@ This command is in the daemon image only. Thus the launcher replaces this server
 the proxy route. Other stdio MCP servers stay as they are and run in the session pod.
 
 The proxy permits only the MCP tools of a list (manifest option `mcpAllowTools`, default `change_title`; built on
-2026-12-03). The user decided on 2026-12-05 (question 38), not built yet:
+2026-12-03). The user decided on 2026-12-05 (questions 38 and 69), not built yet:
 
-- A session without a role of the work funnel (06) gets all tools by default (`mcpAllowTools = null`). The limit
-  for the directory of a new session is then the account setting `sessionAgentSpawnPolicyV1` of Happier.
+- The proxy has a table of the MCP tools of the pinned Happier. Each tool has a class and a check:
+
+  | Class | Examples | Check of the proxy |
+  |-------|----------|--------------------|
+  | Only the own session | `change_title`, `session_status_get` without a target | None |
+  | Reads another session | `session_transcript_get`, `session_list` | The target is not a session with a role |
+  | Starts a session or an agent | `session_spawn_new`, `execution_run_start`, `review_start`, `subagents_delegate_start` | Exactly one target field, and its backend is on the list `mcpSpawnBackends` of the manifest (no backend of a role); the proxy removes the environment variables, the profile and the runtime fields of the caller |
+  | Controls another session | `session_message_send`, `session_permission_respond`, `session_user_action_answer`, `session_stop`, `session_permission_mode_set` | A full session ID as the target, and the target never had a role (the proxy asks `happiest-funnel`); no prefix, no tag |
+  | Runs an action | `action_execute`, `execution_run_action` | The action has the same checks as its tool; until this is built, refused |
+  | Changes the default target | `session_target_primary_set`, `session_target_tracked_set` | Refused |
+
+- A tool that is not in the table is refused. A test compares the table with `tools/list` of the pinned Happier:
+  an update of Happier with a new tool fails the check until the tool has a class.
+- Reason for the removal of the environment variables: the launcher reads values that it trusts from its
+  environment (the user, the role of the work funnel, the Claude token). A caller must not set them.
+- A session without a role of the work funnel (06) gets all tools of the table by default (`mcpAllowTools = null`).
+  The limit for the directory of a new session is then the account setting `sessionAgentSpawnPolicyV1` of Happier.
 - A session with a role gets a short list by default (a second option, default `change_title`).
-- For each session, the proxy refuses a call that starts a session with the backend of a role, and a call that
-  sends a message or an answer to a session with a role. Else an implementer can start or control a verifier.
-- `action_execute` can run each action of Happier. The proxy checks the action of the call; until this check is
-  built, the tool stays refused.
 - Both lists are settings of the manifest.
 
 Other tools of the MCP server of Happier reach outside the session: start a session in any directory, send a
@@ -479,16 +490,21 @@ the time in the queue).
 
 ## Work funnel (planned, 06, ADR-0016)
 
-Planned 2026-12-05, not built. The design is in 06; the user answered questions 50 to 64 (05). The parts that change
-this document when they are built:
+Planned 2026-12-05, not built. The design is in 06; the user answered questions 38, 39 and 50 to 72 (05). The parts
+that change this document when they are built:
 
-- **Daemon pod:** a container `funnel` (`happiest-funnel`), with a Unix socket in `/run/happiest` and the PVC
-  `happiest-funnel-<user>` (a fourth volume of the user). It mounts no workspace: `happiest-workspace new` does not
-  change for it. The container and the PVC count for the ResourceQuota.
+- **Daemon pod:** two new containers. `funnel` runs `happiest-funnel`, with two Unix sockets in `/run/happiest` and
+  the PVC `happiest-funnel-<user>` (a fourth volume of the user). It mounts no workspace: `happiest-workspace new`
+  does not change for it. `dispatcher` runs `happiest-funnel dispatch`, with the image of the daemon and the home
+  volume of Happier. The containers and the PVC count for the ResourceQuota.
+- **Dispatcher:** it uses the Happier CLI and the Happier credential to start sessions and to send messages; a
+  limit of sessions for each role; the permission mode of a role (06, "The dispatcher"; questions 55 and 70).
 - **Launcher:** it reads `HAPPIEST_FUNNEL_ROLE` from its environment, gives the role to the proxy with the
-  registration, and adds the MCP server `funnel` to `session/new` and `session/load` for a session with a role.
+  registration, and adds the MCP server `funnel` to `session/new` and `session/load` for a session with a role. It
+  sets the model of a role, and later the environment for the credential kind.
 - **Proxy:** the routes `/funnel/mcp` and `/funnel/hook/<event>`; it sets the identity headers from the registry;
-  it tells the service when a session goes away.
+  it tells the service about each registration and each removal; the list of Happier tools for a session with a
+  role (section "MCP"); later the credential kind `api-key` in the route `/model` (ADR-0018).
 - **Session image:** the program `happiest-funnel-hook` and `/etc/claude-code/managed-settings.json` with the hooks
   SessionStart and Stop. The `settings.json` of the user is still not copied (section "Claude configuration").
 - **Admission policy** `happiest-session-pods`: no change; the PVC of the funnel stays off its list.
@@ -658,7 +674,7 @@ As agentbot:
   session image). All documents are JSON. No Secret objects, `imagePullPolicy: Never`.
 - `~/nixos-config`: `modules/nixos/k3s-addons/files/happiest.nix` (the input `happiest`) and the `requires`
   entry `happiest = [ "gvisor" ]`. happiest does not use the agent gateway of dc1: the credentials are personal
-  (ADR-0011, question 17), and the gateway cannot filter push refs.
+  (ADR-0018, question 17), and the gateway cannot filter push refs.
 - Secrets out of band, for each user, in the namespace `happiest-<user>`: the Happier credential, the setup token, the
   git credentials.
 
@@ -690,7 +706,7 @@ The procedure:
 |-------------------------------------|-------------------|
 | ACP to the sandbox | No. A2A only; an ACP to A2A adapter in the `kagent` runtime |
 | The model through `happiest-proxy`, no key in the sandbox | Probably (a base URL in the model configuration); to check |
-| The subscription (setup token, bearer) instead of an API key | No: the harness takes an API key; a proxy must turn it into the bearer token (ADR-0011) |
+| The subscription (setup token, bearer) instead of an API key | No for the kind `subscription`: the harness takes an API key; a proxy must turn it into the bearer token. Yes for the kind `api-key` (ADR-0018, planned) |
 | Workspace on a volume | Yes, `/data/workspace` |
 | Claude configuration of a session on a volume (resume) | Its own session store; to check |
 | The MCP server of Happier through `happiest-proxy` | Unknown |

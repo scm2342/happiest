@@ -29,7 +29,7 @@ nono wrapper, refer to `~/nixos/home/happier.nix`). nono uses Landlock on the ke
 - A new frontend or a new relay. Happier gives them.
 - A cluster of many nodes. dc1 has one node (02, "Storage").
 - kagent now. The design keeps the way open (ADR-0009, IDEA-0001).
-- Agents other than Claude Code, until the user changes this (ADR-0011). Later, other agents are possible.
+- Agents other than Claude Code, until the user changes this (ADR-0018). Later, other agents are possible.
 
 ## Requirements
 
