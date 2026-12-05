@@ -18,9 +18,10 @@ policy (ADR-0014), the Claude token from a Happier saved secret, the portal (Key
 through the proxy, environments (`.envrc`, a Nix builder for each user), metrics; phase 2 of plan 04: workspaces
 (one PVC each, `happiest-workspace`), the list of MCP tools, the Claude configuration, limits, `update-adapter`.
 Syncthing (`happiest-sync`). Next: deletion (questions 40 to 42) and the build gate (IDEA-0010), the test on dc1,
-questions 38 and 39. Planned (2026-12-05): the work funnel (plan 06, ADR-0016 Proposed, phase 3 of plan 04):
-work items, roles and questions that do not block a session; the first project is Magrathea (plan 07); questions
-50 to 64 are decided (2026-12-05; ADR-0017 supersedes ADR-0011). Open questions: 38, 46 and 47.
+the new default of the MCP tools (question 38), the spike for question 39. Planned (2026-12-05): the work funnel
+(plan 06, ADR-0016 Proposed, phase 3 of plan 04): work items, roles and questions that do not block a session; the
+first project is Magrathea (plan 07); questions 50 to 64 are decided (2026-12-05; ADR-0017 supersedes ADR-0011).
+Open questions: 46 and 47.
 - For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
   `~/nixos-config` (the user).
 

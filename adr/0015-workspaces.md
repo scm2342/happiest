@@ -49,7 +49,9 @@ only for the providers of Happier (Claude, OpenCode, Codex), not for a custom AC
   copy; the user must merge it.
 - Risk (checked on 2026-12-03, Happier 0.2.24): the MCP server of Happier has no file tools, but tools that start
   a session in any directory, send a prompt to another session, and read other sessions. happiest-proxy now
-  permits only `change_title` (02, "MCP"; question 38).
+  permits only `change_title` (02, "MCP"). The user decided on 2026-12-05 (question 38): all tools for a session
+  without a role of the work funnel, as a setting. Such a session can then start a session in another workspace;
+  the limit is the account setting of Happier for the directories. Decision 3 stays for the mounts of a pod.
 - Risk: the Nix builder of a user runs the builds of all workspaces and sees them (question 39).
 - Risk: the trash needs a job with rights on the PVs of the cluster (they are not in a namespace). An admission
   policy limits it to the released workspace volumes of happiest, and to the reclaim policy.

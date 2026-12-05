@@ -206,8 +206,19 @@ Happier gives its own MCP server as a stdio command: `node …/happyMcpStdioBrid
 This command is in the daemon image only. Thus the launcher replaces this server with an HTTP server with the URL of
 the proxy route. Other stdio MCP servers stay as they are and run in the session pod.
 
-The proxy permits only the MCP tools of a list (manifest option `mcpAllowTools`, default `change_title`; question
-38). Other tools of the MCP server of Happier reach outside the session: start a session in any directory, send a
+The proxy permits only the MCP tools of a list (manifest option `mcpAllowTools`, default `change_title`; built on
+2026-12-03). The user decided on 2026-12-05 (question 38), not built yet:
+
+- A session without a role of the work funnel (06) gets all tools by default (`mcpAllowTools = null`). The limit
+  for the directory of a new session is then the account setting `sessionAgentSpawnPolicyV1` of Happier.
+- A session with a role gets a short list by default (a second option, default `change_title`).
+- For each session, the proxy refuses a call that starts a session with the backend of a role, and a call that
+  sends a message or an answer to a session with a role. Else an implementer can start or control a verifier.
+- `action_execute` can run each action of Happier. The proxy checks the action of the call; until this check is
+  built, the tool stays refused.
+- Both lists are settings of the manifest.
+
+Other tools of the MCP server of Happier reach outside the session: start a session in any directory, send a
 prompt to another session, read another session, start runs on the daemon (found in Happier 0.2.24 on 2026-12-03).
 The proxy answers the call of another tool with a tool error, and removes the other tools from the answer to
 `tools/list` (JSON and SSE). A batch with a refused call gets HTTP 403. The metric
@@ -251,9 +262,9 @@ kagent agents, use a workspace; it stays when they stop. Built on 2026-12-03 (VM
     the service account, the security context, the images, the commands, the environment and the other volumes do
     not change.
   - The policy `happiest-session-pods`: at most one workspace in a session pod, and the old PVC only with `subPath`.
-- Only the user moves data from one workspace to another (the Happier app, the terminal of the daemon pod). An agent
-  cannot: the session pod has only its workspace, and the proxy refuses the MCP tools of Happier that reach other
-  sessions (section "MCP", question 38).
+- Only the user moves data from one workspace to another (the Happier app, the terminal of the daemon pod). The session
+  pod of an agent has only its workspace. From 2026-12-05 (question 38, not built yet) a session without a role of
+  the work funnel can start a session in another workspace with the MCP tools of Happier (section "MCP").
 - The Nix builder of the user sees all workspaces read-only (the GC roots of nix-direnv). A build runs the code of an
   agent. Thus a build of workspace A can read workspace B, and change the store that B uses (question 39).
 - Files: the Happier app first (browse, edit, upload, download as zip). Git: section "Git".

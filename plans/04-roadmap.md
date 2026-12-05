@@ -81,7 +81,10 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
   2. nixbuild.net as the first machine. On dc1 (the user): the account, the Secret or the saved secret, magrathea
      in `buildWorkspaces`, one full check of magrathea (time and CPU hours).
   3. After one month: questions 46 and 47, and again 48 (all builds out of gVisor).
-  4. A spike for question 39: the sandbox of Nix in the builder under gVisor (user namespaces). Then a decision
+  4. The MCP tools of Happier (question 38, user 2026-12-05): the default of `mcpAllowTools` becomes all tools; the
+     check of the action of `action_execute`. The list for sessions with a role and the refusal of calls to role
+     sessions come with step F2 of phase 3. Change the README and the VM test `k3s` with it.
+  5. A spike for question 39: the sandbox of Nix in the builder under gVisor (user namespaces). Then a decision
      between option C and option D of question 39.
 
 ## Phase 3 – Work funnel (06, ADR-0016)
@@ -112,11 +115,13 @@ starts the sessions (option A of question 55) until another way exists.
   session in the trailer; a lease ends; each item has an owner.
 - F2 (M2): the MCP server; the routes `/funnel/mcp` and `/funnel/hook` of the proxy; the role from the launcher;
   the container `funnel`, its socket and its PVC in the manifest; the `may` lists; the lease follows the
-  registration of the session; the credential kind of a session in the proxy (ADR-0017).
+  registration of the session; the credential kind of a session in the proxy (ADR-0017); the list of Happier
+  tools for sessions with a role, and the refusal of calls to role backends and role sessions (question 38).
   Accept (VM test `k3s`, a stub agent): two roles claim, ask, submit with a commit ID, approve; a blocking `ask`
   parks the first task and gives the second; a session without a role gets no server; the service refuses a tool
   outside `may`; a session that sends its own identity headers does not change its role; the route `/mcp` does not
-  reach the service; no session pod can mount the state; two sessions with different credential kinds at the same
+  reach the service; no session pod can mount the state; a session cannot start a session with a role backend or
+  send a message to a session with a role; two sessions with different credential kinds at the same
   time (`fake-anthropic`).
 - F3: the dispatcher (question 55: from the start; its sessions use an API key by default, ADR-0017): it starts a
   session for a role when a task is ready, sends a message to a stopped session, and runs `happier notify` for a

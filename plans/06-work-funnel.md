@@ -204,7 +204,11 @@ a gap in a specification.
   `approve` and `reject` has the next task, as in the funnel specification.
 - **The `may` list** of a role says which tools a session can call. The service enforces it. It limits only the
   tools of the funnel. What a session can do with git is the subject of the push filter (02, "Git").
-- This route does not use the tool list `mcpAllowTools` of the MCP server of Happier (question 38 does not change).
+- This route does not use the tool lists of the MCP server of Happier (02, "MCP").
+- **The MCP tools of Happier and the roles** (the user, question 38). A session with a role gets only a short list
+  of these tools. For each session, the proxy refuses a call that starts a session with the backend of a role, and
+  a call that sends a message or an answer to a session with a role. Without this rule, an implementer can start a
+  verifier and tell it to approve.
 
 | Role | `may` | Stop hook |
 |------|-------|-----------|
@@ -257,7 +261,7 @@ In the funnel specification, v1 has no automatic start. The user decided (questi
 from the start. It is the equivalent of `funnel run` (step F3 of 04).
 
 - A program in the container `daemon`, where the Happier CLI and its credential are. It is trusted code outside
-  the sandboxes. The agents get no new tool (question 38 does not change).
+  the sandboxes. A session with a role gets no tool of Happier that starts or controls a session (question 38).
 - It uses commands of the Happier CLI 0.2.24 (read in the source, not run): `happier session create --backend …
   --path … --tag … --prompt …`, `happier session send`, `happier session wait`, `happier notify`. To check: spike
   F0-3.

@@ -2,7 +2,7 @@
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
 6 and 9 to 17 on 2026-12-01. Questions 50 to 64 are for the work funnel (06, ADR-0016; 2026-12-05). The user
-answered 39 and 50 to 64 on 2026-12-05. Open: 38, 46 and 47.
+answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month with the build gate).
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -93,6 +93,9 @@ answered 39 and 50 to 64 on 2026-12-05. Open: 38, 46 and 47.
 26. ~~**What can an agent see of the workspaces?**~~
     **Decision (user, 2026-12-02):** only its own workspace. Only the user moves data from one workspace to another
     (the Happier app, the terminal of the daemon pod); it is not a feature (ADR-0015).
+    **Changed by question 38 (user, 2026-12-05):** a session pod still mounts only its workspace. But a session
+    without a role can start a session in another workspace with the MCP tools of Happier, if the settings permit
+    it.
 27. ~~**How is a workspace stored?**~~
     **Decision (user, 2026-12-02):** one PVC for each workspace (ADR-0015).
 28. ~~**What is in a workspace, and is a backup necessary?**~~
@@ -136,7 +139,7 @@ answered 39 and 50 to 64 on 2026-12-05. Open: 38, 46 and 47.
     each host (`HAPPIEST_GIT_TOKEN_<NAME>`); a host without a token is not available to this user.
 37. ~~**Does the push filter (only `refs/heads/happiest/…`) stay for all users?**~~
     **Decision (user, 2026-12-02):** yes. The agent pushes branches; a person merges them.
-38. **Which MCP tools of Happier may an agent call?** (02, "MCP"; ADR-0015)
+38. ~~**Which MCP tools of Happier may an agent call?**~~ (02, "MCP"; ADR-0015)
     The MCP server of Happier (0.2.24) has no file tools, but some tools reach outside the session: `session_spawn_new`
     starts a session in any directory, `session_message_send` sends a prompt to another session, `session_transcript_get`
     and similar tools read other sessions, `execution_run_*` starts runs on the daemon. Thus an agent can reach another
@@ -148,6 +151,14 @@ answered 39 and 50 to 64 on 2026-12-05. Open: 38, 46 and 47.
     - C. All tools (`mcpAllowTools = null`), and the account setting `sessionAgentSpawnPolicyV1` of Happier for
       the directories. Risk: the isolation of the workspaces depends on a setting in the app.
     Recommendation: A. Add a tool only after a check of what it can reach.
+    **Decision (user, 2026-12-05):** C, as a setting, with a limit for the work funnel. A session without a role of
+    the work funnel (06) gets all tools by default (`mcpAllowTools = null`). A session with a role gets only a short
+    list by default (a second option, default `change_title`). The proxy refuses a call that starts a session with
+    the backend of a role, or that sends a message or an answer to a session with a role, from each session. Both
+    lists are settings. Consequences (agent): this changes question 26: a session without a role can start a session
+    in another workspace, and the limit is then the account setting `sessionAgentSpawnPolicyV1` of Happier. The tool
+    `action_execute` can run each action: the proxy must check its action too, else the tool stays refused. To
+    build: 04, phase 2.
 39. ~~**Can a build of one workspace reach another workspace of the same user?**~~ (02, "Workspaces" and
     "Environments"; questions 26 and 33; ADR-0015)
     Now yes. One Nix builder and one store for each user (question 33). The builder runs builds without the sandbox
