@@ -26,8 +26,11 @@
           "-s"
           "-w"
         ];
-        # The bridge tests start `cat` and `sh`.
-        nativeCheckInputs = [ pkgs.bash ];
+        # The bridge tests start `cat` and `sh`; the funnel tests run git (the state repository, plan 06).
+        nativeCheckInputs = [
+          pkgs.bash
+          pkgs.git
+        ];
         # `nix run .#happiest` is the CLI of the user (setup, status, login).
         meta.mainProgram = "happiest";
       };
