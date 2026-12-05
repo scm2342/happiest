@@ -50,13 +50,13 @@ func (t *tx) templates(r *Release, when, release string, afterTag bool) error {
 	return nil
 }
 
-// counted are the tasks of a release that count for the Definition of Done: not the release task, not a check, not a
-// task after the tag.
+// counted are the tasks of a release that count for the Definition of Done: not the release task, not a check. The
+// template tasks after the tag of the previous release count (question 75).
 func (t *tx) counted(r *Release) []*Task {
 	var out []*Task
 	for _, id := range sortedKeys(t.st.tasks) {
 		task := t.st.tasks[id]
-		if task.Release == r.ID && task.Kind != KindRelease && task.Kind != KindCheck && !task.AfterTag {
+		if task.Release == r.ID && task.Kind != KindRelease && task.Kind != KindCheck {
 			out = append(out, task)
 		}
 	}
@@ -79,14 +79,33 @@ func (t *tx) doneProblems(r *Release) (problems []string, needCheck bool) {
 	if qs := t.openBlocking(r.ID); len(qs) > 0 {
 		problems = append(problems, "the release has open blocking questions")
 	}
-	switch {
-	case r.LastIntegration == "":
-		problems = append(problems, "no integration yet")
-	case r.CheckPassed != r.LastIntegration:
-		problems = append(problems, "no passed integration check on "+r.LastIntegration)
+	if !checkValid(r) {
+		if r.LastIntegration == "" {
+			// A release that integrated no code: the check is for the head of the target branch (question 74).
+			problems = append(problems, "no passed integration check on the head of "+r.Target)
+		} else {
+			problems = append(problems, "no passed integration check on "+r.LastIntegration)
+		}
 		needCheck = allDone && len(problems) == 1
 	}
 	return problems, needCheck
+}
+
+// checkValid says if a passed check is valid for the release: on the commit of the last integration, or, without an
+// integration, on the head of the target branch that the verifier reported.
+func checkValid(r *Release) bool {
+	if r.LastIntegration == "" {
+		return r.CheckPassed != ""
+	}
+	return r.CheckPassed == r.LastIntegration
+}
+
+// releaseCommit is the commit of the release task.
+func releaseCommit(r *Release) string {
+	if r.LastIntegration != "" {
+		return r.LastIntegration
+	}
+	return r.CheckPassed
 }
 
 // evalReleases runs after each operation: an active release becomes complete when its Definition of Done passes (the
@@ -103,11 +122,11 @@ func (t *tx) evalReleases() error {
 		case r.State == RelActive && len(problems) == 0:
 			task, err := t.newTask(TaskSpec{Title: "Release " + r.Name, Kind: KindRelease, Role: RoleHuman,
 				Release: r.ID, Acceptance: []string{
-					fmt.Sprintf("Put commit %s onto %s, make the tag and the signature, and push", r.LastIntegration,
+					fmt.Sprintf("Put commit %s onto %s, make the tag and the signature, and push", releaseCommit(r),
 						r.ReleaseBranch),
 					"Run the own check before the push: the commit ID and the check result are reports of sessions"},
 				Body: fmt.Sprintf("# Release %s\n\nCommit: %s (target branch %s)\nRelease branch: %s\n",
-					r.Name, r.LastIntegration, r.Target, r.ReleaseBranch)}, StateReady)
+					r.Name, releaseCommit(r), r.Target, r.ReleaseBranch)}, StateReady)
 			if err != nil {
 				return err
 			}
@@ -119,9 +138,13 @@ func (t *tx) evalReleases() error {
 			if err := t.cancelStaleChecks(r); err != nil {
 				return err
 			}
+			on := r.LastIntegration
+			if on == "" {
+				on = "the head of " + r.Target + " (report its commit)"
+			}
 			check, err := t.newTask(TaskSpec{Title: fmt.Sprintf("Integration check of release %s", r.Name),
-				Kind: KindCheck, Role: RoleVerifier, Release: r.ID,
-				Acceptance: []string{"The integration checks of the project pass on " + r.LastIntegration}},
+				Kind: KindCheck, Role: RoleVerifier, Release: r.ID, Target: r.Target,
+				Acceptance: []string{"The integration checks of the project pass on " + on}},
 				StateReady)
 			if err != nil {
 				return err

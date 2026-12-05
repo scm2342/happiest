@@ -1009,3 +1009,155 @@ func mustList(e *env, f Filter) []Task {
 	e.ok(err)
 	return items.Tasks
 }
+
+// Question 73: a session with the role inbox changes the order of the work directly.
+func TestInboxChangesTheOrderDirectly(t *testing.T) {
+	e := setup(t)
+	inbox := e.caller(RoleInbox, "in1")
+	r, err := e.s.CreateRelease(inbox, ReleaseSpec{Name: "0.38"})
+	e.ok(err)
+	id := e.ready(TaskSpec{Title: "x", Release: r.ID, Priority: 1})
+	for _, ch := range []struct{ id, k, v string }{{id, "priority", "8"}, {r.ID, "order", "5"}, {r.ID, "state", "active"}} {
+		pid, err := e.s.UpdateItem(inbox, ch.id, map[string]string{ch.k: ch.v})
+		e.ok(err)
+		if pid != "" {
+			t.Fatalf("%s=%s from inbox made the proposal %s", ch.k, ch.v, pid)
+		}
+	}
+	rel := e.release(r.ID)
+	if e.task(id).Priority != 8 || rel.Order != 5 || rel.State != RelActive {
+		t.Fatalf("task %+v release %+v", e.task(id), rel)
+	}
+	if msg := e.git("log", "-1", "--format=%B"); !strings.Contains(msg, "Funnel-Session: in1") ||
+		!strings.Contains(msg, "Funnel-Role: inbox") {
+		t.Fatalf("commit %q", msg)
+	}
+	// The role spec still makes a proposal.
+	pid, err := e.s.UpdateItem(e.caller(RoleSpec, "s1"), id, map[string]string{"priority": "2"})
+	e.ok(err)
+	if pid == "" || e.task(id).Priority != 8 {
+		t.Fatal("spec changed the order without a proposal")
+	}
+}
+
+// Question 74: a release that integrated no code completes with a check of the head of the target branch.
+func TestReleaseWithoutIntegration(t *testing.T) {
+	for _, onlyCancelled := range []bool{false, true} {
+		e := setup(t)
+		r, err := e.s.CreateRelease(e.human, ReleaseSpec{Name: "0.38.1"})
+		e.ok(err)
+		_, err = e.s.UpdateItem(e.human, r.ID, map[string]string{"state": "active"})
+		e.ok(err)
+		id := e.ready(TaskSpec{Title: "test on a phone", Role: RoleHuman, Release: r.ID})
+		if onlyCancelled {
+			e.ok(e.s.Cancel(e.human, id, "not needed"))
+		} else {
+			e.ok(e.s.Complete(e.human, id, "passed"))
+		}
+		checks := mustList(e, Filter{Type: TypeTask, Release: r.ID, State: StateReady})
+		if len(checks) != 1 || checks[0].Kind != KindCheck || checks[0].CheckCommit != "" ||
+			!strings.Contains(checks[0].Acceptance[0], "head of happiest/integration") {
+			t.Fatalf("check task %+v", checks)
+		}
+		v := e.caller(RoleVerifier, "v1")
+		a, err := e.s.NextItem(v)
+		e.ok(err)
+		if a == nil || a.Task.ID != checks[0].ID {
+			t.Fatalf("%+v", a)
+		}
+		_, err = e.s.ReportCheck(v, a.Task.ID, "0123456789ab", true, "check: all passed")
+		e.ok(err)
+		rel := e.release(r.ID)
+		if rel.State != RelComplete || rel.CheckPassed != "0123456789ab" {
+			t.Fatalf("release %+v", rel)
+		}
+		if rt := e.task(rel.ReleaseTask); !strings.Contains(rt.Acceptance[0], "0123456789ab") {
+			t.Fatalf("release task %+v", rt)
+		}
+		// A later integration makes the check of the head invalid.
+		w := e.ready(TaskSpec{Title: "late", Release: r.ID})
+		if e.release(r.ID).State != RelActive {
+			t.Fatal("not active after a new task")
+		}
+		_ = w
+	}
+}
+
+// Question 75: the template tasks after a tag count for the next release.
+func TestAfterTagTasksCountForTheNextRelease(t *testing.T) {
+	e := setup(t)
+	e.ok(e.s.ConfigSet(e.human, "release_templates",
+		`[{"title":"Rotate the upgrade test","role":"implementer","when":"released"}]`))
+	r1, err := e.s.CreateRelease(e.human, ReleaseSpec{Name: "1"})
+	e.ok(err)
+	r2, err := e.s.CreateRelease(e.human, ReleaseSpec{Name: "2"})
+	e.ok(err)
+	_, err = e.s.UpdateItem(e.human, r1.ID, map[string]string{"state": "active"})
+	e.ok(err)
+	// Release 1: one human task, the check of the head, the release task.
+	h := e.ready(TaskSpec{Title: "phone", Role: RoleHuman, Release: r1.ID})
+	e.ok(e.s.Complete(e.human, h, "ok"))
+	v := e.caller(RoleVerifier, "v1")
+	a, err := e.s.NextItem(v)
+	e.ok(err)
+	_, err = e.s.ReportCheck(v, a.Task.ID, "1111111", true, "ok")
+	e.ok(err)
+	e.ok(e.s.Complete(e.human, e.release(r1.ID).ReleaseTask, "v1"))
+	after := mustList(e, Filter{Type: TypeTask, Release: r2.ID})
+	if len(after) != 1 || !after[0].AfterTag {
+		t.Fatalf("after-tag tasks %+v", after)
+	}
+	// Release 2 has only the after-tag task: it is not done, thus no check task and no completion.
+	_, err = e.s.UpdateItem(e.human, r2.ID, map[string]string{"state": "active"})
+	e.ok(err)
+	rm, err := e.s.Roadmap(e.human)
+	e.ok(err)
+	for _, view := range rm {
+		if view.Release.ID == r2.ID && !strings.Contains(strings.Join(view.DoneProblems, ";"), after[0].ID) {
+			t.Fatalf("the after-tag task does not count: %v", view.DoneProblems)
+		}
+	}
+	if n := len(mustList(e, Filter{Type: TypeTask, Release: r2.ID, State: StateReady})); n != 1 {
+		t.Fatalf("%d ready tasks in release 2, want only the after-tag task", n)
+	}
+}
+
+// Question 76: a finding of the service is ready at once, for the role implementer, in the release of the task.
+func TestFindingsOfTheServiceStayInTheRelease(t *testing.T) {
+	e := setup(t)
+	r, err := e.s.CreateRelease(e.human, ReleaseSpec{Name: "1"})
+	e.ok(err)
+	_, err = e.s.UpdateItem(e.human, r.ID, map[string]string{"state": "active"})
+	e.ok(err)
+	e.ready(TaskSpec{Title: "x", Release: r.ID})
+	c, id := e.claim("i1")
+	q, _, err := e.s.Ask(c, AskSpec{Item: id, Text: "?", Options: []string{"a", "b"}, Guess: "a"})
+	e.ok(err)
+	_, err = e.s.Submit(c, id, "happiest/"+id, "abcdef1234", "ok")
+	e.ok(err)
+	v := e.caller(RoleVerifier, "v1")
+	_, err = e.s.NextItem(v)
+	e.ok(err)
+	e.ok(e.s.Approve(v, id, "abcdef1234"))
+	_, err = e.s.Integrated(v, id, "aaa1111")
+	e.ok(err)
+	e.ok(e.s.Answer(e.human, q.ID, "b")) // against the guess of a done task
+	// The full check fails too.
+	cv := e.caller(RoleVerifier, "v2")
+	a, err := e.s.NextItem(cv)
+	e.ok(err)
+	if a == nil || a.Task.Kind != KindCheck {
+		t.Fatalf("%+v", a)
+	}
+	_, err = e.s.ReportCheck(cv, a.Task.ID, "aaa1111", false, "vm test failed")
+	e.ok(err)
+	findings := mustList(e, Filter{Type: TypeTask, Kind: KindFinding})
+	if len(findings) != 2 {
+		t.Fatalf("findings %+v", findings)
+	}
+	for _, f := range findings {
+		if f.State != StateReady || f.Role != RoleImplementer || f.Release != r.ID {
+			t.Fatalf("finding %+v", f)
+		}
+	}
+}

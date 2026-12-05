@@ -531,9 +531,15 @@ func (s *Service) ReportCheck(c Caller, id, commit string, passed bool, summary 
 		if err := t.save(task); err != nil {
 			return err
 		}
-		if r, ok := t.st.releases[task.Release]; ok && passed && sameCommit(commit, r.LastIntegration) &&
-			sameCommit(task.CheckCommit, r.LastIntegration) {
-			r.CheckPassed = r.LastIntegration
+		if r, ok := t.st.releases[task.Release]; ok && passed {
+			switch {
+			case r.LastIntegration == "" && task.CheckCommit == "":
+				// The check of the head of the target branch (question 74): the reported commit is the release.
+				r.CheckPassed = commit
+			case r.LastIntegration != "" && sameCommit(commit, r.LastIntegration) &&
+				sameCommit(task.CheckCommit, r.LastIntegration):
+				r.CheckPassed = r.LastIntegration
+			}
 			if err := t.save(r); err != nil {
 				return err
 			}
@@ -619,16 +625,16 @@ func (t *tx) cancel(task *Task, reason string) error {
 // orderFields are the fields that change the order of the work (question 66).
 var orderFields = map[string]bool{"priority": true, "release": true, "order": true, "state": true}
 
-// UpdateItem changes fields of a task or a release. A session with the role spec or inbox changes only a task in
-// draft and a release in planned; a change of the order of the work from these roles is a proposal: the result is
-// then the ID of the proposal.
+// UpdateItem changes fields of a task or a release. A session with the role spec changes only a task in draft and a
+// release in planned; a change of the order of the work from this role is a proposal: the result is then the ID of
+// the proposal. A session with the role inbox changes the order directly, as the user (question 73).
 func (s *Service) UpdateItem(c Caller, id string, fields map[string]string) (string, error) {
 	var proposal string
 	err := s.do(c, OpUpdateItem, func(t *tx) error {
 		if len(fields) == 0 {
 			return fmt.Errorf("no fields")
 		}
-		agent := c.Role == RoleSpec || c.Role == RoleInbox
+		agent := c.Role == RoleSpec
 		if task, ok := t.st.tasks[id]; ok {
 			if task.State == StateDone || task.State == StateCancelled {
 				return refused("%s is %s", id, task.State)

@@ -7,7 +7,7 @@
 //	happiest-funnel create task --title T [--role R] [--release R] [--priority N] [--accept A]… [--depends ID]… …
 //	happiest-funnel create release --name N [--order N] [--target B] [--release-branch B]
 //	happiest-funnel update ID KEY=VALUE…
-//	happiest-funnel list [--type T] [--state S] [--release R] [--role R]
+//	happiest-funnel list [--type T] [--state S] [--release R] [--role R] [--kind K]
 //	happiest-funnel show ID
 //	happiest-funnel mark-ready ID [--adr ADR-0001=Accepted]…
 //	happiest-funnel inbox
@@ -41,7 +41,7 @@ const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--json] C
   create task --title T [options]      make a task in the state draft (create task -h: the options)
   create release --name N [options]    make a release in the state planned
   update ID KEY=VALUE…                 change fields of a task or a release (state=active activates a release)
-  list [--type T] [--state S] [--release R] [--role R]
+  list [--type T] [--state S] [--release R] [--role R] [--kind K]
   show ID                              show one item
   mark-ready ID [--adr ADR-N=STATUS]…  draft -> ready, if the Definition of Ready passes
   inbox                                the open questions, proposals, amendments, tasks of the role human
@@ -141,6 +141,7 @@ func run(args []string, out io.Writer) error {
 		f.StringVar(&flt.State, "state", "", "")
 		f.StringVar(&flt.Release, "release", "", "")
 		f.StringVar(&flt.Role, "role", "", "")
+		f.StringVar(&flt.Kind, "kind", "", "")
 		if err := parse(f, rest, 0); err != nil {
 			return err
 		}

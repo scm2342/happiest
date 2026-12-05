@@ -161,12 +161,19 @@ Step F1 set these small technical defaults (2026-12-05):
 - **Only in memory:** the registered sessions, the time of the last call of each session, and the answers that a
   session got. After a restart, the service gets the list of the sessions again ("Leases").
 - **The release task** has the kind `release`. Only the service makes a task of this kind.
-- **A release without an integration** cannot become `complete`: the Definition of Done needs a check on the commit
-  of an integration.
 - **The backlog** waits also while a release on its target branch is `complete`. Its work would put the release
   back to `active`.
+- **Reviews follow the same rule.** A review or an integration of a task of the backlog also waits while a release
+  is active or complete on its target branch.
+- **`approve`** refuses a commit that is not the submitted commit. Two commit IDs match when one starts with the
+  other and both have a minimum of 7 characters.
+- **A blocking `ask`** needs the task in `in_progress`. Thus a session sends a heartbeat after `next_item`, as the
+  table "Task states" says.
+- **The hold of 15 minutes** applies only to a session that the service knows as registered. After a restart, no
+  task is held until the service has the list of the sessions again.
 - **Tasks that the service makes** (template tasks, findings) are `ready` at once. A template without acceptance
-  criteria gets its title as the criterion. A finding has the role `implementer`.
+  criteria gets its title as the criterion. A finding has the role `implementer` and the release of its task; the
+  user sees it in the roadmap (question 76).
 - **The answer to a proposal** is `accept` or `reject`.
 - **The command line** of the user also has `show <id>` and `update <id> <key>=<value>…` (for example
   `update R-0001 state=active`). The terminal has the role `human` and the session ID `terminal`.
@@ -311,6 +318,8 @@ specification.
 
 - `update_item` from a session with the role `spec` changes only a task in `draft`, and a release in `planned`. A
   change of the order of the work from this role is a proposal (refer to "Questions").
+- A session with the role `inbox` changes the order of the work directly, as the user in the terminal (question
+  73). The service records the session in the commit, as for each operation.
 - The funnel specification gives `answer` to no agent: only the user answers. This plan gives it to the role
   `inbox`, because Happier has no inbox (refer to "The inbox"; the user, question 54).
 - The MCP tools of Happier are a different subject (02, "MCP"; questions 38 and 69). A session with a role gets
@@ -483,32 +492,37 @@ first.
   releases and their tasks from it. A task can name the plan and the section that it implements. The command
   `happiest-funnel roadmap` (and the tool `list_items`) shows each release: the tasks by state, the open blocking
   questions, the tasks of the role `human`.
-- **The order of the work** (question 66). The user sets the order of the releases and the priority of each task:
-  in the terminal, or by an answer in the inbox. A session with the role `spec` makes a release in the state
-  `planned` and tasks in the state `draft`, with a release and a priority. Each other change of the order from this
-  role is a proposal: the service stores it, the inbox shows it, and the answer of the user applies it.
+- **The order of the work** (questions 66 and 73). The user sets the order of the releases and the priority of each
+  task: in the terminal, or through a session with the role `inbox`, which changes it directly. A session with the
+  role `spec` makes a release in the state `planned` and tasks in the state `draft`, with a release and a priority.
+  Each other change of the order from this role is a proposal: the service stores it, the inbox shows it, and the
+  answer of the user applies it.
 
 The states of a release:
 
 | State | Meaning | Who |
 |-------|---------|-----|
 | planned | `next_item` does not give its tasks | A session with the role `spec`, or the user |
-| active | `next_item` gives its ready tasks. Only one release for each target branch is active (question 71) | The user (a `spec` session proposes it) |
+| active | `next_item` gives its ready tasks. Only one release for each target branch is active (question 71) | The user, or a session with the role `inbox` (a `spec` session proposes it) |
 | complete | The Definition of Done passes | The service |
 | released | The user completed the release task | The user |
 
 **Definition of Done** of a release (the service checks it, question 67):
 
-- Each task of the release is `done` or `cancelled`. The release task and the tasks that the service makes after
-  the tag do not count.
+- Each task of the release is `done` or `cancelled`. The release task does not count. The template tasks after the
+  tag of the previous release count (question 75).
 - No blocking question of the release is open.
 - An `integration` check passed on the commit of the last integration onto the target branch. When the last task
   of an active release is `done`, the service makes this `check` task. A later integration onto the target branch
   makes the result invalid.
+- A release whose tasks integrated no code (only tasks of the role `human`, or only cancelled tasks) also needs the
+  check (question 74). The service makes the `check` task for the head of the target branch. The verifier reports
+  the commit that it checked with `report_check`. This commit is then the commit of the release task.
 - Each task of the role `human` that the release needs is done (for example a test on a phone).
 
 When it passes, the service makes **the release task**: one task of the role `human` ("release 0.38") with the
-commit ID of the check (question 68). The user puts this commit onto the release branch, makes the tag and the
+commit ID of the check (question 68): the commit of the last integration, or the reported head of the target
+branch (question 74). The user puts this commit onto the release branch, makes the tag and the
 signature, and pushes. The user completes the task with the result (the tag). The release is then `released`, and
 the publish step can run.
 
@@ -522,7 +536,8 @@ the publish step can run.
 **Template tasks of a release.** A project has templates for the tasks that each release needs. For Magrathea: the
 change of `VERSION`, the status in the README, the new upgrade test after the tag. The service makes them when a
 release becomes active (before the tag) or released (after the tag). A task after the tag belongs to the next
-release.
+release on the same target branch, and counts for its Definition of Done (question 75). Without a next release, it
+goes to the backlog.
 
 **Work without a release.** `next_item` gives a task of the backlog only while no release is active on its target
 branch. Its commits go to the release branch with the next release. A project without releases uses one milestone

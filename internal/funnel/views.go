@@ -12,6 +12,7 @@ type Filter struct {
 	State   string
 	Release string
 	Role    string
+	Kind    string
 }
 
 // Items is the answer of list_items.
@@ -29,7 +30,7 @@ func (s *Service) ListItems(c Caller, f Filter) (Items, error) {
 			for _, id := range sortedKeys(t.st.tasks) {
 				task := t.st.tasks[id]
 				if (f.State == "" || task.State == f.State) && (f.Release == "" || task.Release == f.Release) &&
-					(f.Role == "" || task.Role == f.Role) {
+					(f.Role == "" || task.Role == f.Role) && (f.Kind == "" || task.Kind == f.Kind) {
 					out.Tasks = append(out.Tasks, *task)
 				}
 			}
