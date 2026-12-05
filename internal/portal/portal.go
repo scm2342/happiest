@@ -132,11 +132,8 @@ func (p *Portal) provision(ctx context.Context, token, user string) bool {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.ProvisionURL, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
-	c := p.HTTP
-	if c == nil {
-		c = http.DefaultClient
-	}
-	resp, err := c.Do(req)
+	// Not p.HTTP: its timeout is for the short answers of the daemons; the provisioner applies some objects.
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		p.Log.Warn("provision", "user", user, "err", err)
 		return false

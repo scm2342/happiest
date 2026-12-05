@@ -189,6 +189,78 @@ let
       }
     );
   };
+  # ADR-0019: the provisioner of the second instance, with tokens of jwt-test-issuer (in place of Keycloak).
+  issuer = "https://dc1.example.org/kc/realms/happiest";
+  provisionAs = "--as=system:serviceaccount:happiest-next-portal:happiest-provision";
+  templateCount = builtins.length (builtins.fromJSON manifestNext.provisionTemplate);
+  # Objects that the admission policy happiest-next-provisioner refuses (the user carol exists then).
+  provisionCase = name: obj: pkgs.writeText "provision-${name}.json" (builtins.toJSON obj);
+  carolLabels = {
+    "app.kubernetes.io/name" = "happiest";
+    "happiest.dev/user" = "carol";
+  };
+  provisionCases = {
+    role-extra = provisionCase "role-extra" (
+      let
+        r = lib.findFirst (d: d.kind == "Role") null (builtins.fromJSON manifestNext.provisionTemplate);
+        rr = builtins.fromJSON (lib.replaceStrings [ "zzuserzz" ] [ "carol" ] (builtins.toJSON r));
+      in
+      rr
+      // {
+        rules = rr.rules ++ [
+          {
+            apiGroups = [ "" ];
+            resources = [ "secrets" ];
+            verbs = [ "get" ];
+          }
+        ];
+      }
+    );
+    other-image = provisionCase "other-image" {
+      apiVersion = "apps/v1";
+      kind = "Deployment";
+      metadata = {
+        name = "intruder";
+        namespace = "happiest-next-carol";
+        labels = carolLabels;
+      };
+      spec = {
+        selector.matchLabels.x = "y";
+        template = {
+          metadata.labels.x = "y";
+          spec = {
+            serviceAccountName = "happier-session";
+            containers = [
+              {
+                name = "c";
+                image = "docker.io/library/busybox:latest";
+              }
+            ];
+          };
+        };
+      };
+    };
+    other-namespace = provisionCase "other-namespace" {
+      apiVersion = "v1";
+      kind = "Namespace";
+      metadata = {
+        name = "evil-mallory";
+        labels = carolLabels // {
+          "happiest.dev/user" = "mallory";
+        };
+      };
+    };
+    role-kube-system = provisionCase "role-kube-system" {
+      apiVersion = "rbac.authorization.k8s.io/v1";
+      kind = "Role";
+      metadata = {
+        name = "happier-daemon";
+        namespace = "kube-system";
+        labels = carolLabels;
+      };
+      rules = [ ];
+    };
+  };
   daemon = "kubectl -n ${ns} exec deploy/happier-daemon-${user} -c daemon --";
   # With stdin (to write files into the pod).
   daemonIn = "kubectl -n ${ns} exec -i deploy/happier-daemon-${user} -c daemon --";
@@ -287,9 +359,11 @@ pkgs.testers.runNixOSTest {
     };
     # git-test-server on the VM, for the pods (the proxy in the daemon pod).
     # The Syncthing of the "laptop" (on the VM) for the sync of a workspace: 22001.
+    # jwt-test-issuer (the JWKS for the provisioner of the second instance): 48020.
     networking.firewall.allowedTCPPorts = [
       48010
       22001
+      48020
     ];
     environment.systemPackages = [
       pkgs.kubectl
@@ -440,6 +514,91 @@ pkgs.testers.runNixOSTest {
               f"in the first instance only its own policy applies: {out.strip()[:200]}")
         labels = json.loads(machine.succeed("kubectl get ns happiest-next-${user} -o json"))["metadata"]["labels"]
         check(labels.get("happiest.dev/instance") == "happiest-next", f"the namespace has the label of its instance: {labels}")
+
+    # ADR-0019: the parts of a user at the first portal login, in the second instance.
+    with subtest("provisioning at the first login"):
+        machine.succeed("jwt-test-issuer keygen --kid k1 /tmp/k1.pem && jwt-test-issuer keygen --kid k1 /tmp/forger.pem")
+        machine.succeed("systemd-run --unit jwt-test-issuer jwt-test-issuer serve --listen :48020 /tmp/k1.pem")
+        machine.wait_until_succeeds("curl -sf http://127.0.0.1:48020/jwks")
+        try:
+            for d in ("happiest-provision", "happiest-portal"):
+                machine.wait_until_succeeds(f"kubectl -n happiest-next-portal rollout status deploy/{d} --timeout=10s", timeout=300)
+        finally:
+            print(machine.execute("kubectl -n happiest-next-portal get pods -o wide; "
+                                  "kubectl -n happiest-next-portal logs deploy/happiest-provision --tail=20")[1])
+
+        def mint(u, key="/tmp/k1.pem", groups=("happiest-users",), ttl="1h"):
+            g = " ".join(f"--group {x}" for x in groups)
+            return machine.succeed(f"jwt-test-issuer mint --key {key} --issuer ${issuer} --client happiest-next-portal "
+                                   f"--user {u} {g} --ttl {ttl}").strip()
+
+        def pod_ip(app):
+            pods = json.loads(machine.succeed(f"kubectl -n happiest-next-portal get pods -l app.kubernetes.io/component={app} -o json"))
+            return pods["items"][0]["status"]["podIP"]
+
+        prov, portal = pod_ip("provision"), pod_ip("portal")
+
+        def provision(tok):
+            code = machine.succeed(f"curl -s -o /tmp/prov.out -w '%{{http_code}}' -m 90 -X POST "
+                                   f"-H 'Authorization: Bearer {tok}' http://{prov}:8080/provision").strip()
+            return code, machine.succeed("cat /tmp/prov.out").strip()
+
+        def namespaces():
+            return set(machine.succeed("kubectl get ns -o name").split())
+
+        before = namespaces()
+        for what, tok, want in [("a forged token", mint("carol", key="/tmp/forger.pem"), "401"),
+                                ("an expired token", mint("carol", ttl="-1m"), "401"),
+                                ("a token without the group", mint("carol", groups=()), "403"),
+                                ("a bad user name", mint("Carol.x"), "403")]:
+            code, body = provision(tok)
+            check(code == want and namespaces() == before, f"{what} makes nothing: HTTP {code} {body[:80]}")
+
+        tok = mint("carol")
+        body = machine.succeed(f"curl -s -m 120 -H 'Authorization: Bearer {tok}' http://{portal}:8080/happiest-next/")
+        check("no happiest daemon" not in body and ("being made" in body or "Your daemon" in body),
+              "the first login in the portal makes the daemon of carol")
+        print(machine.execute("kubectl -n happiest-next-portal logs deploy/happiest-provision --tail=20")[1])
+        after = namespaces()
+        check(after - before == {"namespace/happiest-next-carol"} and before <= after,
+              f"only the namespace of carol is new: {sorted(after - before)}")
+        ann = json.loads(machine.succeed("kubectl get ns happiest-next-carol -o json"))["metadata"].get("annotations", {})
+        check(ann.get("happiest.dev/provisioned") == "complete", f"the namespace of carol is complete: {ann}")
+        kinds = "serviceaccounts,roles,rolebindings,resourcequotas,persistentvolumeclaims,deployments,services,networkpolicies,configmaps"
+        objs = machine.succeed(f"kubectl -n happiest-next-carol get {kinds} -l happiest.dev/user=carol -o name").split()
+        check(len(objs) + 1 == ${toString templateCount}, f"the objects of the template ({len(objs)} + the namespace = ${toString templateCount}): {objs}")
+        others = machine.succeed(f"kubectl get {kinds} -A -l happiest.dev/user=carol -o jsonpath='{{range .items[*]}}{{.metadata.namespace}} {{end}}'").split()
+        check(set(others) == {"happiest-next-carol"}, f"no object of carol is outside its namespace: {set(others)}")
+
+        versions = machine.succeed(f"kubectl -n happiest-next-carol get {kinds} -o jsonpath='{{range .items[*]}}{{.metadata.resourceVersion}} {{end}}'")
+        code, body = provision(tok)
+        check(code == "200" and '"exists"' in body, f"a second login: {code} {body}")
+        check(versions == machine.succeed(f"kubectl -n happiest-next-carol get {kinds} -o jsonpath='{{range .items[*]}}{{.metadata.resourceVersion}} {{end}}'"),
+              "a second login changes nothing")
+
+        code, body = provision(mint("${user}"))
+        nsj = json.loads(machine.succeed("kubectl get ns happiest-next-${user} -o json"))
+        managers = {f.get("manager") for f in nsj["metadata"].get("managedFields", [])}
+        check(code == "200" and '"exists"' in body and "happiest-provision" not in managers
+              and "happiest.dev/provisioned" not in nsj["metadata"].get("annotations", {}),
+              f"the namespace of a user in the Nix list stays as it is: {body} {managers}")
+
+        for case, f in [("a Role with one more rule", "${provisionCases.role-extra}"),
+                        ("another image", "${provisionCases.other-image}"),
+                        ("a namespace of another instance", "${provisionCases.other-namespace}"),
+                        ("a Role in kube-system", "${provisionCases.role-kube-system}")]:
+            rc, out = machine.execute(f"kubectl {shlex.quote('${provisionAs}')} apply --server-side --force-conflicts "
+                                      f"--field-manager happiest-provision --dry-run=server -f {f} 2>&1")
+            check(rc != 0 and "happiest-next-provisioner" in out, f"the policy refuses {case}: {out.strip()[:180]}")
+
+        try:
+            machine.wait_until_succeeds("kubectl -n happiest-next-carol rollout status deploy/happier-daemon-carol --timeout=10s", timeout=300)
+            check(True, "the daemon of carol runs")
+        except Exception:
+            print(machine.execute("kubectl -n happiest-next-carol get pods,events -o wide")[1])
+            check(False, "the daemon of carol runs")
+        machine.succeed("kubectl delete ns happiest-next-carol --wait=false")
+        machine.succeed("systemctl stop jwt-test-issuer")
         machine.succeed("kubectl delete -f ${manifestNext} --wait=false")
 
     with subtest("prepare"):

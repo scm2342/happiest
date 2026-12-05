@@ -126,6 +126,10 @@ let
       # The portal of ADR-0014 (plan 02, "Portal"; questions 30 to 32). `routes` adds the HTTPRoute and the OIDC
       # SecurityPolicy of Envoy Gateway, `realm` the KeycloakRealmImport (both need their CRDs; off in the VM test).
       portal ? { },
+      # Provisioning at the first portal login (ADR-0019; plan 02, "Provisioning at the first login"): a member of
+      # the Keycloak group gets the parts of happiest (the objects of perUser) without a deploy. Off by default; the
+      # instance happiest-next sets it. It needs the portal.
+      provision ? { },
       # Tests only: a command instead of the Happier daemon (the VM test has no network for Happier).
       daemonCommand ? null,
     }:
@@ -164,6 +168,8 @@ let
         envoyNamespace = "envoy";
         routes = true;
         realm = true;
+        # The JWKS of the realm; null: <issuer>/protocol/openid-connect/certs (the default of the portal).
+        jwksUrl = null;
         keycloak = {
           namespace = "keycloak-operator";
           name = "keycloak";
@@ -171,6 +177,21 @@ let
       }
       // portal;
       portalPort = 7003;
+      provisionCfg = {
+        enable = false;
+        # The Keycloak group whose members get the parts (question 79: one group for both instances).
+        group = "happiest-users";
+        # The user name in the template. Its letters u and e are not in the base32 of Nix: it cannot be a part of a
+        # store path in the template.
+        placeholder = "zzuserzz";
+        resources.requests = {
+          cpu = "10m";
+          memory = "32Mi";
+        };
+      }
+      // provision;
+      provisionOn = provisionCfg.enable && portalCfg.enable;
+      provisionURL = "http://happiest-provision.${portalCfg.namespace}.svc.cluster.local/provision";
       funnelCfg = {
         enable = false;
         size = "1Gi";
@@ -1102,6 +1123,14 @@ let
                         (toString portalPort)
                         "--base-path"
                         portalCfg.path
+                      ]
+                      ++ lib.optionals (portalCfg.jwksUrl != null) [
+                        "--jwks-url"
+                        portalCfg.jwksUrl
+                      ]
+                      ++ lib.optionals provisionOn [
+                        "--provision-url"
+                        provisionURL
                       ];
                       ports = [
                         {
@@ -1273,6 +1302,373 @@ let
             };
           };
         };
+
+      # Provisioning (ADR-0019): the objects of a user for the placeholder user, and a CEL value from a Nix value in
+      # which each placeholder becomes `variables.user` (for the exact checks of the admission policy).
+      ph = provisionCfg.placeholder;
+      template = perUser ph;
+      celQuote = str: "'" + lib.replaceStrings [ "\\" "'" ] [ "\\\\" "\\'" ] str + "'";
+      cel =
+        v:
+        if builtins.isString v then
+          lib.concatMapStringsSep " + variables.user + " celQuote (lib.splitString ph v)
+        else if builtins.isList v then
+          "[" + lib.concatMapStringsSep ", " cel v + "]"
+        else if builtins.isAttrs v then
+          "{" + lib.concatStringsSep ", " (lib.mapAttrsToList (k: x: "${celQuote k}: ${cel x}") v) + "}"
+        else if builtins.isBool v then
+          (if v then "true" else "false")
+        else if v == null then
+          "null"
+        else
+          toString v;
+      templateOf = kind: lib.findFirst (d: d.kind == kind) (throw "provision: no ${kind} in the template") template;
+      provisionSA = "happiest-provision";
+      provisionPolicy = "${instance}-provisioner";
+      provisionImages = map ref [
+        daemonImage
+        sessionImage
+      ];
+      provisionDocs =
+        let
+          namespace = portalCfg.namespace;
+          meta = name: {
+            inherit name namespace;
+            labels = appLabels "provision";
+          };
+          verbs = [
+            "get"
+            "create"
+            "patch"
+          ];
+          role = templateOf "Role";
+          binding = templateOf "RoleBinding";
+          pod = "object.spec.template.spec";
+        in
+        [
+          {
+            apiVersion = "v1";
+            kind = "ConfigMap";
+            metadata = meta "happiest-provision-template";
+            # mkK3sManifest stays the one definition of the parts of a user: the check provision-template shows that
+            # the template with a user name is the same as the objects of this user.
+            data."template.json" = builtins.toJSON template;
+          }
+          {
+            apiVersion = "v1";
+            kind = "ServiceAccount";
+            metadata = meta provisionSA;
+          }
+          # The only ServiceAccount of the instance that makes namespaces and role bindings. The admission policy
+          # below limits it to the objects of a user of the shape of the template.
+          {
+            apiVersion = "rbac.authorization.k8s.io/v1";
+            kind = "ClusterRole";
+            metadata = clusterMeta provisionPolicy "provision";
+            rules = [
+              {
+                apiGroups = [ "" ];
+                resources = [
+                  "namespaces"
+                  "serviceaccounts"
+                  "configmaps"
+                  "services"
+                  "persistentvolumeclaims"
+                  "resourcequotas"
+                ];
+                inherit verbs;
+              }
+              {
+                apiGroups = [ "apps" ];
+                resources = [ "deployments" ];
+                inherit verbs;
+              }
+              {
+                apiGroups = [ "networking.k8s.io" ];
+                resources = [ "networkpolicies" ];
+                inherit verbs;
+              }
+              {
+                apiGroups = [ "rbac.authorization.k8s.io" ];
+                resources = [
+                  "roles"
+                  "rolebindings"
+                ];
+                inherit verbs;
+              }
+              # The Role of the daemon has rights that the provisioner does not have (pods): escalate and bind only
+              # for this Role (a server-side apply names it in the path).
+              {
+                apiGroups = [ "rbac.authorization.k8s.io" ];
+                resources = [ "roles" ];
+                resourceNames = [ role.metadata.name ];
+                verbs = [
+                  "escalate"
+                  "bind"
+                ];
+              }
+            ];
+          }
+          {
+            apiVersion = "rbac.authorization.k8s.io/v1";
+            kind = "ClusterRoleBinding";
+            metadata = clusterMeta provisionPolicy "provision";
+            roleRef = {
+              apiGroup = "rbac.authorization.k8s.io";
+              kind = "ClusterRole";
+              name = provisionPolicy;
+            };
+            subjects = [
+              {
+                kind = "ServiceAccount";
+                name = provisionSA;
+                inherit namespace;
+              }
+            ];
+          }
+          {
+            apiVersion = "admissionregistration.k8s.io/v1";
+            kind = "ValidatingAdmissionPolicy";
+            metadata = clusterMeta provisionPolicy "policy";
+            spec = {
+              failurePolicy = "Fail";
+              matchConstraints.resourceRules = [
+                {
+                  apiGroups = [ "" ];
+                  apiVersions = [ "v1" ];
+                  operations = [
+                    "CREATE"
+                    "UPDATE"
+                  ];
+                  resources = [
+                    "namespaces"
+                    "serviceaccounts"
+                    "configmaps"
+                    "services"
+                    "persistentvolumeclaims"
+                    "resourcequotas"
+                  ];
+                }
+                {
+                  apiGroups = [ "apps" ];
+                  apiVersions = [ "v1" ];
+                  operations = [
+                    "CREATE"
+                    "UPDATE"
+                  ];
+                  resources = [ "deployments" ];
+                }
+                {
+                  apiGroups = [ "networking.k8s.io" ];
+                  apiVersions = [ "v1" ];
+                  operations = [
+                    "CREATE"
+                    "UPDATE"
+                  ];
+                  resources = [ "networkpolicies" ];
+                }
+                {
+                  apiGroups = [ "rbac.authorization.k8s.io" ];
+                  apiVersions = [ "v1" ];
+                  operations = [
+                    "CREATE"
+                    "UPDATE"
+                  ];
+                  resources = [
+                    "roles"
+                    "rolebindings"
+                  ];
+                }
+              ];
+              matchConditions = [
+                {
+                  name = "provisioner";
+                  expression = "request.userInfo.username == 'system:serviceaccount:${namespace}:${provisionSA}'";
+                }
+              ];
+              variables = [
+                {
+                  name = "isNs";
+                  expression = "request.kind.kind == 'Namespace'";
+                }
+                {
+                  name = "labels";
+                  expression = "has(object.metadata.labels) ? object.metadata.labels : {}";
+                }
+                {
+                  name = "user";
+                  expression = "variables.labels[?'happiest.dev/user'].orValue('')";
+                }
+                {
+                  name = "ns";
+                  expression = "'${namespacePrefix}-' + variables.user";
+                }
+              ];
+              validations = [
+                {
+                  expression = "variables.user.matches('^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$')";
+                  message = "an object of the provisioner has the label happiest.dev/user with a valid user name";
+                }
+                {
+                  expression = "!variables.isNs || (object.metadata.name == variables.ns && variables.labels[?'happiest.dev/instance'].orValue('') == '${instance}' && variables.labels[?'app.kubernetes.io/name'].orValue('') == '${instance}')";
+                  message = "the provisioner makes only the namespace ${namespacePrefix}-<user> with the labels of the instance ${instance}";
+                }
+                {
+                  expression = "variables.isNs || (request.namespace == variables.ns && namespaceObject.metadata.labels[?'happiest.dev/instance'].orValue('') == '${instance}' && namespaceObject.metadata.labels[?'happiest.dev/user'].orValue('') == variables.user)";
+                  message = "an object of the provisioner is in the namespace of its user, of the instance ${instance}";
+                }
+                {
+                  expression = "request.kind.kind != 'Role' || (object.metadata.name == ${cel role.metadata.name} && object.rules == ${cel role.rules})";
+                  message = "the only Role is the Role of the daemon, with exactly its rules";
+                }
+                {
+                  expression = "request.kind.kind != 'RoleBinding' || (object.roleRef == ${cel binding.roleRef} && object.subjects == ${cel binding.subjects})";
+                  message = "the only RoleBinding binds the Role of the daemon to the ServiceAccount of the daemon";
+                }
+                {
+                  expression = "request.kind.kind != 'Deployment' || (${pod}.containers.all(c, c.image in ${cel provisionImages}) && ${pod}.?initContainers.orValue([]).all(c, c.image in ${cel provisionImages}) && size(${pod}.?ephemeralContainers.orValue([])) == 0 && !${pod}.?hostNetwork.orValue(false) && !${pod}.?hostPID.orValue(false) && !${pod}.?hostIPC.orValue(false) && ${pod}.?volumes.orValue([]).all(v, !has(v.hostPath)) && ${pod}.containers.all(c, !c.?securityContext.?privileged.orValue(false)) && ${pod}.?serviceAccountName.orValue('') in ['happier-daemon-' + variables.user, 'happier-session'])";
+                  message = "a Deployment of the provisioner runs only the images of the instance, without host access, with the ServiceAccounts of its user";
+                }
+                {
+                  expression = "request.kind.kind != 'Service' || object.spec.?type.orValue('ClusterIP') == 'ClusterIP'";
+                  message = "a Service of the provisioner is of the type ClusterIP";
+                }
+                {
+                  expression = "request.kind.kind != 'PersistentVolumeClaim' || (object.spec.?storageClassName.orValue('') == '${storageClass}' && !has(object.spec.dataSource) && !has(object.spec.dataSourceRef) && !has(object.spec.volumeName))";
+                  message = "a PVC of the provisioner has the StorageClass ${storageClass} and no data source";
+                }
+                {
+                  expression = "request.kind.kind != 'ServiceAccount' || object.metadata.name in ['happier-daemon-' + variables.user, 'happier-session']";
+                  message = "the ServiceAccounts of the provisioner are the ServiceAccounts of the daemon and of the sessions";
+                }
+                {
+                  expression = "request.kind.kind != 'ConfigMap' || object.metadata.name == 'happiest-claude-config'";
+                  message = "the only ConfigMap of the provisioner is happiest-claude-config";
+                }
+              ];
+            };
+          }
+          {
+            apiVersion = "admissionregistration.k8s.io/v1";
+            kind = "ValidatingAdmissionPolicyBinding";
+            metadata = clusterMeta provisionPolicy "policy";
+            spec = {
+              policyName = provisionPolicy;
+              validationActions = [ "Deny" ];
+            };
+          }
+          {
+            apiVersion = "apps/v1";
+            kind = "Deployment";
+            metadata = meta "happiest-provision";
+            spec = {
+              replicas = 1;
+              selector.matchLabels = appLabels "provision";
+              template = {
+                metadata.labels = appLabels "provision";
+                spec = {
+                  serviceAccountName = provisionSA;
+                  enableServiceLinks = false;
+                  securityContext = {
+                    runAsNonRoot = true;
+                    runAsUser = 1000;
+                    runAsGroup = 1000;
+                    seccompProfile.type = "RuntimeDefault";
+                  };
+                  containers = [
+                    {
+                      name = "provision";
+                      image = ref daemonImage;
+                      imagePullPolicy = "Never";
+                      command = [
+                        "/bin/happiest-provision"
+                        "--listen"
+                        ":8080"
+                        "--issuer"
+                        portalCfg.issuer
+                        "--client-id"
+                        portalCfg.clientId
+                        "--group"
+                        provisionCfg.group
+                        "--namespace-prefix"
+                        namespacePrefix
+                        "--template"
+                        "/etc/happiest-provision/template.json"
+                        "--placeholder"
+                        ph
+                      ]
+                      ++ lib.optionals (portalCfg.jwksUrl != null) [
+                        "--jwks-url"
+                        portalCfg.jwksUrl
+                      ];
+                      ports = [
+                        {
+                          name = "http";
+                          containerPort = 8080;
+                        }
+                      ];
+                      readinessProbe.httpGet = {
+                        path = "/healthz";
+                        port = 8080;
+                      };
+                      inherit (provisionCfg) resources;
+                      securityContext = restricted;
+                      volumeMounts = [
+                        {
+                          name = "template";
+                          mountPath = "/etc/happiest-provision";
+                          readOnly = true;
+                        }
+                      ];
+                    }
+                  ];
+                  volumes = [
+                    {
+                      name = "template";
+                      configMap.name = "happiest-provision-template";
+                    }
+                  ];
+                };
+              };
+            };
+          }
+          {
+            apiVersion = "v1";
+            kind = "Service";
+            metadata = meta "happiest-provision";
+            spec = {
+              selector = appLabels "provision";
+              ports = [
+                {
+                  name = "http";
+                  port = 80;
+                  targetPort = 8080;
+                }
+              ];
+            };
+          }
+          # Only the portal of the instance reaches the provisioner.
+          {
+            apiVersion = "networking.k8s.io/v1";
+            kind = "NetworkPolicy";
+            metadata = meta "happiest-provision";
+            spec = {
+              podSelector.matchLabels = appLabels "provision";
+              policyTypes = [ "Ingress" ];
+              ingress = [
+                {
+                  from = [ { podSelector.matchLabels = appLabels "portal"; } ];
+                  ports = [
+                    {
+                      protocol = "TCP";
+                      port = 8080;
+                    }
+                  ];
+                }
+              ];
+            };
+          }
+        ];
 
       # The pods that a daemon makes (ADR-0014): the daemon pod belongs to its user (the Happier terminal), thus the
       # policy, not the daemon, decides what a session pod can be. It applies to requests of the service accounts
@@ -1478,7 +1874,8 @@ let
         }
       ]
       ++ lib.concatMap perUser users
-      ++ lib.optionals portalCfg.enable portalDocs;
+      ++ lib.optionals portalCfg.enable portalDocs
+      ++ lib.optionals provisionOn provisionDocs;
 
       file = pkgs.writeText "happiest-k3s.yaml" (lib.concatMapStringsSep "\n---\n" builtins.toJSON docs + "\n");
     in
@@ -1491,7 +1888,11 @@ let
         daemonImage
         sessionImage
       ];
-      # For the scrape configuration of the monitoring addon on dc1 (static targets).
+      # The check provision-template (ADR-0019): the objects of a user, and the template with its placeholder.
+      userObjects = perUser;
+      provisionTemplate = builtins.toJSON template;
+      provisionPlaceholder = ph;
+            # For the scrape configuration of the monitoring addon on dc1 (static targets).
       metricsTargets = lib.optionals metricsOn (
         map (u: "happier-daemon.${nsOf u}.svc:${toString metricsPort}") users
       );

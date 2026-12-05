@@ -27,6 +27,7 @@ func main() {
 	prefix := flag.String("namespace-prefix", "happiest", "the namespace of a user is PREFIX-USER")
 	port := flag.Int("daemon-port", 7003, "the pairing port of happiest-proxy")
 	base := flag.String("base-path", "/happiest", "the path of the HTTPRoute")
+	provisionURL := flag.String("provision-url", "", "happiest-provision (ADR-0019); empty: only the users of --users")
 	flag.Parse()
 	if *issuer == "" {
 		fmt.Fprintln(os.Stderr, "happiest-portal: --issuer is necessary")
@@ -48,9 +49,10 @@ func main() {
 		DaemonURL: func(u string) string {
 			return fmt.Sprintf("http://happier-daemon.%s-%s.svc.cluster.local:%d", *prefix, u, *port)
 		},
-		HTTP:     &http.Client{Timeout: 5 * time.Second},
-		BasePath: strings.TrimSuffix(*base, "/"),
-		Log:      log,
+		HTTP:         &http.Client{Timeout: 5 * time.Second},
+		BasePath:     strings.TrimSuffix(*base, "/"),
+		ProvisionURL: *provisionURL,
+		Log:          log,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()

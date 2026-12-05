@@ -69,6 +69,28 @@
           happiest = config.packages.happiest;
         };
 
+        # ADR-0019: the template of happiest-provision with a user name is the same as the objects of this user in
+        # mkK3sManifest (one definition of the parts of a user). Checked at the evaluation.
+        provision-template =
+          let
+            m = self.lib.mkK3sManifest {
+              inherit pkgs;
+              instance = "happiest-next";
+              users = [ ];
+              funnel.enable = true;
+              claudeConfig."*" = ./tests/claude-config;
+              provision.enable = true;
+            };
+            same = u: builtins.toJSON (m.userObjects u) == builtins.replaceStrings [ m.provisionPlaceholder ] [ u ] m.provisionTemplate;
+            names = [
+              "alice"
+              "a-b-9"
+              "x"
+            ];
+          in
+          assert lib.all same names;
+          pkgs.runCommand "provision-template" { } "echo 'the template is the same as the objects of ${toString names}' > $out";
+
         # Spikes F0-1 and F0-2 (plan 04, phase 3): the hooks of Claude Code under the adapter, with a fake model.
         claude-hooks = import ./tests/claude-hooks.nix {
           inherit pkgs;
@@ -142,7 +164,11 @@
               portal = {
                 routes = false;
                 realm = false;
+                # jwt-test-issuer on the VM takes the place of Keycloak.
+                jwksUrl = "http://192.168.1.1:48020/jwks";
               };
+              # ADR-0019: a member of the group gets the parts at the first login.
+              provision.enable = true;
               nix.enable = false;
               sync.enable = false;
               gitHosts = [ ];
