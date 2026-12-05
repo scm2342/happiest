@@ -131,6 +131,7 @@ Magrathea shows what else must change (07):
 | A project sets its ID formats and the first free numbers | Magrathea continues its numbers; a project never uses a number again |
 | A task can have a `parent` | A review round makes many findings |
 | A task has a `base` and a `target` branch | A fix for a release branch does not start from the newest state (07) |
+| A task has a `release` and a `priority`; a release is an item | Refer to "Releases and the roadmap" |
 | A task names its checks (`checks`) | Refer to "Checks" |
 
 A task of the role `spec` changes a plan, an ADR or an idea on its branch, as each other change of the project.
@@ -335,6 +336,49 @@ A project says which commands prove what (the configuration of the project in th
 
 `submit` needs a summary of the tests that ran (the rule "`Tested: …`" of AGENTS.md, as a mechanism). The full
 check does not run for each task: it costs CPU hours at the build machines (IDEA-0010).
+
+## Releases and the roadmap
+
+Proposed 2026-12-05; questions 65 to 68. The funnel specification has only a field `roadmap` of a task. That is not
+sufficient: the service cannot say what is in a release, what is open, and which task comes first.
+
+- **A release is an item** (the type `release`; a project without versions calls it a milestone). It has a name
+  (for example `0.38`), a place in the order of the releases, a target branch (default `happiest/integration`; for a
+  patch release `happiest/release-0.35`), and a state.
+- A task can have a `release` and a `priority`. A task without a release is in the backlog.
+- **The order of the work.** `next_item` gives a role the ready task with the first release in the order, then the
+  highest priority, then the oldest. The backlog comes last. A project can put findings above a severity first.
+- **The roadmap** stays a plan file of the project, in prose (question 51). A session with the role `spec` makes the
+  releases and their tasks from it. A task can name the plan and the section that it implements. The command
+  `happiest-funnel roadmap` (and the tool `list_items`) shows each release: the tasks by state, the open blocking
+  questions, the tasks of the role `human`.
+
+The states of a release:
+
+| State | Meaning | Who |
+|-------|---------|-----|
+| planned | It has tasks, but no session takes them before the earlier releases | The user or `spec` |
+| active | Its tasks are in the order of the work | The user or `spec` |
+| ready | The Definition of Done passes | The service |
+| released | The user completed the release task | The user |
+
+**Definition of Done** of a release (the service checks it):
+
+- Each task of the release is `done`, or the user moved it to another release.
+- No blocking question of the release is open.
+- The `integration` check passed on the newest commit of the target branch.
+- Each task of the role `human` that the release needs is done (for example a test on a phone).
+
+When it passes, the service makes one task of the role `human`: "release 0.38", with the commit ID. The user merges
+the target branch into `main`, makes the tag and the signature, and pushes. The user completes the task with the
+result (the tag). The release is then `released`, and the publish step can run.
+
+**Release tasks.** A project has a list of tasks that each release needs, as templates: for Magrathea the change of
+`VERSION`, the status in the README, the new upgrade test after the tag. The service makes them when a release
+becomes active (before the tag) or released (after the tag).
+
+**The cadence.** Magrathea made 49 tags in 14 days. Each release needs the user once (question 68). A project can
+make fewer releases; the funnel does not decide this.
 
 ## Publishing
 

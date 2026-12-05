@@ -154,7 +154,9 @@ commit, Conventional Commits, "do not weaken the sandbox".
 - **Registers.** Each fix of a finding changes one line of plan 30 today. On task branches these lines cause a
   conflict at almost each integration. The state of a finding and the answer to a question must be state of the
   service (the user, question 63).
-- **Releases.** Gap 8. The last steps (the tag, the signature, the push) are tasks of the role `human`.
+- **Releases.** Gap 8, and 06, "Releases and the roadmap": a release is an item with a Definition of Done; the
+  last steps (the merge, the tag, the signature, the push) are one task of the role `human`. The release tasks of
+  Magrathea (`VERSION`, the README status, the upgrade test) are templates of the project.
 - **Old IDs** ("question 271", `S-47`) are in some hundred commit messages, in code and in test names. They stay
   valid as aliases; new numbers continue after the old ones.
 - **`doc/` of Magrathea must not refer to plans, ADRs or questions.** The publish step writes to a directory that

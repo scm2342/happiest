@@ -2,7 +2,8 @@
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
 6 and 9 to 17 on 2026-12-01. Questions 50 to 64 are for the work funnel (06, ADR-0016; 2026-12-05). The user
-answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month with the build gate).
+answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month with the build gate), and
+65 to 68 (releases and the roadmap in the work funnel).
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -438,3 +439,42 @@ answered 38, 39 and 50 to 64 on 2026-12-05. Open: 46 and 47 (after one month wit
     Recommendation: A until release 0.38 of Magrathea is done; then decide between A and B.
     **Decision (user, 2026-12-05):** A. Not now. The work on macOS runs outside happiest, or as tasks of the role
     `human`. Decide again when release 0.38 of Magrathea is done.
+65. **Are releases items of the work funnel?** (06, "Releases and the roadmap")
+    The work funnel (06) gives tasks to agent sessions. Today a release is a section of a roadmap file, a file
+    `VERSION` and a tag.
+    - A. Yes. A release (or a milestone) is an item: a name, a place in the order, a target branch, a state. A task
+      names its release. The roadmap stays a plan file in prose. Risk: the roadmap file and the release items can
+      disagree; a session with the role `spec` must keep them equal.
+    - B. Only a field `release` of a task (a text). Risk: no order between releases, no state, no check that a
+      release is complete.
+    - C. No. Releases stay in the files of the project. Risk: the service cannot show what a release contains, and
+      cannot put the work in an order.
+    Recommendation: A.
+66. **Who sets the order of the work?** (06, "Releases and the roadmap")
+    A program starts sessions when tasks are ready (the dispatcher, 06). Thus the order of the ready tasks decides
+    what the agents build first.
+    - A. The user, directly or through a session with the role `spec`: the order of the releases and a priority of
+      each task. The service gives the tasks in this order. Risk: work for the user; a wrong priority delays a
+      release.
+    - B. As A, but an agent with the role `spec` can change the order and the priorities without the user. Risk: an
+      agent decides what is important.
+    - C. No order: the oldest ready task first. Risk: a release waits for one task while the agents work on a later
+      release.
+    Recommendation: A. The inbox shows a change of the order that a `spec` session proposes.
+67. **Who says that a release is ready?** (06, "Releases and the roadmap")
+    - A. The service. It checks a Definition of Done (each task done, no open blocking question, the full check
+      passed on the newest commit, the tests of the user done) and then makes the release task for the user. Risk:
+      a release is "ready" by the rules while the user wants to wait; the user can leave the task open.
+    - B. The user says it; the service only shows the state of each check. Risk: the user must look.
+    Recommendation: A.
+68. **How many actions of the user does one release need?** (06, "Releases and the roadmap"; question 53)
+    Only the user merges into `main`, makes a tag, signs and pushes (questions 37 and 53). Magrathea made 49 tags in
+    14 days.
+    - A. One task of the user for each release: the merge of the target branch, the tag, the signature and the push
+      together, with the commit ID that the service names. Risk: the user is necessary for each release; many
+      small releases each day are many visits.
+    - B. Separate tasks: the merge of the integration branch when the user wants, and a release task. Risk: more
+      tasks; the integration branch and `main` are different for a longer time.
+    - C. As A, and a command for the laptop of the user that does the four steps for a ready release. Risk: one more
+      tool; it needs the keys of the user on the laptop (they are there for the signature already).
+    Recommendation: A, and C when the visits are too many.
