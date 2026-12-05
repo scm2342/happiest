@@ -28,6 +28,7 @@ type fake struct {
 	calls          []string
 
 	pvs        []*fakePV
+	funnelPVC  bool // the PVC of the work funnel exists (plan 06)
 	deployment bool
 	unpushed   string // output of the check of /workspaces; "ERR" fails it
 }
@@ -88,6 +89,11 @@ func (f *fake) run(_ context.Context, name string, args ...string) ([]byte, erro
 	switch {
 	case line == "kubectl get pv -o json":
 		return f.pvJSON(), nil
+	case strings.HasPrefix(line, "kubectl -n happiest get pvc happiest-funnel-u"):
+		if f.funnelPVC {
+			return []byte("persistentvolumeclaim/happiest-funnel-u\n"), nil
+		}
+		return nil, nil
 	case strings.HasPrefix(line, "kubectl patch pv "):
 		v := f.pv(args[2])
 		if v == nil {
@@ -462,5 +468,30 @@ func TestFunnelClaimIsAClaim(t *testing.T) {
 	}
 	if isClaim("u", "happiest-funnel-v") {
 		t.Fatal("the PVC of another user is a claim of u")
+	}
+}
+
+// The PVC of the work funnel (plan 06) counts for the step "data protection" of happiest status when it exists.
+func TestStatusCountsTheFunnelVolume(t *testing.T) {
+	f := &fake{podRunning: true, loggedIn: true, claudeLoaded: true, pvs: volumesOf("Retain"), funnelPVC: true}
+	var out bytes.Buffer
+	tl := tool(f, &out)
+	st, err := tl.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The PVC exists, but no volume is bound to it yet: not protected.
+	if st.Done() || st.Data.Expected != len(Claims("u"))+1 {
+		t.Fatalf("status %+v", st.Data)
+	}
+	f.pvs = append(f.pvs, &fakePV{name: "pv-funnel", claim: "happiest-funnel-u", reclaim: "Delete", claimExists: true})
+	st, _ = tl.Status(context.Background())
+	if st.Done() {
+		t.Fatalf("a funnel volume without Retain is protected: %+v", st.Data)
+	}
+	f.pvs[len(f.pvs)-1].reclaim = "Retain"
+	st, _ = tl.Status(context.Background())
+	if !st.Done() {
+		t.Fatalf("not done: %+v", st.Data)
 	}
 }

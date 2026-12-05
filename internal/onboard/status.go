@@ -19,7 +19,11 @@ type Status struct {
 // DataState is the protection of the volumes of the user (reclaim policy Retain).
 type DataState struct {
 	Retained, All int
-	Err           error
+	// Expected is the number of volumes that the user must have: the PVCs of each manifest, and the optional PVCs
+	// that exist (the state of the work funnel). Missing are the expected claims without a volume.
+	Expected int
+	Missing  []string
+	Err      error
 }
 
 // PodState is the daemon pod.
@@ -78,7 +82,7 @@ func (t *Tool) Status(ctx context.Context) (Status, error) {
 		st.Happier.Err = fmt.Errorf("the daemon pod does not run")
 		st.Claude.Err = st.Happier.Err
 	}
-	st.Data.Retained, st.Data.All, st.Data.Err = t.dataState(ctx)
+	st.Data, st.Data.Err = t.dataState(ctx)
 	out, err := t.kubectl(ctx, "get", "pods", "-l", t.label("session"), "-o", "name")
 	if err == nil {
 		st.Sessions = len(strings.Fields(string(out)))
@@ -202,7 +206,7 @@ func (s Status) Done() bool {
 }
 
 func (d DataState) protected() bool {
-	return d.Err == nil && d.All >= len(Claims("")) && d.Retained == d.All
+	return d.Err == nil && d.Expected > 0 && len(d.Missing) == 0 && d.Retained == d.All
 }
 
 // Print writes the status for a human.
@@ -253,8 +257,8 @@ func (t *Tool) Print(s Status) {
 	case s.Data.Err != nil:
 		t.printf("%s data protection: unknown (%v)\n", mark(false), s.Data.Err)
 	case !s.Data.protected():
-		t.printf("%s data protection: %d of %d volumes (of %d) have the reclaim policy Retain (happiest setup --user %s)\n",
-			mark(false), s.Data.Retained, s.Data.All, len(Claims("")), t.User)
+		t.printf("%s data protection: %d of %d volumes have the reclaim policy Retain; without a volume: %v (happiest setup --user %s)\n",
+			mark(false), s.Data.Retained, s.Data.All, s.Data.Missing, t.User)
 	default:
 		t.printf("%s data protection: the %d volumes have the reclaim policy Retain\n", mark(true), s.Data.All)
 	}

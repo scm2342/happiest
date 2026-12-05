@@ -12,7 +12,7 @@ func Claims(user string) []string {
 }
 
 // OptionalClaims are PVCs of a user that only some manifests have: the state of the work funnel (plan 06). They
-// count for `happiest remove`, not for the step "data protection" of `happiest status`.
+// count for `happiest remove`, and for the step "data protection" of `happiest status` when they exist.
 func OptionalClaims(user string) []string {
 	return []string{"happiest-funnel-" + user}
 }
@@ -101,18 +101,40 @@ func (t *Tool) ProtectData(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-// dataState is for the status: the number of volumes with Retain, of all volumes.
-func (t *Tool) dataState(ctx context.Context) (retained, all int, err error) {
+// dataState is for the status: the number of volumes with Retain, of all volumes, and the expected claims that
+// have no volume. The expected claims are the PVCs of each manifest, and the optional PVCs that exist (the state of
+// the work funnel).
+func (t *Tool) dataState(ctx context.Context) (DataState, error) {
+	var d DataState
 	vs, err := t.volumes(ctx)
 	if err != nil {
-		return 0, 0, err
+		return d, err
 	}
+	have := map[string]bool{}
 	for _, v := range vs {
+		have[v.Claim] = true
 		if v.Reclaim == "Retain" {
-			retained++
+			d.Retained++
 		}
 	}
-	return retained, len(vs), nil
+	d.All = len(vs)
+	expected := Claims(t.User)
+	for _, c := range OptionalClaims(t.User) {
+		out, err := t.kubectl(ctx, "get", "pvc", c, "--ignore-not-found", "-o", "name")
+		if err != nil {
+			return d, err
+		}
+		if strings.TrimSpace(string(out)) != "" {
+			expected = append(expected, c)
+		}
+	}
+	d.Expected = len(expected)
+	for _, c := range expected {
+		if !have[c] {
+			d.Missing = append(d.Missing, c)
+		}
+	}
+	return d, nil
 }
 
 // unpushedScript lists the projects in /workspaces with changed files or commits that no remote has.
