@@ -1,7 +1,8 @@
 # 05 – Open questions
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
-6 and 9 to 17 on 2026-12-01. No question is open.
+6 and 9 to 17 on 2026-12-01. Questions 50 to 64 are for the work funnel (06, ADR-0016; 2026-12-05). Open: 38, 39,
+46, 47 and 50 to 64.
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -206,3 +207,170 @@ Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The 
     container `proxy`). Risk, accepted: users without their own token share one store at nixbuild.net and can read
     the store paths of the other users. Rejected: only accounts of the users (each user must open an account), only
     the account of the admin (no isolation between users at nixbuild.net).
+50. **Which model credential do the sessions of the work funnel use?** (06, "The model credential of a role";
+    ADR-0011; question 10)
+    The work funnel (06) gives tasks to sessions that have a role. A hook of Claude Code (the Stop hook) gives such
+    a session its next task at the end of a turn, without the user. Later a program (the dispatcher) starts sessions.
+    The user said (2026-12-05): `claude-agent-acp` is acceptable if the rules of Anthropic for the subscription
+    permit it. Read on 2026-12-05 (the text, not legal advice):
+    - Permitted: the own subscription with the unmodified Claude Code binary (code.claude.com, "Legal and
+      compliance"); `claude setup-token` "for CI pipelines, scripts" (question 10). The adapter starts this binary.
+    - Against: Consumer Terms, section 3: no access "through automated or non-human means", except with an API key
+      "or where we otherwise explicitly permit it". "Legal and compliance": developers who use the Agent SDK "should
+      use API key authentication".
+    - Not documented: some sessions at the same time, unattended runs of hours, a coordinator that gives the next
+      task, `claude-agent-acp`.
+    Options:
+    - A. The subscription only for sessions without a role (as today). Each session with a role uses an API key of
+      the user. Risk: API cost for all work of the funnel.
+    - B. The subscription for sessions that the user starts, also when the Stop hook continues them. An API key for
+      sessions that the dispatcher starts. Risk: Anthropic can see a run of hours without the user as automated
+      access.
+    - C. The subscription for all sessions. Risk: as B, and larger; Anthropic can limit the account.
+    - D. Ask Anthropic for a written statement. No run without the user on the subscription until the answer.
+      Risk: no answer comes, and then A, B or C is necessary.
+    The API key in A and B is new work, and needs a new ADR that supersedes ADR-0011 (06). A replacement of the
+    adapter by `claude -p` does not change the question, and Happier needs ACP.
+    Recommendation: D. The steps F1 to F5 of 04 use a stub agent and a small number of attended turns. Thus the
+    answer is necessary only before step F6.
+51. **Where are the ADRs and the ideas of a project that the funnel manages?** (06, "Work items"; 07)
+    The funnel specification (06) puts ADRs and ideas into the state repository of the service, and copies them
+    into the project at a release. Magrathea and happiest have them in the project repository, in one history with
+    the code; plans cite them by number. Plans stay files of the project in each option.
+    - A. In the state repository. An import for existing projects. Risk: two histories; a decision and its code are
+      not in one commit; much work for Magrathea (77 ADRs, 39 ideas, aliases).
+    - B. In the project repository, as today. A task of the role `spec` changes them on its branch. The state
+      repository has only tasks, questions, sessions and the configuration. The Definition of Ready reads the
+      status of an ADR from the integration branch, thus it needs option A or C of question 53; a session reports
+      the status, because the service reads no workspace (question 61). Risk: an agent can report a wrong status,
+      and can change an ADR file on its branch; only the verifier sees it.
+    - C. Build both; each project selects. Risk: two code paths for the Definition of Ready and the publish step;
+      only B has a user now.
+    Recommendation: B. Add A when a new project needs it.
+52. **How much does a task see of the other tasks of its project?** (06, "Code"; ADR-0015; ADR-0013)
+    A session pod mounts one workspace (ADR-0015). A project of the work funnel is one workspace.
+    - A. One git worktree for each task, in the workspace of the project. Each session of the project sees all
+      worktrees and the one `.git` directory. Advantage: no restart; one session can do some tasks in sequence.
+      Risk: an implementer can read and change the worktree of another task and of the verifier, and can move each
+      branch.
+    - B. One clone for each task in a directory of the workspace PVC, mounted with `subPath`: a session sees only
+      its task. Risk: one session for each task, thus a program must start each session (the dispatcher of 06);
+      more disk (Magrathea: 1 GB of caches for each clone).
+    - C. One workspace PVC for each task. Risk: as B, and a restart of the daemon pod for each task (question 29);
+      each task must be on `buildWorkspaces`.
+    Recommendation: A. The implementer and the verifier are sessions of one user in one workspace, and a workspace
+    is the unit of isolation (question 26, ADR-0015). The risk stays; thus the verifier is a check of quality, not
+    a security boundary.
+53. **What happens to the code when the verifier approves a task?** (06, "Code"; question 37)
+    This is an open question of the funnel specification: "Does merging stay manual, or does `approve` merge to
+    main?"
+    - A. The approved commit goes onto a branch `happiest/integration` in the workspace. New tasks start there. The
+      user merges this branch into `main`. Risk: wrong work is the base of later tasks before the user sees it.
+    - B. Nothing. The user merges each task branch. Risk: the user is the bottleneck (Magrathea: 67 commits each
+      day); a task that depends on another task waits for the merge.
+    - C. As A, and a merge request for the integration branch through the proxy (IDEA-0006). Risk: code for each
+      git host.
+    - D. `approve` merges into `main` and pushes. Risk: against question 37 ("the agent pushes branches; a person
+      merges them"); no person sees the code before `main`.
+    Recommendation: A.
+54. **How does the user answer questions?** (06, "The inbox"; "Use Happier as it is")
+    Happier has no list for the questions of the work funnel.
+    - A. The user talks to a session with the role `inbox` in the Happier app. The session records each answer with
+      a tool. The terminal of the daemon pod is a second way. Risk: each batch of answers uses model turns. Risk:
+      the session is an agent, and can record an answer that the user did not give (today an agent writes the
+      decisions into the questions file; the trust is the same).
+    - B. As A, but an answer of the session is a proposal. The user confirms a batch with one command in the
+      terminal of the daemon pod, which no agent can reach. Risk: a second step for each batch, on a phone too.
+    - C. Only the terminal of the daemon pod. Risk: slow on a phone; no dialogue about a question.
+    - D. A page with a write path in the portal. Risk: changes ADR-0014 (the portal is read-only); a second
+      frontend.
+    Recommendation: A; B if the user wants the control. D or IDEA-0013 later, when A is too slow.
+55. **Who starts the sessions of the funnel, and who starts them again?** (06, "Who starts a session"; question 38)
+    - A. The user starts each session in Happier. A hook of Claude Code (the Stop hook, 06) gives the session its
+      next task when a turn ends. When each task waits for an answer, the session stops. Risk: no work runs then
+      until the user sends a message, and no notification tells the user about a new question.
+    - B. A program in the daemon pod (the dispatcher, 06) starts sessions and sends messages to stopped sessions
+      with the Happier CLI. Risk: trusted code uses the Happier credential of the user without an action of the
+      user; question 50.
+    Recommendation: A first (as v1 of the funnel specification), then B after spike F0-3 and the answer to
+    question 50.
+56. **A second harness or another model for the verifier?** (IDEA-0011; ADR-0011; question 4)
+    - A. Later. The verifier is Claude Code with its own brief and, if the user wants, another model of Anthropic.
+      Risk: the model that wrote the code also verifies it, and can make the same error; the work stops at the
+      weekly limit of the subscription.
+    - B. Now: OpenCode or Pi with a model from OpenRouter. Risk: a new ADR in place of ADR-0011, a second image, a
+      second upstream of the proxy, before the first use of the funnel.
+    Recommendation: A.
+57. **Where does `happiest-funnel` run?** (06, "The service"; ADR-0014)
+    The service holds the coordination state. It mounts no workspace (question 61).
+    - A. A container in the daemon pod of the user, the state on its own PVC, a Unix socket to the proxy. Risk: the
+      user has a shell in this pod and can change the state by hand; each new workspace restarts the daemon pod, and
+      thus the service and all sessions (question 29).
+    - B. An own pod for each user. Advantage: it runs on during a restart of the daemon pod. Risk: one more pod, a
+      network path from the proxy with its own authentication, one more NetworkPolicy.
+    - C. One service for all users. Risk: against the namespace boundary (ADR-0014).
+    Recommendation: A. B later, if the restarts are a problem.
+58. **What does the publish step write into the project repository?** (06, "Publishing")
+    The publish step copies the work items from the state repository of the funnel into the project repository at
+    a release. This is an open question of the funnel specification.
+    - A. Only the state at the release, in one commit, without private items and without the configuration. Risk:
+      the history of the process (who asked, who answered, when) is not public.
+    - B. The full history of the state repository too (for example `git subtree`). Risk: private items and the
+      configuration stay in the history.
+    Recommendation: A. With option B of question 51 the published part is small: tasks and answered questions.
+59. **Does the funnel service store credentials, and can an admin share a credential?** (06; IDEA-0012; ADR-0014)
+    The funnel specification has a credential store for each user in the service, and shared grants with a log.
+    - A. No store. The credentials stay Happier saved secrets, and `happiest-proxy` puts them in. Shared grants and
+      token exchange are IDEA-0012. Risk: a team cannot share a credential.
+    - B. A store in the service, encrypted at rest. Risk: a second place for secrets.
+    Recommendation: A.
+60. **Do users bring their own OCI images as environments?** (06; 02, "Environments"; ADR-0008)
+    The funnel specification has environments with an image of the user, local MCP servers and plugins.
+    - A. No. The environment is the `.envrc` of the workspace with Nix, the Claude configuration (02) and the MCP
+      servers that Happier gives. All sessions use the session image from Nix. Risk: a project without Nix must add
+      a `.envrc`; a local MCP server must be in the environment of the workspace.
+    - B. Images of users. Risk: a registry, a change of the admission policy, images with unknown content.
+    Recommendation: A.
+61. **Where does the git work on a task run: the worktree, and the integration of an approved commit?** (06, "The
+    service" and "Code"; ADR-0013)
+    An agent can write `.git/config` and `.git/hooks` of its workspace. A git command there can run the code of
+    an agent.
+    - A. In the session pods. The service mounts no workspace; it records branch names and commit IDs that the
+      sessions report. Risk: an agent does the integration, and can report a wrong commit ID; the full check and
+      the merge of the user into `main` are the controls.
+    - B. In the container of the service (trusted, outside gVisor), with the hooks and the configuration of the
+      repository off. Risk: one missed setting gives an agent the coordination state and the daemon pod.
+    - C. The service has its own bare clone on its PVC, fetches the approved commit from the workspace, and
+      integrates there. Risk: the fetch reads data of an agent in trusted code; the workspace needs the result back.
+    Recommendation: A.
+62. **Who decides that a question blocks its task?** (06, "Questions")
+    A question that does not block lets the agent continue with its own recommendation, until the user answers.
+    - A. The agent, for each question. Risk: the agent works on a guess for a decision that is for the user (a
+      conflict of ADR-0013, a core concept).
+    - B. The agent; but the service makes a question blocking when it refers to an ADR, a requirement, or a subject
+      on a list of the project. Risk: more parked tasks.
+    - C. Each question blocks; the recommendation is only a help for the user. Risk: a session has no ready task
+      sooner.
+    Recommendation: B.
+63. **Do the registers of Magrathea move into the funnel?** (07, "Changes in the Magrathea repository")
+    Magrathea has a questions file (390 questions) and a findings list (plan 30, 195 findings). Its AGENTS.md and
+    its two review skills tell an agent to write there, and to commit on `main`. Many task branches that change
+    these files cause conflicts.
+    - A. New questions and findings are items of the funnel. The two files stop at their last number and stay as
+      history. AGENTS.md, the skills and `release/README.md` of Magrathea change. Risk: the registers are not in the
+      repository between two publish steps.
+    - B. As A, and the publish step writes the two files again in their old format. Risk: more code; the format is
+      of one project.
+    - C. The files stay the registers; only tasks are items. Risk: conflicts at the integration; the rule of the
+      brief ("use `ask`") and the rule of AGENTS.md ("put it into the file") are different.
+    Recommendation: A.
+64. **Does happiest get a way to a Mac of the user?** (07, gap 12; 02, "Build gate"; question 45)
+    The plan of Magrathea for release 0.39 uses a Mac of the user as a Nix builder (`aarch64-darwin`) and as a test
+    host over SSH. The build gate has machines only for `kvm`, and a session has no SSH.
+    - A. Not now. The work on macOS runs on the laptop of the user, outside happiest, or as tasks of the role
+      `human`. Risk: an agent in happiest cannot test the macOS code.
+    - B. The Mac as a build machine of the gate, for the system `aarch64-darwin`. Risk: a machine in the home of the
+      user behind the gate; question 45 wants machines without secrets.
+    - C. As B, and a route of the proxy for commands on a test account of the Mac. Risk: a new way out of the
+      sandbox to a machine of the user.
+    Recommendation: A until release 0.38 of Magrathea is done; then decide between A and B.

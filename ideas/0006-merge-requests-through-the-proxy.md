@@ -2,7 +2,8 @@
 
 - Status: New
 - Date: 2026-12-01
-- Related ADRs: ADR-0008, ADR-0012 (makes it easier: `happiest-proxy` holds the credentials of the hosts)
+- Related ADRs: ADR-0008, ADR-0012 (makes it easier: `happiest-proxy` holds the credentials of the hosts), ADR-0016
+  (makes it more useful: a request for the integration branch of the work funnel, question 53)
 
 ## Idea
 

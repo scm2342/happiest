@@ -4,7 +4,8 @@
 - Date: 2026-12-01
 - Related ADRs: ADR-0007 (makes it less necessary), ADR-0008 (makes it easier: the sessions run on Kubernetes),
   ADR-0009 (makes it easier: one seam in the launcher; the list "kagent fit" in 02), ADR-0010 (makes it
-  easier: the kagent clients are in Go), ADR-0011 (makes it more difficult: kagent expects an API key)
+  easier: the kagent clients are in Go), ADR-0011 (makes it more difficult: kagent expects an API key), ADR-0016
+  (the hooks and the MCP server of the work funnel must operate in the sandbox of kagent; 02, "kagent fit")
 
 ## Idea
 

@@ -5,7 +5,8 @@
 - Date: 2026-12-03
 - Related ADRs: ADR-0008 (the gateway as the only way out: the gate is a route of `happiest-proxy`), ADR-0009 (no
   effect: the gate is not part of the runtime), ADR-0012 (the proxy holds the credentials), ADR-0013 (two conflicts,
-  questions 44 and 45), ADR-0015 (makes question 39 easier)
+  questions 44 and 45), ADR-0015 (makes question 39 easier), ADR-0016 (the work funnel needs the gate for the checks of
+  Magrathea, and some sessions raise the load; 07)
 
 ## Idea
 

@@ -21,6 +21,8 @@ nono wrapper, refer to `~/nixos/home/happier.nix`). nono uses Landlock on the ke
 6. The sessions run on the k3s cluster of dc1, with the platform parts that are there: the gVisor RuntimeClass,
    the agent gateway, images from Nix (ADR-0008).
 7. kagent can become the runtime later without a change to the Happier integration (ADR-0009).
+8. Some agents with roles work on one project while the user writes specifications. An agent does not wait for an
+   answer: a question parks one task, and the agent takes the next one (06, ADR-0016; proposed 2026-12-05).
 
 ## Non-goals
 
@@ -44,3 +46,6 @@ nono wrapper, refer to `~/nixos/home/happier.nix`). nono uses Landlock on the ke
 | R9 | Only the launcher knows the runtime (`k8s-pod`, later `kagent`) | ADR-0009 |
 | R10 | Claude Code with the subscription of the user (setup token) | ADR-0011 |
 | R11 | More users later: every name and Secret contains the user from the start | Question 5 |
+| R12 | Only the funnel service writes the coordination state; no session pod mounts it; a session reaches the service only through `happiest-proxy` | ADR-0016 (Proposed, 2026-12-05) |
+| R13 | The role of a session comes from outside the sandbox; the service enforces what a role may do | ADR-0016 (Proposed) |
+| R14 | The user can develop Magrathea in happiest. Exceptions: what needs KVM in the pod (the build gate), and what only the user can do | 07 (proposed 2026-12-05) |

@@ -35,3 +35,5 @@ later on the same day:
 
 - IDEA-0005 (web fetch through MCP): makes it easier. The fetch can be a route of the proxy.
 - IDEA-0006 (merge requests): makes it easier. An API route of the proxy.
+- IDEA-0011 (other harnesses and models for a role): makes it easier. A second upstream of the route `/model`.
+- IDEA-0012 (shared grants and token exchange): makes it easier. The proxy is the place for a grant and its log.

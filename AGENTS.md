@@ -18,7 +18,9 @@ policy (ADR-0014), the Claude token from a Happier saved secret, the portal (Key
 through the proxy, environments (`.envrc`, a Nix builder for each user), metrics; phase 2 of plan 04: workspaces
 (one PVC each, `happiest-workspace`), the list of MCP tools, the Claude configuration, limits, `update-adapter`.
 Syncthing (`happiest-sync`). Next: deletion (questions 40 to 42) and the build gate (IDEA-0010), the test on dc1,
-questions 38 and 39.
+questions 38 and 39. Planned (2026-12-05): the work funnel (plan 06, ADR-0016 Proposed, phase 3 of plan 04):
+work items, roles and questions that do not block a session; the first project is Magrathea (plan 07); questions
+50 to 64.
 - For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
   `~/nixos-config` (the user).
 
@@ -28,6 +30,7 @@ questions 38 and 39.
 |------|---------|
 | `plans/` | The current design. `plans/README.md` lists the documents. |
 | `plans/05-open-questions.md` | Questions without a decision. Decided questions are struck through, with the decision. |
+| `plans/06-work-funnel.md`, `plans/07-reference-project-magrathea.md` | The work funnel (ADR-0016) and its first project. Planned, not built. |
 | `plans/spikes/` | The results of the spikes (template: `plans/spikes/template.md`). |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time (ADR-0006). |

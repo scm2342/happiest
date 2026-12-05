@@ -65,8 +65,8 @@ Go (ADR-0010), a static binary; the k8s API with the token of the service accoun
 The runtime interface of ADR-0009 sits between steps 1 and 5: `start(session) -> ACP stream`, `stop(session)`.
 The first runtime is `k8s-pod`.
 
-A reaper in the launcher (`happiest-launch --reap`, a CronJob) deletes session pods whose daemon pod UID is not
-the current one, and pods older than the maximum age.
+The reaper is in `happiest-proxy` (section "Monitoring"): it deletes session pods whose daemon pod UID is not the
+current one, and pods that no launcher holds. A session pod has no maximum age.
 
 ## Session pod
 
@@ -86,7 +86,7 @@ the current one, and pods older than the maximum age.
 | Egress | open for now; the manifest option `sessionEgress` (section "Egress") | Question 13 |
 | Ingress | NetworkPolicy: only the daemon pod of the user, port 7000 | Only the launcher talks ACP |
 | Readiness | `acp-bridge` serves `GET /ready` on :7002; ready when `happiest-proxy` answered once | A TCP probe on :7000 would use the one connection; the NetworkPolicy admits a new pod only after some time (spike `k3s-vm`) |
-| Limits | requests and limits for CPU and memory; `activeDeadlineSeconds` | Values in the manifest builder |
+| Limits | requests and limits for CPU and memory; no time limit (`activeDeadlineSeconds` is not set) | Values in the manifest builder; a session of the work funnel runs for hours (06) |
 
 `acp-bridge` accepts one connection, starts the adapter, and stops when the connection closes. When the adapter
 stops, the pod ends (`restartPolicy: Never`). A new connection for the same session is a new pod with
@@ -114,6 +114,8 @@ credential); the proxy refuses a token of a session that is not registered. Rout
 - `/mcp/<session>/<port>/…` (section "MCP"): to `127.0.0.1:<port>` of the daemon pod, only for the session of the
   token.
 - Planned: the build gate (section "Build gate"), a TCP port for the Nix builder of the user, not an HTTP route.
+- Planned: `/funnel/mcp` and `/funnel/hook/<event>` to the service `happiest-funnel` in the daemon pod (06,
+  ADR-0016). The proxy adds the user, the session, the role and the project.
 
 Before 2026-12-01 the plan had a listener in each launcher process. Two sessions at the same time would use the
 same port; thus, one proxy for each user.
@@ -463,6 +465,28 @@ the time in the queue).
   and cache.nixos.org. First nixbuild.net (`eu.nixbuild.net`).
 - To check in the VM test: the build hook of the daemon for one connection uses `builders` of `--option`.
 
+## Work funnel (planned, 06, ADR-0016)
+
+Planned 2026-12-05, not built. The design is in 06; the open points are questions 50 to 64. The parts that change
+this document when they are built:
+
+- **Daemon pod:** a container `funnel` (`happiest-funnel`), with a Unix socket in `/run/happiest` and the PVC
+  `happiest-funnel-<user>` (a fourth volume of the user). It mounts no workspace: `happiest-workspace new` does not
+  change for it. The container and the PVC count for the ResourceQuota.
+- **Launcher:** it reads `HAPPIEST_FUNNEL_ROLE` from its environment, gives the role to the proxy with the
+  registration, and adds the MCP server `funnel` to `session/new` and `session/load` for a session with a role.
+- **Proxy:** the routes `/funnel/mcp` and `/funnel/hook/<event>`; it sets the identity headers from the registry;
+  it tells the service when a session goes away.
+- **Session image:** the program `happiest-funnel-hook` and `/etc/claude-code/managed-settings.json` with the hooks
+  SessionStart and Stop. The `settings.json` of the user is still not copied (section "Claude configuration").
+- **Admission policy** `happiest-session-pods`: no change; the PVC of the funnel stays off its list.
+- **Deletion:** `happiest-workspace delete` asks the service first (a claimed task refuses the deletion); the state
+  repository of the project goes to a trash directory on the PVC of the funnel for `workspaceTrashDays`; `happiest
+  remove` deletes the PVC of the funnel too.
+- **Monitoring:** the metrics of 06, "Interaction with the other parts of happiest".
+- **Tests:** the VM test `k3s` gets the cases of the steps F2 to F5 (04, phase 3); they go into 03 when they are
+  built.
+
 ## Git
 
 The user decided: a session may push from the start (question 12), to the hosts Gitea (the private instance of the
@@ -665,6 +689,9 @@ The procedure:
 | Only the workspace of the session (one PVC, or a `subPath` of the old PVC) | Probably (the PVC of the agent); `subPath`: to check |
 | The Claude configuration of the user (a ConfigMap, copied into the configuration directory by `acp-bridge`) | Unknown: a ConfigMap volume and a step before the start of the agent; to check |
 | Builds with KVM through the build gate (IDEA-0010) | Yes: the gate is in `happiest-proxy` and the Nix builder, not in the runtime |
+| The MCP server `funnel` through `happiest-proxy` (06) | Unknown, as the MCP server of Happier |
+| The hooks of Claude Code for the funnel: managed settings and the hook program in the sandbox (06) | Unknown: files in the image of the agent; to check |
+| The worktrees of a workspace, each with its own environment (06, "Code") | Probably (paths on the volume of the workspace); to check |
 
 ## Local backend (ADR-0007, superseded, deleted)
 

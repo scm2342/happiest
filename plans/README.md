@@ -1,6 +1,7 @@
 # happiest – planning documents
 
-happiest runs Claude Code sessions for Happier in sandboxes, one gVisor container for each session.
+happiest runs Claude Code sessions for Happier in sandboxes, one gVisor container for each session. A work funnel
+(06) gives the sessions work, so that they do not wait for answers.
 
 | Document | Subject |
 |----------|---------|
@@ -9,6 +10,8 @@ happiest runs Claude Code sessions for Happier in sandboxes, one gVisor containe
 | [03-testing.md](03-testing.md) | Test levels, tests in a sandbox, what each test proves |
 | [04-roadmap.md](04-roadmap.md) | Phases and steps |
 | [05-open-questions.md](05-open-questions.md) | Decisions that are not yet made |
+| [06-work-funnel.md](06-work-funnel.md) | The work funnel: work items, roles, questions that do not block, hooks |
+| [07-reference-project-magrathea.md](07-reference-project-magrathea.md) | Magrathea as the first project: needs, fit, gaps |
 | [spikes/](spikes/README.md) | The results of the spikes |
 
 Decisions are in [`../adr/`](../adr/README.md). Ideas for a later time are in [`../ideas/`](../ideas/README.md).
