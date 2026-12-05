@@ -454,3 +454,13 @@ func TestUsers(t *testing.T) {
 		t.Fatalf("%v %v", got, err)
 	}
 }
+
+// The PVC of the work funnel (plan 06) is a volume of the user: happiest remove must find and delete it.
+func TestFunnelClaimIsAClaim(t *testing.T) {
+	if !isClaim("u", "happiest-funnel-u") {
+		t.Fatal("the PVC happiest-funnel-u is not a claim of the user")
+	}
+	if isClaim("u", "happiest-funnel-v") {
+		t.Fatal("the PVC of another user is a claim of u")
+	}
+}

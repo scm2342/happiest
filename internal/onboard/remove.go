@@ -143,7 +143,8 @@ func (t *Tool) Remove(ctx context.Context, yes bool, in io.Reader) error {
 			return err
 		}
 	}
-	if _, err := t.kubectl(ctx, append([]string{"delete", "pvc", "--ignore-not-found", "--wait=false"}, Claims(t.User)...)...); err != nil {
+	if _, err := t.kubectl(ctx, append(append([]string{"delete", "pvc", "--ignore-not-found", "--wait=false"}, Claims(t.User)...),
+		OptionalClaims(t.User)...)...); err != nil {
 		return err
 	}
 	if _, err := t.kubectl(ctx, "delete", "service,serviceaccount,role,rolebinding,networkpolicy,resourcequota,secret,pvc",

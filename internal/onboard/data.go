@@ -11,12 +11,18 @@ func Claims(user string) []string {
 	return []string{"happiest-workspaces-" + user, "happiest-claude-" + user, "happier-home-" + user, "happiest-nix-" + user}
 }
 
+// OptionalClaims are PVCs of a user that only some manifests have: the state of the work funnel (plan 06). They
+// count for `happiest remove`, not for the step "data protection" of `happiest status`.
+func OptionalClaims(user string) []string {
+	return []string{"happiest-funnel-" + user}
+}
+
 // WorkspaceClaimPrefix is the start of the names of the workspace PVCs of a user (internal/workspace, ADR-0015).
 func WorkspaceClaimPrefix(user string) string { return "happiest-ws-" + user + "-" }
 
 // isClaim is true for a PVC of the user: the PVCs of the manifest and the workspaces.
 func isClaim(user, name string) bool {
-	for _, c := range Claims(user) {
+	for _, c := range append(Claims(user), OptionalClaims(user)...) {
 		if c == name {
 			return true
 		}
