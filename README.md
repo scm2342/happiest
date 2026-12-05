@@ -50,28 +50,28 @@ nix develop            # or: direnv allow
 check                  # all offline checks and VM tests
 ```
 
-On dc1 (the addon `happiest` in `~/nixos-config`), after the deploy, on your laptop, outside an agent sandbox:
+A new user does not need the admin on the command line. The user connects the daemon in the portal and gives the
+Claude token as a Happier saved secret ([docs/user-guide.md](docs/user-guide.md)).
+
+- Instance `happiest`: the admin adds the user to Keycloak (group `happiest-users`) and to the Nix list
+  `happiest-users.nix` in `~/nixos-config`, and deploys. The portal is `/happiest`.
+- Instance `happiest-next` (the work funnel, plan 06): the admin adds the user to Keycloak only. The provisioner makes
+  the daemon at the first login in the portal `/happiest-next` (ADR-0019). There is no automatic removal.
+
+The `happiest` CLI is the tool of the admin, on the laptop with the kubeconfig of dc1, outside an agent sandbox. For
+the instance `happiest-next`, give `--namespace-prefix happiest-next` to each command; without it, the command acts on
+the instance `happiest`.
 
 ```sh
 export KUBECONFIG=~/nixos-config/dc1.yaml
-# in the devshell of this checkout: happiest setup (the same CLI, kubectl included; --user only with more users)
-nix run ~/temp/happiest#happiest -- setup --user sven    # Happier login, Claude login, backend values
-nix run ~/temp/happiest#happiest -- status --user sven
-nix run ~/temp/happiest#happiest -- logout --user sven   # or: logout happier | logout claude; the data stays
-nix run ~/temp/happiest#happiest -- remove --user sven   # everything, also the data (asks first)
+nix run ~/temp/happiest#happiest -- status --user <user>   # the state of the daemon of a user
+nix run ~/temp/happiest#happiest -- remove --user <user>   # everything, also the data (asks first); the only removal
+nix run ~/temp/happiest#happiest -- logout --user <user>   # or: logout happier | logout claude; the data stays
 ```
 
-The second instance `happiest-next` (the work funnel, plan 06; the addon `happiest-next` in `~/nixos-config`).
-With provisioning (ADR-0019, the manifest option `provision.enable`), a member of the Keycloak group `happiest-users`
-gets the daemon at the first login in the portal `/happiest-next`: the admin only adds the user in Keycloak. Without
-it, or for a user of its Nix list: the same commands with `--namespace-prefix happiest-next`; without the flag they
-act on the instance `happiest`:
-
-```sh
-nix run ~/temp/happiest#happiest -- setup  --namespace-prefix happiest-next --user sven
-nix run ~/temp/happiest#happiest -- status --namespace-prefix happiest-next --user sven
-nix run ~/temp/happiest#happiest -- remove --namespace-prefix happiest-next --user <user>   # no automatic removal
-```
+Only a fallback, when the portal does not work: `happiest setup --user <user>` connects the daemon from the laptop
+(the Happier login, a Claude token as the Secret `claude-oauth-<user>`, the values of the backend). The normal
+onboarding does not need it (ADR-0014).
 
 The steps for the user, also the backends of the roles: [docs/user-guide.md](docs/user-guide.md), section "The work
 funnel".

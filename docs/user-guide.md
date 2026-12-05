@@ -408,8 +408,10 @@ If you leave the group, your daemon stays until the admin removes it (`happiest 
 happiest-next --user <your name>`). An automatic removal comes later (SCIM).
 
 A user in the Nix list of the addon (`modules/nixos/k3s-addons/files/happiest-next.nix` in `~/nixos-config`; now
-only the admin) has the daemon already: the portal shows the pairing links at once (step 4 above). Without the
-portal, the admin runs, on a laptop with the kubeconfig of dc1, outside an agent sandbox:
+only the admin) has the daemon already: the portal shows the pairing links at once (step 4 above).
+
+Only when the portal does not work, the admin can connect the daemon from a laptop with the kubeconfig of dc1,
+outside an agent sandbox. The normal onboarding does not need this:
 
 ```sh
 nix run ~/temp/happiest#happiest -- setup --namespace-prefix happiest-next --user <your name>
