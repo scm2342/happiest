@@ -193,10 +193,6 @@ func post(arg string) string {
 	return fmt.Sprintf("HTTP %d %s", resp.StatusCode, strings.TrimSpace(string(b)))
 }
 
-func callMCP(s mcpServer, tool string) (string, error) {
-	return callMCPArgs(s, tool, "")
-}
-
 func callMCPArgs(s mcpServer, tool, args string) (string, error) {
 	post := func(id int, method string, params any) (map[string]any, error) {
 		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
