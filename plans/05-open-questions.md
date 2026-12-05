@@ -2,7 +2,7 @@
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
 6 and 9 to 17 on 2026-12-01. Questions 50 to 72 are for the work funnel (06, ADR-0016; 2026-12-05). The user
-answered 38, 39 and 50 to 72 on 2026-12-05. Open: 46 and 47 (after one month with the build gate).
+answered 38, 39 and 50 to 76 on 2026-12-05. Open: 46 and 47 (after one month with the build gate).
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -538,3 +538,43 @@ answered 38, 39 and 50 to 72 on 2026-12-05. Open: 46 and 47 (after one month wit
       its result. Risk: new parts, after the build gate.
     Recommendation: A.
     **Decision (user, 2026-12-05):** A. Rejected for now: a job outside the sessions.
+73. ~~**How does a session with the role `inbox` change the order of the work?**~~ (06, "Releases and the roadmap";
+    question 66; found in step F1)
+    The first build made each change of the order from an agent a proposal, also from the role `inbox`. That
+    session then accepted its own proposal with `answer`. The second step protects nothing, because the same agent
+    does both.
+    - A. A session with the role `inbox` changes the order directly, as the user in the terminal. The service records
+      the session. Only a session with the role `spec` makes proposals. Risk: as for each answer of the inbox, the
+      agent can make a change that the user did not ask for.
+    - B. Keep the proposal for each agent. Risk: two calls for each change, no gain.
+    Recommendation: A.
+    **Decision (user, 2026-12-05):** A. Rejected: the proposal step for the role `inbox`.
+74. ~~**What happens to a release whose tasks integrated no code?**~~ (06, "Releases and the roadmap"; found in step
+    F1)
+    The Definition of Done needs a full check on the commit of the last integration. A release with only tasks of
+    the role `human`, or only cancelled tasks, has no such commit, thus it cannot become `complete`.
+    - A. The service makes the check task for the head of the target branch; the verifier reports the commit.
+      Risk: CPU hours for a check of code that an earlier release checked already.
+    - B. No check for such a release; the release task names the head of the branch. Risk: the check of an earlier
+      release is the only proof.
+    - C. Not permitted: the release stays `active` until the user cancels it or adds a task. Risk: work for the user.
+    Recommendation: A.
+    **Decision (user, 2026-12-05):** A. Rejected: no check, not permitted.
+75. ~~**Do the template tasks after a tag count for the next release?**~~ (06, "Releases and the roadmap"; found in
+    step F1)
+    The service makes some template tasks after the tag (for Magrathea: the new upgrade test). They belong to the
+    next release.
+    - A. They count for the Definition of Done of the next release. Risk: the next release waits for them.
+    - B. They count for no release (the first build). Risk: nobody does them.
+    Recommendation: A. The upgrade test of Magrathea must change before the next tag.
+    **Decision (user, 2026-12-05):** A. Rejected: they count for no release.
+76. ~~**Does a finding that the service makes need the user?**~~ (06, "Questions" and "Checks"; found in step F1)
+    The service makes a task of the kind `finding` when a full check fails, or when an answer is against the guess of
+    a task that is `done`.
+    - A. The finding is `ready` at once for the role `implementer`, in the release of the task. The user sees it in
+      the roadmap. Risk: an agent works on a finding that the user does not want.
+    - B. The finding is a draft in the inbox; the user marks it ready. Risk: a failed check stops the release until
+      the user acts.
+    Recommendation: A.
+    **Decision (user, 2026-12-05):** A. Rejected: a draft that the user confirms.
+
