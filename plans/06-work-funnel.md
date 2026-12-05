@@ -408,15 +408,22 @@ specification.
 
 ## Hooks: no "please continue"
 
-Facts (read in the source of the adapter 0.112.0 and of Happier 0.2.24 on 2026-12-05; no hook ran yet):
+Facts (read in the source of the adapter 0.112.0 and of Happier 0.2.24 on 2026-12-05; then shown by the spikes
+F0-1 and F0-2 in the VM test `claude-hooks`, with the real adapter, the real Claude Code and a fake model; spikes,
+`claude-hooks.md`):
 
 - The adapter loads the settings of Claude Code (`user`, `project`, `local`) and starts the real binary. Thus the
   hooks of a settings file run. The adapter drops the hook events: Happier shows nothing of a hook.
 - `AskUserQuestion` does not exist in a happiest session. The adapter removes the tool, because a custom ACP
   backend of Happier does not announce the capability for forms. Claude asks in plain text at the end of a turn.
   Thus the hook on `AskUserQuestion` of the funnel specification has no function here.
-- The Stop hook gets `stop_hook_active` and `last_assistant_message`. Claude Code stops after 8 continuations
-  without a tool call.
+- The Stop hook gets `stop_hook_active` (false at the first call, true after a block) and `last_assistant_message`,
+  also `background_tasks`. A block with a reason continues the turn; the model sees the reason. Claude Code calls a
+  Stop hook that always blocks 9 times (8 continuations), then ends the turn.
+- A hook that fails (exit code 1, a timeout, output that is not JSON) does not block: the turn ends. **Exit code 2
+  blocks**, and stderr goes to the model.
+- Hooks in `/etc/claude-code/managed-settings.json` run without other settings. A project or the user cannot stop
+  them (`disableAllHooks` and an empty list have no effect).
 
 The design:
 
@@ -433,18 +440,26 @@ The design:
     `next_item`.
 - The brief of each role says: do not ask in the text; use the tool `ask`.
 - The settings are in the session image, at the path of the managed settings of Claude Code
-  (`/etc/claude-code/managed-settings.json`). To check: spike F0-2.
+  (`/etc/claude-code/managed-settings.json`) (spike F0-2).
 - The hook command is `happiest-funnel-hook <event>` in the session image. It sends the hook JSON to
   `/funnel/hook/<event>` of the proxy with the session token, and prints the answer. The pod gets no new secret.
 - A session without a role gets an empty answer: no context, and the stop is permitted.
 - If the proxy does not answer, the session stops (fail open). A metric counts the hook calls and the failures.
+- **`happiest-funnel-hook` never exits with code 2.** Code 2 blocks the stop (spike F0-1). On each error the program
+  writes one line to stderr and exits with code 1.
 - **Loop guard.** The service counts the blocks of a session without another call between them. After 3 it lets
   the session stop.
 - **Tasks for each session.** A role has the option `tasks_per_session`. The context of a session grows with each
   task. Default: 1 for `verifier`, because a verifier must start without the context of other work; no limit for
   the other roles. The dispatcher starts the next session.
-- **Sub-agents.** The review skills of Magrathea start 5 sub-agents in one turn (07). To check in spike F0-1: the
-  adapter keeps the Agent tool, and the Stop hook does not block a turn that waits for sub-agents.
+- **Sub-agents** (spike F0-1). The review skills of Magrathea start 5 sub-agents in one turn (07). The adapter keeps
+  the Agent tool. A sub-agent runs in the background; the main turn continues at once. The Stop hook fires only for
+  the main agent, with the running sub-agents in `background_tasks`; a sub-agent gets `SubagentStop`. A block of the
+  main Stop hook does not stop a sub-agent.
+- **A wake after the turn.** When a sub-agent ends after the main turn, Claude Code makes one more model request,
+  outside a prompt, and the Stop hook fires again. The service treats this Stop as each other Stop. While
+  `background_tasks` is not empty, the Stop hook does not block for the reason "call `next_item`": the session
+  waits for its sub-agents first.
 
 ## The dispatcher
 
@@ -482,6 +497,10 @@ sessions through Happier, not harness processes. Spike F0-3 passed in a VM on 20
 - **The permission mode** (the user, question 70). A session without the user must not wait for a permission
   request. The dispatcher starts a session of a worker role in the mode of Happier that approves each request. The
   boundaries are the sandbox, the proxy and the `may` list. The mode is a setting of each role.
+- **Not the mode `auto`.** Spike F0-1 showed that the mode `auto` of Claude Code refused a tool behind a base URL:
+  its check of the safety runs at Anthropic and does not pass through `ANTHROPIC_BASE_URL`. `happiest-proxy` is such
+  a base URL. The dispatcher thus always sets a mode. Open: which mode Happier sets for a session of a custom
+  backend that the user starts (also on the instance `happiest` of today; to check on dc1, step F3).
 - **The credential.** The dispatcher does not check it before a start. The saved secrets of the user come with the
   backend entry at each start of a session, also when the CLI starts it (spike F0-3). After a
   restart of the daemon pod, the first session thus gives the token to the proxy again (02). A launcher without a
@@ -700,8 +719,9 @@ Each has a spike in 04 (phase 3), or a check in a step.
 
 | Assumption | Where |
 |------------|-------|
-| The hooks of a settings file run under the adapter: SessionStart context, Stop block, the limit of 8; sub-agents | F0-1 |
-| Claude Code reads the managed settings path in the session pod | F0-2 |
+| The hooks of a settings file run under the adapter: SessionStart context, Stop block, the limit of 8; sub-agents | F0-1: yes, in a VM |
+| Claude Code reads the managed settings path; a project cannot stop the hooks | F0-2: yes, in a VM |
+| Which permission mode Happier sets for a custom backend that the user starts; the mode `auto` behind the proxy | Step F3, on dc1 |
 | A backend entry gives a fixed environment variable to the launcher (the role) | F0-3: yes |
 | `happier session create --backend acpBackend:<ID>` with `--env` and `--permission-mode`, `send`, `wait` and `notify` operate; such a session gets the saved secrets and runs without a permission request; `stop`, then `send`, starts a session again whose backend ended | F0-3: yes, in a VM; the push of `notify` is not visible there |
 | The same commands operate in the container `dispatcher` on dc1, and the push reaches the phone | Step F3, on dc1 |
