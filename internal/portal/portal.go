@@ -21,6 +21,10 @@ const (
 
 var userName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
 
+// ValidUserName is true for a happiest user name: a part of a Kubernetes name (lowercase letters, digits and "-",
+// 1 to 32 characters, a letter or a digit at both ends).
+func ValidUserName(s string) bool { return userName.MatchString(s) }
+
 // Pairing is the answer of GET /pairing of a daemon (proxy.PairingState).
 type Pairing struct {
 	State        string `json:"state"`
@@ -42,7 +46,11 @@ type Portal struct {
 	HTTP      *http.Client
 	// BasePath is the path of the HTTPRoute, for example "/happiest".
 	BasePath string
-	Log      *slog.Logger
+	// ProvisionURL is the address of happiest-provision (ADR-0019), for example
+	// http://happiest-provision.happiest-next-portal.svc.cluster.local/provision. Empty: no provisioning; only the
+	// users of the list have a daemon.
+	ProvisionURL string
+	Log          *slog.Logger
 }
 
 type userView struct {
@@ -50,6 +58,8 @@ type userView struct {
 	Known   bool
 	Pairing *Pairing
 	Err     string
+	// Making: the provisioner made (or makes) the daemon, and it does not answer yet.
+	Making bool
 	// The links after the check of their schemes (html/template refuses the scheme happier: by itself).
 	WebLink, MobileLink template.URL
 }
@@ -86,7 +96,16 @@ func (p *Portal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	d := pageData{Viewer: c.Username, Admin: isAdmin}
 	if userName.MatchString(c.Username) {
-		v := p.view(r.Context(), c.Username, true)
+		provisioned := false
+		if isUser && p.ProvisionURL != "" && !slices.Contains(p.Users, c.Username) {
+			provisioned = p.provision(r.Context(), tok, c.Username)
+		}
+		var v userView
+		if provisioned {
+			v = p.view2(r.Context(), c.Username)
+		} else {
+			v = p.view(r.Context(), c.Username, true)
+		}
 		d.Own = &v
 	}
 	if isAdmin {
@@ -106,12 +125,54 @@ func (p *Portal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// provision asks happiest-provision to make the parts of the user of the token (it checks the token itself). True
+// when the user has (or now gets) a daemon.
+func (p *Portal) provision(ctx context.Context, token, user string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.ProvisionURL, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	c := p.HTTP
+	if c == nil {
+		c = http.DefaultClient
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		p.Log.Warn("provision", "user", user, "err", err)
+		return false
+	}
+	defer resp.Body.Close()
+	var out struct {
+		State string `json:"state"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&out) != nil {
+		p.Log.Warn("provision", "user", user, "status", resp.StatusCode)
+		return false
+	}
+	p.Log.Info("provision", "user", user, "state", out.State)
+	return true
+}
+
 // view asks the daemon of a user. Links only when withLinks (the own daemon) and only with the expected schemes.
 func (p *Portal) view(ctx context.Context, user string, withLinks bool) userView {
 	v := userView{User: user, Known: slices.Contains(p.Users, user)}
 	if !v.Known {
 		return v
 	}
+	return p.ask(ctx, v, withLinks)
+}
+
+// view2 asks the daemon of a provisioned user. While the daemon does not answer, the page says that it is made.
+func (p *Portal) view2(ctx context.Context, user string) userView {
+	v := p.ask(ctx, userView{User: user, Known: true}, true)
+	if v.Err != "" {
+		v.Err, v.Making = "", true
+	}
+	return v
+}
+
+func (p *Portal) ask(ctx context.Context, v userView, withLinks bool) userView {
+	user := v.User
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, p.DaemonURL(user)+"/pairing", nil)
@@ -158,6 +219,7 @@ td,th{padding:.2rem .8rem;text-align:left}</style></head><body>
 {{with .Own}}
 <h2>Your daemon</h2>
 {{if not .Known}}<p class="missing">There is no happiest daemon for {{.User}}. Ask the admin to add you.</p>
+{{else if .Making}}<p>Your daemon is being made. Reload this page in a minute.</p>
 {{else if .Err}}<p class="missing">{{.Err}}. Try again in a minute.</p>
 {{else if eq .Pairing.State "waiting"}}
 <p>Your daemon is not logged in to Happier yet. Approve it with your Happier account (you must be logged in there):</p>

@@ -203,3 +203,47 @@ func TestLinksWithOtherSchemesAreDropped(t *testing.T) {
 		t.Fatalf("%s", body)
 	}
 }
+
+// ADR-0019: a member of the group without a daemon: the portal asks the provisioner with the token of the login,
+// and shows that the daemon is made until it answers. A user of the list and a user without the group: no request.
+func TestProvisioning(t *testing.T) {
+	k := newKey(t, "k1")
+	srv := jwks(k)
+	defer srv.Close()
+	var got []string
+	prov := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.Header.Get("Authorization"))
+		_, _ = io.WriteString(w, `{"user":"carol","state":"created"}`)
+	}))
+	defer prov.Close()
+	daemonUp := false
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !daemonUp {
+			http.Error(w, "no", http.StatusBadGateway)
+			return
+		}
+		_, _ = io.WriteString(w, `{"state":"waiting","webUrl":"https://app.happier.dev/x","expiresAt":"soon"}`)
+	}))
+	defer daemon.Close()
+	p := &Portal{Verifier: &Verifier{Issuer: iss, JWKSURL: srv.URL}, Users: []string{"sven"},
+		DaemonURL: func(string) string { return daemon.URL }, BasePath: "/happiest-next", ProvisionURL: prov.URL,
+		Log: quiet()}
+	front := httptest.NewServer(p)
+	defer front.Close()
+	tok := k.sign(t, "RS256", claims("carol", GroupUsers))
+	_, body, _ := get(t, front.URL+"/happiest-next/", tok)
+	if len(got) != 1 || got[0] != "POST Bearer "+tok || !strings.Contains(body, "Your daemon is being made") {
+		t.Fatalf("first login: %v\n%s", got, body)
+	}
+	daemonUp = true
+	_, body, _ = get(t, front.URL+"/happiest-next/", tok)
+	if !strings.Contains(body, "Approve in the Happier web app") {
+		t.Fatalf("after the daemon started:\n%s", body)
+	}
+	got = nil
+	get(t, front.URL+"/happiest-next/", k.sign(t, "RS256", claims("sven", GroupUsers)))
+	get(t, front.URL+"/happiest-next/", k.sign(t, "RS256", claims("dave", GroupAdmins)))
+	if len(got) != 0 {
+		t.Fatalf("the provisioner was asked for a user of the list or an admin without the group: %v", got)
+	}
+}
