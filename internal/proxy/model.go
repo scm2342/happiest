@@ -62,6 +62,10 @@ type Limits struct {
 	PerDay     int
 }
 
+// HelloPath is the path of the connection check of Claude Code (HEAD or GET, without a session token, the answer is
+// not used). The proxy answers it itself; it carries no data, so it needs no session.
+const HelloPath = "/api/hello"
+
 // LimitPath is the path that the limits count.
 const LimitPath = "/v1/messages"
 
@@ -165,6 +169,11 @@ func (m *Model) permitted(path string) bool {
 // ServeHTTP handles /model/<upstream path>.
 func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/model")
+	if path == HelloPath && (r.Method == http.MethodHead || r.Method == http.MethodGet) {
+		m.Metrics.Inc("happiest_model_requests_total", "result", "hello")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	session := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	entry, ok := m.Registry.Lookup(session)
 	if !ok || session == "" {

@@ -243,3 +243,28 @@ func TestModelLimits(t *testing.T) {
 		t.Fatalf("upstream got %d requests, want 5", n)
 	}
 }
+
+// Claude Code sends HEAD (and for a check GET) <ANTHROPIC_BASE_URL>/api/hello without a session token, to open the
+// connection early. The proxy answers it itself: no upstream request, no token needed, no refusal.
+func TestModelHello(t *testing.T) {
+	_, front, _, got := modelSetup(t)
+	for _, method := range []string{"HEAD", "GET"} {
+		req, _ := http.NewRequest(method, front.URL+"/model/api/hello", nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s /api/hello: %d", method, resp.StatusCode)
+		}
+	}
+	if code, _ := post(t, front.URL+"/model/api/hello", "", nil); code == http.StatusOK {
+		t.Error("POST /api/hello: permitted")
+	}
+	select {
+	case s := <-got:
+		t.Fatalf("/api/hello reached the upstream: %+v", s)
+	default:
+	}
+}
