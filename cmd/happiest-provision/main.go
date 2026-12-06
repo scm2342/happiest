@@ -63,6 +63,16 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	// The update of the provisioned users: the template of this start for each namespace that the provisioner made
+	// (a deploy with a new template restarts the provisioner). In the background: the portal can provision meanwhile.
+	go func() {
+		n, err := p.Reapply(ctx)
+		if err != nil {
+			log.Warn("update of the provisioned users", "updated", n, "err", err)
+			return
+		}
+		log.Info("update of the provisioned users", "updated", n)
+	}()
 	srv := &http.Server{Addr: *listen, Handler: p, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()

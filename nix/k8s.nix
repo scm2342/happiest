@@ -1401,6 +1401,12 @@ let
               }
               # The Role of the daemon has rights that the provisioner does not have (pods): escalate and bind only
               # for this Role (a server-side apply names it in the path).
+              # The update of the provisioned users at the start: the list of the namespaces of happiest.
+              {
+                apiGroups = [ "" ];
+                resources = [ "namespaces" ];
+                verbs = [ "list" ];
+              }
               {
                 apiGroups = [ "rbac.authorization.k8s.io" ];
                 resources = [ "roles" ];
@@ -1537,8 +1543,9 @@ let
                   message = "a Service of the provisioner is of the type ClusterIP";
                 }
                 {
-                  expression = "request.kind.kind != 'PersistentVolumeClaim' || (object.spec.?storageClassName.orValue('') == '${storageClass}' && !has(object.spec.dataSource) && !has(object.spec.dataSourceRef) && !has(object.spec.volumeName))";
-                  message = "a PVC of the provisioner has the StorageClass ${storageClass} and no data source";
+                  # An update keeps the volume that the binder set (volumeName): the provisioner cannot select a volume.
+                  expression = "request.kind.kind != 'PersistentVolumeClaim' || (object.spec.?storageClassName.orValue('') == '${storageClass}' && !has(object.spec.dataSource) && !has(object.spec.dataSourceRef) && (!has(object.spec.volumeName) || (request.operation == 'UPDATE' && oldObject.spec.?volumeName.orValue('') == object.spec.volumeName)))";
+                  message = "a PVC of the provisioner has the StorageClass ${storageClass}, no data source, and no other volume";
                 }
                 {
                   expression = "request.kind.kind != 'ServiceAccount' || object.metadata.name in ['happier-daemon-' + variables.user, 'happier-session']";
@@ -1569,6 +1576,9 @@ let
               selector.matchLabels = appLabels "provision";
               template = {
                 metadata.labels = appLabels "provision";
+                # A new template changes this hash, thus the deploy restarts the provisioner, and it updates the
+                # provisioned users (plan 02, "Provisioning at the first login").
+                metadata.annotations."happiest.dev/template" = builtins.hashString "sha256" (builtins.toJSON template);
                 spec = {
                   serviceAccountName = provisionSA;
                   enableServiceLinks = false;

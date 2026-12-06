@@ -1,6 +1,11 @@
 package kube
 
-import "testing"
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 func TestObjectPath(t *testing.T) {
 	ok := map[string]map[string]any{
@@ -29,5 +34,26 @@ func TestObjectPath(t *testing.T) {
 		if _, err := ObjectPath(o); err == nil {
 			t.Errorf("%s: accepted", n)
 		}
+	}
+}
+
+func TestListNamespaces(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Method + " " + r.URL.Path + "?" + r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"items":[{"metadata":{"name":"happiest-next-alice","annotations":{"happiest.dev/provisioned":"complete"}}}]}`))
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Token: func() (string, error) { return "t", nil }, HTTP: srv.Client()}
+	list, err := c.ListNamespaces(context.Background(), "app.kubernetes.io/component=namespace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "GET /api/v1/namespaces?labelSelector=app.kubernetes.io%2Fcomponent%3Dnamespace" {
+		t.Fatalf("request %q", got)
+	}
+	if len(list) != 1 || list[0].Metadata.Name != "happiest-next-alice" ||
+		list[0].Metadata.Annotations["happiest.dev/provisioned"] != "complete" {
+		t.Fatalf("list %+v", list)
 	}
 }

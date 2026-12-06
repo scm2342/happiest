@@ -74,6 +74,21 @@ type NamespaceInfo struct {
 	} `json:"metadata"`
 }
 
+// ListNamespaces lists the namespaces with the labels of the selector (for example "app.kubernetes.io/component=x").
+func (c *Client) ListNamespaces(ctx context.Context, labelSelector string) ([]NamespaceInfo, error) {
+	var out struct {
+		Items []NamespaceInfo `json:"items"`
+	}
+	q := url.Values{}
+	if labelSelector != "" {
+		q.Set("labelSelector", labelSelector)
+	}
+	if err := c.do(ctx, http.MethodGet, "/api/v1/namespaces?"+q.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Items, nil
+}
+
 // GetNamespace reads a namespace. A missing namespace gives an error for which IsNotFound is true.
 func (c *Client) GetNamespace(ctx context.Context, name string) (*NamespaceInfo, error) {
 	var out NamespaceInfo

@@ -250,6 +250,23 @@ let
         };
       };
     };
+    # A new PVC that selects a volume (for example the volume of another user): refused; an update may only keep the
+    # volume that the binder set.
+    pvc-volume = provisionCase "pvc-volume" {
+      apiVersion = "v1";
+      kind = "PersistentVolumeClaim";
+      metadata = {
+        name = "intruder";
+        namespace = "happiest-next-carol";
+        labels = carolLabels;
+      };
+      spec = {
+        storageClassName = "happiest-next-retain";
+        accessModes = [ "ReadWriteOnce" ];
+        resources.requests.storage = "1Gi";
+        volumeName = "pv-of-another-user";
+      };
+    };
     role-kube-system = provisionCase "role-kube-system" {
       apiVersion = "rbac.authorization.k8s.io/v1";
       kind = "Role";
@@ -394,7 +411,7 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
-    import json, shlex, time
+    import base64, json, shlex, time
 
     results = []
     def check(ok, text):
@@ -586,7 +603,8 @@ pkgs.testers.runNixOSTest {
         for case, f in [("a Role with one more rule", "${provisionCases.role-extra}"),
                         ("another image", "${provisionCases.other-image}"),
                         ("a namespace of another instance", "${provisionCases.other-namespace}"),
-                        ("a Role in kube-system", "${provisionCases.role-kube-system}")]:
+                        ("a Role in kube-system", "${provisionCases.role-kube-system}"),
+                        ("a PVC with a volume", "${provisionCases.pvc-volume}")]:
             rc, out = machine.execute(f"kubectl {shlex.quote('${provisionAs}')} apply --server-side --force-conflicts "
                                       f"--field-manager happiest-provision --dry-run=server -f {f} 2>&1")
             check(rc != 0 and "happiest-next-provisioner" in out, f"the policy refuses {case}: {out.strip()[:180]}")
@@ -597,6 +615,37 @@ pkgs.testers.runNixOSTest {
         except Exception:
             print(machine.execute("kubectl -n happiest-next-carol get pods,events -o wide")[1])
             check(False, "the daemon of carol runs")
+
+        # The update of the provisioned users (plan 02, "Provisioning at the first login"): a new template and a
+        # restart of the provisioner change the objects of carol; the user of the Nix list and the data stay.
+        pvc_uids = machine.succeed("kubectl -n happiest-next-carol get pvc -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.uid} {end}'")
+        cm = json.loads(machine.succeed("kubectl -n happiest-next-portal get configmap happiest-provision-template -o json"))
+        tmpl = json.loads(cm["data"]["template.json"])
+        for o in tmpl:
+            if o["kind"] == "Deployment" and o["metadata"]["name"] == "happier-daemon-zzuserzz":
+                o["metadata"].setdefault("annotations", {})["happiest.dev/vmtest"] = "template-v2"
+        cm["data"]["template.json"] = json.dumps(tmpl)
+        doc = json.dumps({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": cm["metadata"]["name"],
+                          "namespace": "happiest-next-portal"}, "data": cm["data"]})
+        machine.succeed("echo " + base64.b64encode(doc.encode()).decode() + " | base64 -d > /tmp/template-v2.json")
+        machine.succeed("kubectl apply -f /tmp/template-v2.json")
+        machine.succeed("kubectl -n happiest-next-portal rollout restart deploy/happiest-provision")
+        machine.wait_until_succeeds("kubectl -n happiest-next-portal rollout status deploy/happiest-provision --timeout=10s", timeout=300)
+        try:
+            machine.wait_until_succeeds("kubectl -n happiest-next-carol get deploy happier-daemon-carol "
+                                        "-o jsonpath='{.metadata.annotations.happiest\\.dev/vmtest}' | grep -q template-v2", timeout=120)
+            check(True, "a restart of the provisioner applies the new template to carol")
+        except Exception:
+            check(False, "a restart of the provisioner applies the new template to carol")
+        plog = machine.execute("kubectl -n happiest-next-portal logs deploy/happiest-provision --tail=20")[1]
+        print(plog)
+        check("msg=updated" in plog and "user=carol" in plog, "the provisioner logs the update of carol")
+        sven = json.loads(machine.succeed("kubectl -n happiest-next-${user} get deploy happier-daemon-${user} -o json"))
+        check("happiest.dev/vmtest" not in sven["metadata"].get("annotations", {})
+              and "happiest-provision" not in json.dumps(sven["metadata"].get("managedFields", [])),
+              "the user of the Nix list is not touched by the update")
+        check(pvc_uids == machine.succeed("kubectl -n happiest-next-carol get pvc -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.uid} {end}'"),
+              f"the volumes of carol stay the same objects: {pvc_uids.strip()}")
         machine.succeed("kubectl delete ns happiest-next-carol --wait=false")
         machine.succeed("systemctl stop jwt-test-issuer")
         machine.succeed("kubectl delete -f ${manifestNext} --wait=false")

@@ -35,6 +35,7 @@ const (
 // Kube is the part of the Kubernetes API that the provisioner uses.
 type Kube interface {
 	GetNamespace(ctx context.Context, name string) (*kube.NamespaceInfo, error)
+	ListNamespaces(ctx context.Context, labelSelector string) ([]kube.NamespaceInfo, error)
 	Apply(ctx context.Context, fieldManager string, obj map[string]any) error
 }
 
@@ -133,19 +134,70 @@ func (p *Provisioner) Provision(ctx context.Context, token string) (string, stri
 		return user, "", fmt.Errorf("namespace %s: %w", ns, err)
 	}
 	// A new namespace, or one that a failed earlier run started: apply all objects (idempotent).
-	if err := p.Kube.Apply(ctx, FieldManager, annotated(objs[0], "started")); err != nil {
-		return user, "", fmt.Errorf("apply namespace %s: %w", ns, err)
-	}
-	for _, o := range objs[1:] {
-		if err := p.Kube.Apply(ctx, FieldManager, o); err != nil {
-			return user, "", fmt.Errorf("apply %v %s: %w", o["kind"], name(o), err)
-		}
-	}
-	if err := p.Kube.Apply(ctx, FieldManager, annotated(objs[0], "complete")); err != nil {
-		return user, "", fmt.Errorf("apply namespace %s: %w", ns, err)
+	if err := p.applyAll(ctx, objs, "started"); err != nil {
+		return user, "", err
 	}
 	p.Log.Info("provisioned", "user", user, "namespace", ns, "objects", len(objs))
 	return user, StateCreated, nil
+}
+
+// applyAll applies the objects of a user: the namespace first with the mark (started, or complete for an update),
+// then the other objects, then the namespace with the mark complete. A server-side apply of the same field manager:
+// it changes only what the template changed, and never deletes an object.
+func (p *Provisioner) applyAll(ctx context.Context, objs []map[string]any, mark string) error {
+	ns := name(objs[0])
+	if err := p.Kube.Apply(ctx, FieldManager, annotated(objs[0], mark)); err != nil {
+		return fmt.Errorf("apply namespace %s: %w", ns, err)
+	}
+	for _, o := range objs[1:] {
+		if err := p.Kube.Apply(ctx, FieldManager, o); err != nil {
+			return fmt.Errorf("apply %v %s: %w", o["kind"], name(o), err)
+		}
+	}
+	if mark != "complete" {
+		if err := p.Kube.Apply(ctx, FieldManager, annotated(objs[0], "complete")); err != nil {
+			return fmt.Errorf("apply namespace %s: %w", ns, err)
+		}
+	}
+	return nil
+}
+
+// Reapply applies the current template to each namespace that the provisioner made (the annotation Annotation),
+// at the start of the provisioner (plan 02, "Provisioning at the first login"): thus a deploy with a new template
+// updates the provisioned users, as it updates the users of a Nix list. A namespace without the annotation (a user
+// of a Nix list) stays as it is. It does not ask Keycloak: a user that left the group is updated too (the admin
+// removes users). It gives the number of updated users; an error of one user does not stop the others.
+func (p *Provisioner) Reapply(ctx context.Context) (int, error) {
+	list, err := p.Kube.ListNamespaces(ctx, "app.kubernetes.io/component=namespace")
+	if err != nil {
+		return 0, fmt.Errorf("list namespaces: %w", err)
+	}
+	slices.SortFunc(list, func(a, b kube.NamespaceInfo) int { return strings.Compare(a.Metadata.Name, b.Metadata.Name) })
+	n := 0
+	var errs []error
+	for _, info := range list {
+		mark := info.Metadata.Annotations[Annotation]
+		user, ok := strings.CutPrefix(info.Metadata.Name, p.Prefix+"-")
+		if !ok || mark == "" || !portal.ValidUserName(user) {
+			continue
+		}
+		objs, err := p.Render(user)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", user, err))
+			continue
+		}
+		p.mu.Lock()
+		err = p.applyAll(ctx, objs, mark)
+		p.mu.Unlock()
+		if err != nil {
+			p.Log.Warn("update", "user", user, "err", err)
+			errs = append(errs, fmt.Errorf("%s: %w", user, err))
+			continue
+		}
+		p.Log.Info("updated", "user", user, "namespace", info.Metadata.Name, "objects", len(objs))
+		n++
+	}
+	return n, errors.Join(errs...)
 }
 
 // annotated gives a copy of the namespace object with the annotation of the provisioner.

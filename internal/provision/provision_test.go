@@ -36,6 +36,21 @@ func (f *fakeKube) GetNamespace(_ context.Context, name string) (*kube.Namespace
 	return &info, nil
 }
 
+// ListNamespaces gives the namespaces (the selector is not checked: the provisioner filters by name and annotation).
+func (f *fakeKube) ListNamespaces(_ context.Context, _ string) ([]kube.NamespaceInfo, error) {
+	var out []kube.NamespaceInfo
+	for p, o := range f.objs {
+		if !strings.HasPrefix(p, "/api/v1/namespaces/") || strings.Count(p, "/") != 4 {
+			continue
+		}
+		var info kube.NamespaceInfo
+		b, _ := json.Marshal(o)
+		_ = json.Unmarshal(b, &info)
+		out = append(out, info)
+	}
+	return out, nil
+}
+
 func (f *fakeKube) Apply(_ context.Context, manager string, obj map[string]any) error {
 	f.applies++
 	if f.failAt != 0 && f.applies == f.failAt {
@@ -276,4 +291,74 @@ func keys(m map[string]map[string]any) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// nsObj is a namespace object with an annotation of the provisioner ("" for none).
+func nsObj(name, mark string) map[string]any {
+	m := map[string]any{"name": name}
+	if mark != "" {
+		m["annotations"] = map[string]any{Annotation: mark}
+	}
+	return map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": m}
+}
+
+func replicas(t *testing.T, k *fakeKube, user string) any {
+	t.Helper()
+	d, ok := k.objs["/apis/apps/v1/namespaces/happiest-next-"+user+"/deployments/happier-daemon-"+user]
+	if !ok {
+		return nil
+	}
+	return d["spec"].(map[string]any)["replicas"]
+}
+
+// The update of provisioned users (plan 02, "Provisioning at the first login"): at its start the provisioner applies
+// the current template to each namespace that it made. A namespace without its annotation (the Nix list) and a
+// namespace of another prefix stay as they are; a started namespace is completed; nothing is deleted.
+func TestReapply(t *testing.T) {
+	e := setup(t)
+	// Two users made with an old template, one started run, a user of the Nix list, another instance.
+	for _, u := range []string{"alice", "bob"} {
+		e.k.objs["/api/v1/namespaces/happiest-next-"+u] = nsObj("happiest-next-"+u, "complete")
+	}
+	e.k.objs["/api/v1/namespaces/happiest-next-carol"] = nsObj("happiest-next-carol", "started")
+	e.k.objs["/api/v1/namespaces/happiest-next-sven"] = nsObj("happiest-next-sven", "")
+	e.k.objs["/api/v1/namespaces/happiest-alice"] = nsObj("happiest-alice", "complete")
+	e.k.objs["/api/v1/namespaces/happiest-next-alice/configmaps/kept"] = map[string]any{"kind": "ConfigMap"}
+	// The new template: two replicas.
+	e.p.Template = []byte(strings.Replace(tmpl, `"spec":{"replicas":1}`, `"spec":{"replicas":2}`, 1))
+	n, err := e.p.Reapply(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 3 {
+		t.Fatalf("reapplied %d users, want 3", n)
+	}
+	for _, u := range []string{"alice", "bob", "carol"} {
+		if got := replicas(t, e.k, u); got != float64(2) && got != 2 {
+			t.Fatalf("%s: replicas %v", u, got)
+		}
+		ns := e.k.objs["/api/v1/namespaces/happiest-next-"+u]["metadata"].(map[string]any)
+		if ns["annotations"].(map[string]any)[Annotation] != "complete" {
+			t.Fatalf("%s: annotation %v", u, ns["annotations"])
+		}
+	}
+	if replicas(t, e.k, "sven") != nil {
+		t.Fatal("the namespace of the Nix list got objects")
+	}
+	if _, ok := e.k.objs["/apis/apps/v1/namespaces/happiest-alice/deployments/happier-daemon-alice"]; ok {
+		t.Fatal("a namespace of another prefix got objects")
+	}
+	if _, ok := e.k.objs["/api/v1/namespaces/happiest-next-alice/configmaps/kept"]; !ok {
+		t.Fatal("an object was deleted")
+	}
+}
+
+// A namespace whose name is not a valid user name after the prefix is left alone.
+func TestReapplySkipsAnInvalidName(t *testing.T) {
+	e := setup(t)
+	e.k.objs["/api/v1/namespaces/happiest-next-Bad.Name"] = nsObj("happiest-next-Bad.Name", "complete")
+	n, err := e.p.Reapply(context.Background())
+	if err != nil || n != 0 {
+		t.Fatalf("n %d err %v", n, err)
+	}
 }
