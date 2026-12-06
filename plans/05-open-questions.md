@@ -645,7 +645,7 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Open: 46 and 47 (afte
     Recommendation: A.
     **Decision (user, 2026-12-06):** A. Rejected: the default mode, the mode of Happier.
 
-83. **Where are the worktrees of the tasks?** (06, "Code"; spikes, `worktree-env.md`; 07, gap 7)
+83. ~~**Where are the worktrees of the tasks?**~~ (06, "Code"; spikes, `worktree-env.md`; 07, gap 7)
     Found on 2026-12-06 by spike F0-5: the devshell of Magrathea makes the Unix sockets of its tests below
     `$PRJ_ROOT/.cache/go-tmp`. In `/workspaces/magrathea/.worktrees/T-0002` the socket path of the test
     `TestReloadWhenNebulaAnswers` has 104 bytes; Magrathea refuses more than 103. The test fails in each worktree,
@@ -656,3 +656,5 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Open: 46 and 47 (afte
       projects have the same problem; the path of 06 stays long.
     - C. A and B.
     Recommendation: C.
+    **Decision (user, 2026-12-06):** C. The worktrees are in `/workspaces/<project>/.w/<task ID>`, and Magrathea
+    makes the sockets of its tests in a short directory (step F7).

@@ -194,7 +194,7 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
   - Accept: the answer to the last open blocking question puts its task to `ready` in one second.
   - Accept: an answer against a guess flags the task for the verifier, or makes a finding.
   - Accept: 35 answers need not more than 40 minutes.
-- F6 (M5, without the second harness): the worktree and the environment of a task (07, gap 7; `.worktrees` in the
+- F6 (M5, without the second harness): the worktree and the environment of a task (07, gap 7; `.w` in the
   ignore list of Syncthing); the integration (question 53); the role `verifier`; `check` tasks. After F0-5.
   - Accept: the verifier rejects a task with findings, and the implementer takes it again.
   - Accept: a conflict at the integration sends the task back.

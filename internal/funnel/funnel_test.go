@@ -251,7 +251,7 @@ func TestTransitions(t *testing.T) {
 		c := e.caller(RoleImplementer, "i1")
 		a, err := e.s.NextItem(c)
 		e.ok(err)
-		if a.Task.ID != id || a.Branch != "happiest/"+id || a.Worktree != "/workspaces/p/.worktrees/"+id ||
+		if a.Task.ID != id || a.Branch != "happiest/"+id || a.Worktree != "/workspaces/p/.w/"+id ||
 			a.Base != "happiest/integration" {
 			t.Fatalf("assignment %+v", a)
 		}

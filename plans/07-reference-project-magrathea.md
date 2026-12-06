@@ -65,7 +65,7 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
    checks, runs Gradle and 6 builds at the same time. With the funnel, 2 to 4 sessions run at the same time, each
    worktree has caches of 1 GB, and the container `funnel` and its PVC count too. Fix: sizes for each workspace (or
    for each user) in the manifest, and measured values from the first full check.
-3. **The ignore list of Syncthing** has only `.git` and `.direnv`. Add `.cache`, `result`, `dist` and `.worktrees`,
+3. **The ignore list of Syncthing** has only `.git` and `.direnv`. Add `.cache`, `result`, `dist` and `.w`,
    or read a list from the workspace.
 4. **The limit of builds at the gate.** `--max-jobs 6` does not limit remote builds: 51 builds go to the gate at the
    same time. The limit of the gate sets the cost and the queue. 02 specifies a limit for each user; some sessions
@@ -98,7 +98,7 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
     (`aarch64-darwin`) and as a test host over SSH. The build gate has only machines for `kvm`, and a session has
     no SSH. happiest has no place for this now. The user decided: not now (question 64).
 
-Gap 7 and the entry `.worktrees` of gap 3 go to step F6 of 04. Gaps 1, 2, the other parts of 3, and 8 to 10 go to
+Gap 7 and the entry `.w` of gap 3 go to step F6 of 04. Gaps 1, 2, the other parts of 3, and 8 to 10 go to
 step F7. Gaps 4 and 5 go to the build gate (04, phase 2). Gap 6 needs no work. Gap 11 changes gap 1 when Magrathea
 moves to GitHub. Gap 12 has no step (question 64).
 

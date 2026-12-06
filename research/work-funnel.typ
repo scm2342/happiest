@@ -379,7 +379,7 @@ verifier holds a task in review with a lease of the same kind.
   columns: (auto, 1fr),
   [Thing], [Where],
   [The main checkout], [`/workspaces/<project>`. No agent writes its files.],
-  [A task], [Branch `happiest/<task ID>`, worktree `/workspaces/<project>/.worktrees/<task ID>`, made by the
+  [A task], [Branch `happiest/<task ID>`, worktree `/workspaces/<project>/.w/<task ID>`, made by the
     session. The session loads the environment (`.envrc`) of the worktree for each task.],
   [Approved work], [Branch `happiest/integration`, put there by the verifier in its own worktree. New tasks start
     from it.],

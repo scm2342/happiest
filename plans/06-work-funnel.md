@@ -643,16 +643,17 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
 
 - **Branch.** `happiest/<task ID>`, for example `happiest/T-0042`. The push filter of the proxy permits it
   (question 37 does not change). The base is the field `base` of the task; the default is the target branch.
-- **Worktree.** The session makes it: `/workspaces/<project>/.worktrees/<task ID>`. The answer of `next_item`
-  names the path, the branch and the base. The directory `.worktrees` is in `.git/info/exclude` and in the ignore
-  list of Syncthing. No agent writes the files of the main checkout of the workspace.
+- **Worktree.** The session makes it: `/workspaces/<project>/.w/<task ID>` (a short path; question 83). The
+  answer of `next_item` names the path, the branch and the base. The directory `.w` is in `.git/info/exclude` and in
+  the ignore list of Syncthing. No agent writes the files of the main checkout of the workspace.
 - **Environment.** The session loads the environment once, for its start directory (02, "Environments"). A task in
   a worktree needs the environment of the worktree: the devshell of Magrathea makes links and caches below its
   project root (07, gap 7). Thus, for each task, the session changes into the worktree and runs
   `happiest-env-load` there. Each worktree then has its own caches and GC roots. Spike F0-5 (spikes,
-  `worktree-env.md`) passed after a fix of `happiest-env-load` (an earlier load made `env.sh` incomplete). Open for
-  F6: the path `.worktrees/<task ID>` makes a socket path of a Magrathea test too long (104 bytes); the first load of
-  a new `flake.lock` can take more than the 2 minutes of the Bash tool.
+  `worktree-env.md`) passed after a fix of `happiest-env-load` (an earlier load made `env.sh` incomplete). The path
+  `.worktrees/<task ID>` made a socket path of a Magrathea test too long (104 bytes): thus the short path `.w`, and
+  Magrathea makes its test sockets in a short directory (question 83, step F7). Open for F6: the first load of a new
+  `flake.lock` can take more than the 2 minutes of the Bash tool (the brief gives a longer timeout).
 - A session pod mounts its workspace. Thus all sessions of one project see all worktrees and the one `.git`
   directory. The design does not isolate the implementer from the verifier. A session can move each branch. The
   verifier is a check of quality, not a security boundary. The user accepted this (question 52).
@@ -660,7 +661,7 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
   record says which commit a verifier approved.
 - **Integration.** A task often needs the result of an earlier task. Magrathea has approximately 67 commits each
   day; a person cannot merge each task. Thus, after `approve`, the verifier session puts the approved commit onto
-  the target branch, in its own worktree `.worktrees/_integration-<target>`. A project sets the method; for
+  the target branch, in its own worktree `.w/_integration-<target>`. A project sets the method; for
   Magrathea: rebase, one commit for each task. The verifier then calls `integrated` with the new commit ID, or
   `integration_failed` with the reason.
 - **The target branch** of a task is the target branch of its release; without a release, `happiest/integration`.

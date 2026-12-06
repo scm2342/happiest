@@ -247,7 +247,7 @@ func (t *tx) assignment(task *Task) *Assignment {
 		base = tgt
 	}
 	a := &Assignment{Task: *task, Branch: "happiest/" + task.ID, Base: base, Target: tgt,
-		Worktree: "/workspaces/" + t.cfg().Project + "/.worktrees/" + task.ID}
+		Worktree: "/workspaces/" + t.cfg().Project + "/.w/" + task.ID}
 	switch task.State {
 	case StateReview:
 		a.Commit = task.SubmittedCommit
