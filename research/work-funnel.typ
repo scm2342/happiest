@@ -75,8 +75,9 @@
 #callout(kind: "trap", title: "Status: partly built")[
   This document describes the design of plan 06 and ADR-0016 with your decisions of 2026-12-05 and 2026-12-06
   (questions 38, 39 and 50 to 82). Built, tested in VMs and running on dc1 as the second instance `happiest-next`:
-  the core store (F1), the service in the cluster (F2) and the dispatcher (F3). Not built yet: the hooks (F4), the
-  inbox commands for batches (F5), a worktree for each task and the verifier flow (F6). Where a statement depends
+  the core store (F1), the service in the cluster (F2) and the dispatcher (F3). Built and tested in a VM, not on dc1
+  yet: the hooks (F4). Not built yet: the inbox commands for batches (F5), a worktree for each task and the
+  verifier flow (F6). Where a statement depends
   on a step or a spike that is not done, this document says so. Section 9 lists them.
 ]
 
@@ -228,8 +229,8 @@ The role stays bound to the session, also after a resume. An agent cannot select
 #step(3, "Let it run")[
   When a task is ready, the dispatcher starts an implementer. When a task is submitted, it starts a verifier. You
   see each session in the Happier app, as today, and you can read or stop any of them. You do not type
-  "continue" (when the hooks of step F4 are built; until then the dispatcher sends a stopped session a message
-  when it has work). These sessions run without permission prompts: nobody is asked, and the sandbox, the proxy
+  "continue": the hooks of step F4 keep a session at work at the end of a turn (until they are on dc1, the
+  dispatcher sends a stopped session a message when it has work). These sessions run without permission prompts: nobody is asked, and the sandbox, the proxy
   and the role's tool list are the boundaries. To stop the work for a time: `happiest-funnel pause`; a session
   finishes the task that it holds. `happiest-funnel resume` goes on.
 ]
@@ -324,7 +325,7 @@ A session in a project without a ticket gets #chip("inbox"); a bad ticket gives 
   and prints the answer.
 ]
 
-== The two hooks (step F4, not built yet)
+== The two hooks (step F4, built; tested in a VM)
 
 #table(
   columns: (auto, 1fr),
@@ -348,7 +349,9 @@ What the spikes F0-1 and F0-2 showed, with the real adapter and the real Claude 
   run; a sub-agent that ends after the turn wakes the session once more.
 
 Two safety rules: after three blocks in a row without any other call, the service lets the session stop (a
-confused agent cannot spin). And if the proxy does not answer, the session stops.
+confused agent cannot spin). And if the proxy does not answer within 10 seconds, the session stops. The VM test
+`funnel-hooks` shows both Accept lines of F4: one session did two tasks after one prompt that did not mention them,
+and a session without a role, or without an answer from the proxy, stopped after one model request.
 
 == The life of a task
 

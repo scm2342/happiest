@@ -210,9 +210,10 @@ If the session says that there is no Claude token: check step 7 (the variable na
 ## The work funnel
 
 **Status (2026-12-06): early.** Built and tested in VMs, and running on dc1: the service with its tools for the
-agents, and the dispatcher, which starts and wakes the sessions of the roles. Not built yet: the hooks that keep a
-session at work at the end of a turn, the inbox commands for a batch of answers, and a separate worktree for each
-task. Until then, a session can stop at the end of a turn; the dispatcher sends it a message when it has work again.
+agents, and the dispatcher, which starts and wakes the sessions of the roles. Built and tested in VMs, not on dc1
+yet: the hooks that keep a session of a role at work at the end of a turn (it takes the next task without a
+message). Not built yet: the inbox commands for a batch of answers, and a separate worktree for each task. Until the
+hooks are on dc1, a session can stop at the end of a turn; the dispatcher sends it a message when it has work again.
 
 ### The roles
 

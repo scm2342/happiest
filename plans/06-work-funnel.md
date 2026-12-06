@@ -1,7 +1,8 @@
 # 06 – Work funnel
 
-Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The user answered questions 38, 39 and 50 to 72
-on 2026-12-05 (05). Nothing is built. The unverified points are spikes (the section "Unverified assumptions").
+Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The user answered questions 38, 39 and 50 to 82
+(05). Steps F1 to F4 of 04 are built and tested in VM tests; F1 to F3 run on dc1 (`happiest-next`). The unverified
+points are spikes (the section "Unverified assumptions").
 
 The source is the document "Agent work funnel: build spec v1" of the user (2026-12-05), the file
 `Agent work funnel build spec v1.md` at the top of this repository. This plan calls it "the funnel
@@ -521,6 +522,21 @@ The design:
   outside a prompt, and the Stop hook fires again. The service treats this Stop as each other Stop. While
   `background_tasks` is not empty, the Stop hook does not block for the reason "call `next_item`": the session
   waits for its sub-agents first.
+
+Defaults of step F4 (the agent, 2026-12-06):
+
+- The managed settings are in `nix/claude-managed.nix`: `SessionStart` without a matcher (start, resume, clear and
+  compaction) and `Stop`, each with a timeout of 15 seconds.
+- `happiest-funnel-hook` uses `HAPPIEST_PROXY_URL` and `HAPPIEST_SESSION_TOKEN` of the launcher (no new variable).
+  It waits 10 seconds for the proxy. It prints only a JSON object: Claude Code adds plain text of `SessionStart` to
+  the context. A panic of Go exits with code 2; the program catches it and exits with code 1.
+- An instance without the funnel (`funnel.enable` false) has the same session image. Its proxy answers each hook
+  with `{}`, without an error in the session.
+- An entry of `background_tasks` with the status `completed`, `failed`, `killed`, `stopped` or `cancelled` has
+  ended. Each other status counts as running: then the session waits.
+- The metric `happiest_funnel_requests_total{route="hook"}` of the proxy counts the hook calls by result
+  (`ok`, `no_role`, `refused`, `unavailable`). A hook that cannot reach the proxy is not counted.
+- When the proxy does not answer, each start of a session waits 10 seconds for the hook `SessionStart`.
 
 ## The dispatcher
 

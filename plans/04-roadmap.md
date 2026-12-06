@@ -176,7 +176,8 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
   - Accept: a session pod ends; the dispatcher stops the Happier session, and a later task starts it again with
     `session/load`.
 - F4 (M3): `happiest-funnel-hook` and the managed settings in the session image; the loop guard;
-  `tasks_per_session`. After F0-1 and F0-2.
+  `tasks_per_session`. After F0-1 and F0-2. Built 2026-12-06 and tested in the VM test `funnel-hooks` (the real
+  adapter and Claude Code, a fake model, the proxy and the service), not on dc1. The defaults are in 06, "Hooks".
   - Accept: a session does two tasks in sequence without a message.
   - Accept: a session without a role stops as today; the session stops when the proxy does not answer.
 - F5 (M4): the inbox: the role `inbox` and the terminal.
