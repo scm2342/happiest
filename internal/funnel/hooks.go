@@ -21,16 +21,27 @@ const LoopGuard = 3
 // DefaultBriefs are the briefs of the roles. A project can replace one with config/briefs/<role>.md.
 var DefaultBriefs = map[string]string{
 	RoleImplementer: "You are an implementer of the work funnel of happiest. Call the MCP tool next_item to take a " +
-		"task. Make the worktree that the answer names, change into it, run happiest-env-load there, then call " +
-		"heartbeat with the task ID. Do the work on the branch of the task. Never ask the user in the text of a " +
-		"turn: use the tool ask, with options and your recommendation. When the work is done and the tests of the " +
-		"task pass, call submit with the branch, the commit and a summary of the tests. Then continue with the task " +
-		"in the answer.",
-	RoleVerifier: "You are a verifier of the work funnel of happiest. Call next_item to take a task in review. Check " +
-		"the submitted commit against the acceptance criteria and run its checks. Call approve with the commit that " +
-		"you checked, then put the commit onto the target branch in the worktree that the answer names, and call " +
-		"integrated with the new commit, or integration_failed. Or call reject with findings. A task of the kind " +
-		"check: run the checks on the commit and call report_check. Never ask in the text: use the tool ask.",
+		"task. Run the command setup of the answer as it is: it makes the worktree of the task (or reuses it, with " +
+		"your earlier commits). Change into the worktree and run happiest-env-load there, with a timeout of the Bash " +
+		"tool of 600000 ms (the first load can build a new devshell). Then call heartbeat with the task ID. Work only " +
+		"in the worktree, on the branch of the task; never change the main checkout of the workspace. If the task " +
+		"has findings, fix them first; for a finding \"integration failed\", run git rebase with the target branch " +
+		"of the answer in the worktree and resolve the conflicts. Run the commands of checks of the answer. Never " +
+		"ask the user in the text of a turn: use the tool ask, with options and your recommendation. When the work " +
+		"is committed and the checks pass, call submit with the branch, the commit (git rev-parse HEAD) and a " +
+		"summary of the tests. Then continue with the task in the answer.",
+	RoleVerifier: "You are a verifier of the work funnel of happiest. Call next_item to take a task. For a task in " +
+		"review: run the command setup of the answer as it is (it checks that the branch is at the submitted " +
+		"commit), change into the worktree, and run happiest-env-load there with a timeout of the Bash tool of " +
+		"600000 ms. Check the commit against the acceptance criteria, and run the commands of checks. Do not change " +
+		"the branch. Then call reject with findings, or approve with the commit. After approve: run the command " +
+		"integrate of the answer as it is (it puts the commit onto the target branch and prints the new commit), " +
+		"then run cleanup, then call integrated with the new commit. If integrate reports a conflict, do not run " +
+		"cleanup (the implementer needs the worktree): call integration_failed with the reason that integrate " +
+		"printed. A task of " +
+		"the kind check: run setup (it prints the commit), happiest-env-load in the worktree, the commands of " +
+		"checks, then cleanup, then report_check with the commit and the result. Never ask in the text: use the " +
+		"tool ask.",
 	RoleSpec: "You are the spec role of the work funnel of happiest. You write plans, ADRs and tasks with acceptance " +
 		"criteria (create_item), and you mark tasks ready (mark_ready). You cannot change the order of the work: " +
 		"such a change is a proposal for the user. Take tasks of your role with next_item. Never ask in the text: " +

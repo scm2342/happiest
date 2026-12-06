@@ -995,13 +995,20 @@ pkgs.testers.runNixOSTest {
         machine.succeed("${daemonIn} sh -c 'cat > /workspaces/wt/tool.nix' < ${toolNix}")
         machine.succeed("${daemon} sh -c " + shlex.quote(
             f"cd /workspaces/wt && git init -q -b main && printf '.direnv/\\n.cache/\\n' > .gitignore"
-            f" && git add . && {g} commit -qm init && echo .worktrees/ >> .git/info/exclude"
-            " && git worktree add -q -b happiest/T-0001 .worktrees/T-0001 main"
-            " && git worktree add -q -b happiest/T-0002 .worktrees/T-0002 main"))
+            f" && git add . && {g} commit -qm init"))
         start_held("wt", "/workspaces/wt")
         pod = pods("happiest.dev/session=wt")[0]["metadata"]["name"]
         check(env_state(pod) == "ready", "worktrees: the start directory (the main checkout) has its environment")
-        wt = "/workspaces/wt/.worktrees"
+        wt = "/workspaces/wt/.w"
+        # Step F6: the session makes the worktrees with the command setup of the answer of next_item (happiest-task).
+        ident = "export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t; "
+        for task in ("T-0001", "T-0002"):
+            rc, out = in_session(pod, f"happiest-task worktree --from main {wt}/{task} happiest/{task} happiest/integration")
+            print(out)
+            check(rc == 0 and f"next: cd {wt}/{task}" in out, f"worktrees: happiest-task makes the worktree of {task} in the session pod")
+        rc, out = in_session(pod, "cd /workspaces/wt && grep -x .w/ .git/info/exclude && git status --porcelain && git branch --list happiest/integration")
+        check(rc == 0 and out.split() == [".w/", "happiest/integration"],
+              f"worktrees: .w is excluded, the main checkout is clean, the base branch exists: {out.split()}")
         # A command of Claude has the environment of acp-bridge: the session entry exports NIX_REMOTE (the builder) before
         # it starts acp-bridge. A shell of kubectl exec does not have it.
         nr = "export NIX_REMOTE=unix:///tmp/nix/daemon.sock; "
@@ -1021,8 +1028,8 @@ pkgs.testers.runNixOSTest {
             rc, out = in_session(pod, f"cd {wt}/{task} && echo {task} > work.txt && git add work.txt && {g} commit -qm {task}"
                                  " && git log --oneline -1 && git branch --show-current")
             check(rc == 0 and out.strip().endswith(f"happiest/{task}"), f"worktrees: a commit in {task} from the session pod: {out.strip()!r}")
-        rc, out = in_session(pod, "readlink -f /workspaces/wt/.direnv/envtool /workspaces/wt/.worktrees/T-0001/.direnv/envtool"
-                             " /workspaces/wt/.worktrees/T-0002/.direnv/envtool")
+        rc, out = in_session(pod, "readlink -f /workspaces/wt/.direnv/envtool /workspaces/wt/.w/T-0001/.direnv/envtool"
+                             " /workspaces/wt/.w/T-0002/.direnv/envtool")
         check(rc == 0 and len([p for p in out.split() if p.startswith("/nix/store/")]) == 3,
               f"worktrees: each checkout has its own tool link: {out.split()}")
         roots = machine.succeed("kubectl -n ${ns} exec deploy/happiest-nix-${user} -c nix -- sh -c"
@@ -1030,8 +1037,16 @@ pkgs.testers.runNixOSTest {
         print(roots)
         check(all(any(r == f"{wt}/{t}/.direnv/envtool" for r in roots) for t in ("T-0001", "T-0002")),
               f"worktrees: the builder has a GC root in each worktree: {roots}")
-        rc, out = in_session(pod, "cd /workspaces/wt && git worktree remove .worktrees/T-0001 && git worktree list")
-        check(rc == 0 and "T-0001" not in out, f"worktrees: the session removes the worktree of a done task: {out.strip()!r}")
+        # Step F6: the verifier puts the commit of T-0001 onto the target branch and removes the worktree of the task.
+        rc, out = in_session(pod, ident + f"happiest-task integrate --from main {wt}/_integration-happiest-integration"
+                             f" happiest/integration $(git -C {wt}/T-0001 rev-parse HEAD) 'T-0001: work'"
+                             " && git -C /workspaces/wt show happiest/integration:work.txt")
+        print(out)
+        check(rc == 0 and "commit " in out and out.strip().endswith("T-0001"),
+              f"worktrees: happiest-task integrates T-0001 onto happiest/integration in the session pod: {out.strip()!r}")
+        rc, out = in_session(pod, f"happiest-task remove {wt}/T-0001 >/dev/null && cd /workspaces/wt && git worktree list && git status --porcelain")
+        check(rc == 0 and "T-0001" not in out and "_integration" in out,
+              f"worktrees: the session removes the worktree of a done task: {out.strip()!r}")
         machine.succeed("${daemon} sh -c 'kill -TERM $(cat /tmp/wt.pid)'")
         gone("happiest.dev/session=wt", 30)
 

@@ -39,8 +39,9 @@ var (
 // Tools are the operations that a session can see in tools/list (filtered by its `may` list). The operations only
 // for the role human (init, config, sweep) are not MCP tools; inbox and roadmap are for the role inbox too (F5).
 var Tools = []Tool{
-	{OpNextItem, "Take the next task for your role. The answer has the task, the branch, the base and the path of the " +
-		"worktree; null when no task is ready. Call heartbeat with the task ID after you made the worktree.",
+	{OpNextItem, "Take the next task for your role. The answer has the task, the branch, the base, the path of the " +
+		"worktree, the commands setup (run it first, as it is), integrate and cleanup (verifier), and the checks to " +
+		"run; null when no task is ready. Call heartbeat with the task ID after setup.",
 		obj(nil, map[string]any{})},
 	{OpHeartbeat, "Keep the lease of a task alive and leave a progress note. The first heartbeat of a claimed task " +
 		"starts the work. The answer has the answers to your questions that arrived.",

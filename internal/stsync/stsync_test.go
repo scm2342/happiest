@@ -60,7 +60,7 @@ func TestShareAndPair(t *testing.T) {
 	if f["path"] != filepath.Join(root, "w1") || f["type"] != "sendreceive" {
 		t.Errorf("folder %v", f)
 	}
-	if b, _ := os.ReadFile(filepath.Join(root, "w1", ".stignore")); !strings.Contains(string(b), ".git\n") {
+	if b, _ := os.ReadFile(filepath.Join(root, "w1", ".stignore")); !strings.Contains(string(b), ".git\n") || !strings.Contains(string(b), ".w\n") {
 		t.Errorf(".stignore %q", b)
 	}
 	for _, bad := range []string{"../x", "", "none", "a/b"} {

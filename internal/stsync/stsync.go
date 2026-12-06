@@ -1,6 +1,7 @@
 // Package stsync drives the Syncthing of the daemon pod (plan 02, "Workspaces": sync with the laptop; ADR-0015). The
 // container "sync" of the daemon pod runs Syncthing with the workspaces of the user. The user pairs a laptop and
-// shares a workspace with `happiest-sync` in the terminal of the daemon pod. .git and .direnv are not synced.
+// shares a workspace with `happiest-sync` in the terminal of the daemon pod. .git, .direnv and .w (the worktrees of
+// the tasks of the work funnel) are not synced.
 //
 // The REST API of Syncthing listens only on 127.0.0.1 of the pod; its API key is in a file of the shared directory
 // /run/happiest/sync (the session pods cannot reach the daemon pod on this port).
@@ -25,7 +26,7 @@ import (
 const FolderPrefix = "ws-"
 
 // Ignores are the ignore patterns of each shared workspace.
-var Ignores = []string{".git", ".direnv"}
+var Ignores = []string{".git", ".direnv", ".w"}
 
 // Client talks to the REST API of one Syncthing.
 type Client struct {

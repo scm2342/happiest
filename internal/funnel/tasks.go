@@ -44,6 +44,14 @@ type Assignment struct {
 	Base     string `json:"base"`
 	Target   string `json:"target"`
 	Worktree string `json:"worktree"`
+	// Setup, Integrate and Cleanup are the exact commands of happiest-task for the session (step F6): the worktree
+	// of the task (for a review with the submitted commit) or of the check, the integration onto the target (for the
+	// verifier), and the removal of the worktree. Checks are the commands of the level (config checks) and of the
+	// task.
+	Setup     string   `json:"setup,omitempty"`
+	Integrate string   `json:"integrate,omitempty"`
+	Cleanup   string   `json:"cleanup,omitempty"`
+	Checks    []string `json:"checks,omitempty"`
 	// Commit is the commit to check, for a verifier.
 	Commit string `json:"commit,omitempty"`
 }
@@ -247,7 +255,7 @@ func (t *tx) assignment(task *Task) *Assignment {
 		base = tgt
 	}
 	a := &Assignment{Task: *task, Branch: "happiest/" + task.ID, Base: base, Target: tgt,
-		Worktree: "/workspaces/" + t.cfg().Project + "/.w/" + task.ID}
+		Worktree: WorkspacesRoot + "/" + t.cfg().Project + "/.w/" + task.ID}
 	switch task.State {
 	case StateReview:
 		a.Commit = task.SubmittedCommit
@@ -257,7 +265,62 @@ func (t *tx) assignment(task *Task) *Assignment {
 	if task.Kind == KindCheck {
 		a.Commit = task.CheckCommit
 	}
+	t.commands(task, a)
 	return a
+}
+
+// WorkspacesRoot is the directory of the workspaces in a session pod; a project is the workspace of the same name.
+const WorkspacesRoot = "/workspaces"
+
+// commands fills the commands of happiest-task and the checks of an assignment (plan 06, "Code" and "Checks").
+func (t *tx) commands(task *Task, a *Assignment) {
+	from := "main"
+	if r, ok := t.st.releases[task.Release]; ok && r.ReleaseBranch != "" {
+		from = r.ReleaseBranch
+	}
+	checks := func(level string) []string {
+		out := append([]string{}, t.cfg().Checks[level]...)
+		return append(out, task.Checks...)
+	}
+	remove := "happiest-task remove " + shellQuote(a.Worktree)
+	if task.Kind == KindCheck {
+		commit := a.Commit
+		if commit == "" {
+			commit = a.Target // the check of the head of the target branch (question 74)
+		}
+		a.Setup = "happiest-task checkout --from " + shellQuote(from) + " " + shellQuote(a.Worktree) + " " +
+			shellQuote(commit)
+		a.Cleanup = remove
+		a.Checks = append([]string{}, t.cfg().Checks["integration"]...)
+		return
+	}
+	worktree := func(extra string) string {
+		return "happiest-task worktree --from " + shellQuote(from) + extra + " " + shellQuote(a.Worktree) + " " +
+			shellQuote(a.Branch) + " " + shellQuote(a.Base)
+	}
+	switch task.State {
+	case StateReview, StateApproved:
+		a.Setup = worktree(" --commit " + shellQuote(a.Commit))
+		integration := WorkspacesRoot + "/" + t.cfg().Project + "/.w/_integration-" + strings.ReplaceAll(a.Target, "/", "-")
+		a.Integrate = "happiest-task integrate --from " + shellQuote(from) + " --method " +
+			shellQuote(t.cfg().IntegrationMethod) + " " + shellQuote(integration) + " " + shellQuote(a.Target) + " " +
+			shellQuote(a.Commit) + " " + shellQuote(task.ID+": "+task.Title)
+		a.Cleanup = remove
+		a.Checks = checks("approve")
+	default:
+		a.Setup = worktree("")
+		a.Checks = checks("submit")
+	}
+}
+
+// shellQuote quotes a word for sh when it needs it.
+func shellQuote(s string) string {
+	if s != "" && strings.IndexFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./:=@+,", r))
+	}) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // claim gives a task to the session of the caller.
