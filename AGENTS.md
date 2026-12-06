@@ -23,10 +23,13 @@ a check for each tool, all tools by default, built and tested in the VM, not on 
 to 42), nixbuild.net for the build gate (step 2, the user), the test on dc1, the spike for question 39. Planned
 (2026-12-05): the work funnel (plan 06, ADR-0016 Proposed, phase 3 of plan 04): work items, roles and questions
 that do not block a session; the first project is Magrathea (plan 07); steps F1 (the core), F2 (the service in the
-cluster, the second instance) and F3 (the dispatcher) are built, tested in the VM tests and on dc1 (`happiest-next`, ADR-0019 provisioning); step F4 (the hooks,
-`happiest-funnel-hook`) is built, tested in the VM test `funnel-hooks` and deployed to dc1, not tested there with a
-project yet; step F5 (the inbox: batches of answers, the tools `inbox` and `roadmap` for the role `inbox`) is built
-and tested in Go tests, not on dc1; questions 50 to 82 are decided (ADR-0018 is the model credential, after ADR-0011 and ADR-0017). Open questions: 46 and 47.
+cluster, the second instance) and F3 (the dispatcher) are built, tested in the VM tests and on dc1
+(`happiest-next`, ADR-0019 provisioning); step F4 (the hooks, `happiest-funnel-hook`) is built, tested in the VM
+test `funnel-hooks` and deployed to dc1, not tested there with a project yet; step F5 (the inbox: batches of
+answers, the tools `inbox` and `roadmap` for the role `inbox`) is built, tested in Go tests and deployed to dc1;
+step F6 (a worktree for each task, the integration by the verifier: `happiest-task`) is built and tested in Go
+tests and in the VM test `k3s`, not on dc1; questions 50 to 83 are decided (ADR-0018 is the model credential, after
+ADR-0011 and ADR-0017). Open questions: 46 and 47.
 - For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
   `~/nixos-config` (the user). People test the instance `happiest` on dc1: do not touch its namespaces. The
   version with the work funnel goes to dc1 as a second instance, `happiest-next` (plan 02, "Delivery").
@@ -37,14 +40,14 @@ and tested in Go tests, not on dc1; questions 50 to 82 are decided (ADR-0018 is 
 |------|---------|
 | `plans/` | The current design. `plans/README.md` lists the documents. |
 | `plans/05-open-questions.md` | Questions without a decision. Decided questions are struck through, with the decision. |
-| `plans/06-work-funnel.md`, `plans/07-reference-project-magrathea.md` | The work funnel (ADR-0016) and its first project. Steps F1 to F5 built (VM tests, Go tests), the rest planned. |
+| `plans/06-work-funnel.md`, `plans/07-reference-project-magrathea.md` | The work funnel (ADR-0016) and its first project. Steps F1 to F6 built (VM tests, Go tests), the rest planned. |
 | `plans/spikes/` | The results of the spikes (template: `plans/spikes/template.md`). |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time (ADR-0006). |
-| `cmd/` | Go programs: `happiest-launch`, `happiest-proxy`, `acp-bridge`, `happiest` (the CLI of the user: `setup`, `status`, `login`, `logout`, `remove`, `mirror-claude-config`); `happiest-nix` (the Nix builder, its forwarder, and the `ssh` of the build gate); `happiest-workspace`, `happiest-sync` (in the daemon pod); `happiest-funnel` (the work funnel: `serve`, `dispatch`, and the commands of the user); `happiest-funnel-hook` (the
+| `cmd/` | Go programs: `happiest-launch`, `happiest-proxy`, `acp-bridge`, `happiest` (the CLI of the user: `setup`, `status`, `login`, `logout`, `remove`, `mirror-claude-config`); `happiest-nix` (the Nix builder, its forwarder, and the `ssh` of the build gate); `happiest-workspace`, `happiest-sync` (in the daemon pod); `happiest-funnel` (the work funnel: `serve`, `dispatch`, and the commands of the user); `happiest-task` (the git steps of a task in a session pod: worktree, integration); `happiest-funnel-hook` (the
 hooks of Claude Code in the session image); test tools `acp-smoke`, `stub-agent`, `mcp-test-server`, `fake-anthropic`, `git-test-server`. |
 | `internal/` | Go packages: `session` (names), `acp` (the MCP rewrite), `kube` (pods), `runtime` (the seam of ADR-0009) and `runtime/k8spod`, `proxy` (registry, `/mcp` and its tool list, `/model` and its limits, `/git`, reaper, the build gate), `metrics`, `nixfwd` (Nix client to builder, the client side of the build gate), `workspace`, `claudeconfig`, `stsync` (Syncthing), `bridge`, `launch`, `login` (Claude), `onboard` (`setup`, `status`, Happier login, `logout`, `remove`), `funnel` (the core of the work funnel: the store, the task states, the tools, the hooks; the managed settings of
-Claude Code are `nix/claude-managed.nix`), `funnelsrv` (its sockets and its MCP server), `dispatch` (the dispatcher: the Happier CLI, the start rule). |
+Claude Code are `nix/claude-managed.nix`), `funnelsrv` (its sockets and its MCP server), `dispatch` (the dispatcher: the Happier CLI, the start rule), `gittask` (the worktrees of the tasks and the integration, for `happiest-task`). |
 | `test/` | `smoke-host.sh` (the real adapter on the host). |
 | `nix/` | Flake modules: `nixpkgs.nix` (unfree: only claude-code), `package.nix` (the Go binaries), `adapter.nix` and `adapter/` (the pinned claude-agent-acp, the manifest of the Agent SDK), `images.nix`, `k8s.nix` (`lib.mkK3sManifest`), devshell, checks; VM tests (`nix/tests/`), the git hook. |
 | `research/` | Reports in Typst with their PDFs: `build-offload` (IDEA-0010), `work-funnel` (a guide for the user to plan 06; PlantUML sources in `research/work-funnel/`). |

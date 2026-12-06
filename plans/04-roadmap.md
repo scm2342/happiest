@@ -195,7 +195,11 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
   - Accept: an answer against a guess flags the task for the verifier, or makes a finding.
   - Accept: 35 answers need not more than 40 minutes.
 - F6 (M5, without the second harness): the worktree and the environment of a task (07, gap 7; `.w` in the
-  ignore list of Syncthing); the integration (question 53); the role `verifier`; `check` tasks. After F0-5.
+  ignore list of Syncthing); the integration (question 53); the role `verifier`; `check` tasks. After F0-5. Built
+  2026-12-06: the program `happiest-task` in the session image, the commands `setup`, `integrate` and `cleanup` and
+  the checks of the level in the answer of `next_item`, the briefs; tested in Go tests (with git and the service) and
+  in the subtest `worktrees` of the VM test `k3s`, not on dc1. The service part (review, approve, reject, the
+  integration, `check` tasks) was built in F1.
   - Accept: the verifier rejects a task with findings, and the implementer takes it again.
   - Accept: a conflict at the integration sends the task back.
 - F7: Magrathea (07): the gaps 1 to 3 and 8 to 10, the workspace, the configuration of the project, the changes in

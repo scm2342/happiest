@@ -74,10 +74,10 @@
 
 #callout(kind: "trap", title: "Status: partly built")[
   This document describes the design of plan 06 and ADR-0016 with your decisions of 2026-12-05 and 2026-12-06
-  (questions 38, 39 and 50 to 82). Built, tested in VMs and running on dc1 as the second instance `happiest-next`:
-  the core store (F1), the service in the cluster (F2), the dispatcher (F3) and the hooks (F4). Built and tested,
-  not on dc1 yet: the inbox with batches of answers (F5). Not built yet: a worktree for each task and the
-  verifier flow (F6). Where a statement depends
+  (questions 38, 39 and 50 to 83). Built, tested and running on dc1 as the second instance `happiest-next`:
+  the core store (F1), the service in the cluster (F2), the dispatcher (F3), the hooks (F4) and the inbox with
+  batches of answers (F5). Built and tested, not on dc1 yet: a worktree for each task and the integration by the
+  verifier (F6). Where a statement depends
   on a step or a spike that is not done, this document says so. Section 9 lists them.
 ]
 
@@ -132,7 +132,9 @@ The role stays bound to the session, also after a resume. An agent cannot select
 ]
 
 #role-card("implementer", "does the work")[
-  - Takes the next ready task, makes a worktree and a branch `happiest/<task ID>`, writes the code and the tests.
+  - Takes the next ready task. Runs the command `setup` of the answer: it makes the worktree and the branch
+    `happiest/<task ID>` (or reuses them when the task comes back). Loads the environment there, writes the code
+    and the tests, and runs the `checks` of the answer.
   - Asks with the tool `ask`, never in the text. Each question has options and a recommendation.
   - Hands the task over with `submit`: the branch, the commit and a summary of the tests that ran.
   - *Tools:* `next_item`, `heartbeat`, `ask`, `propose_amendment`, `submit`, `get_item`, `list_items`.
@@ -140,8 +142,10 @@ The role stays bound to the session, also after a resume. An agent cannot select
 
 #role-card("verifier", "checks the work of others")[
   - Takes a task in review. Checks the submitted commit against the acceptance criteria and runs the checks.
-  - `approve` with the commit that it checked, then puts that commit onto the integration branch and reports the
-    new commit with `integrated`. Or `reject` with findings; the task is then ready again for an implementer.
+  - `approve` with the commit that it checked, then runs `integrate` (one commit for each task on the integration
+    branch) and `cleanup`, and reports the new commit with `integrated`. Or `reject` with findings; the task is then
+    ready again for the implementer that did it. A conflict at the integration: `integration_failed`, and the
+    implementer rebases.
   - Runs the full check of a release (never the session that did the last integration) and reports the result.
   - Starts with a fresh context for each task. It cannot approve a task that the same session submitted.
   - It is a check of quality, not a security boundary (section 8).
@@ -380,7 +384,8 @@ verifier holds a task in review with a lease of the same kind.
   [Thing], [Where],
   [The main checkout], [`/workspaces/<project>`. No agent writes its files.],
   [A task], [Branch `happiest/<task ID>`, worktree `/workspaces/<project>/.w/<task ID>`, made by the
-    session. The session loads the environment (`.envrc`) of the worktree for each task.],
+    session with the command `setup` (the program `happiest-task`). The session loads the environment (`.envrc`)
+    of the worktree for each task. Git ignores `.w`; Syncthing does not sync it.],
   [Approved work], [Branch `happiest/integration`, put there by the verifier in its own worktree. New tasks start
     from it.],
   [A patch release], [A task names its own base and target, for example `happiest/release-0.35`.],
@@ -461,12 +466,14 @@ The proxy lets a session push only branches that start with `happiest/`. That ru
   [F0-3], [A backend entry carries the role; the dispatcher can start, message and wake sessions with the Happier
     CLI; such a session gets your saved secrets and runs without permission prompts. *Passed in a VM.*], [VM test],
   [F0-4], [The Happier app shows a long, continued turn in a usable way], [dc1, you],
-  [F0-5], [One session can switch worktrees and load each environment; `go test` of Magrathea passes], [dc1],
+  [F0-5], [One session can switch worktrees and load each environment; `go test` of Magrathea passes. *Passed in
+    a VM and on the host, after a fix of `happiest-env-load`.*], [VM test],
 )
 
-F0-1, F0-2 and F0-3 passed in VMs on 2026-12-05. The build order is: the core store (F1), the service in the
-cluster (F2), the dispatcher (F3), the hooks (F4), the inbox (F5), worktrees and the verifier (F6), Magrathea (F7),
-publishing (F8). F1 to F3 are built and run on dc1 in `happiest-next`, with the one backend and the tickets. The
+F0-1, F0-2 and F0-3 passed in VMs on 2026-12-05, F0-5 on 2026-12-06. The build order is: the core store (F1), the
+service in the cluster (F2), the dispatcher (F3), the hooks (F4), the inbox (F5), worktrees and the verifier (F6),
+Magrathea (F7), publishing (F8). F1 to F5 are built and run on dc1 in `happiest-next`, with the one backend and the
+tickets; F6 is built and tested, not on dc1 yet. The
 API-key credential is a separate step (F2b) that the first use does not need.
 
 #v(0.6em)

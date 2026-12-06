@@ -1,9 +1,8 @@
 # 06 – Work funnel
 
-Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The user answered questions 38, 39 and 50 to 82
-(05). Steps F1 to F5 of 04 are built and tested (VM tests, and Go tests for F5); F1 to F4 run on dc1
-(`happiest-next`). The unverified
-points are spikes (the section "Unverified assumptions").
+Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The user answered questions 38, 39 and 50 to 83
+(05). Steps F1 to F6 of 04 are built and tested (VM tests, and Go tests for F5 and F6); F1 to F5 run on dc1
+(`happiest-next`). The unverified points are spikes (the section "Unverified assumptions").
 
 The source is the document "Agent work funnel: build spec v1" of the user (2026-12-05), the file
 `Agent work funnel build spec v1.md` at the top of this repository. This plan calls it "the funnel
@@ -644,16 +643,26 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
 - **Branch.** `happiest/<task ID>`, for example `happiest/T-0042`. The push filter of the proxy permits it
   (question 37 does not change). The base is the field `base` of the task; the default is the target branch.
 - **Worktree.** The session makes it: `/workspaces/<project>/.w/<task ID>` (a short path; question 83). The
-  answer of `next_item` names the path, the branch and the base. The directory `.w` is in `.git/info/exclude` and in
-  the ignore list of Syncthing. No agent writes the files of the main checkout of the workspace.
+  answer of `next_item` names the path, the branch, the base, and the exact command `setup` (step F6). The command is
+  the program `happiest-task` in the session image (internal/gittask). An agent runs it as it is and does not write
+  its own git commands for these steps:
+  - `happiest-task worktree [--from R] [--commit C] PATH BRANCH BASE`: makes the worktree, or reuses it (the task
+    again after `reject` or `integration_failed`: the commits of the branch stay). A missing base branch starts at
+    `--from`, the release branch of the release (default `main`). It writes `.w/` into `.git/info/exclude`. For a
+    review (`--commit`), the branch must be at the submitted commit and the worktree must be clean.
+  - `happiest-task checkout [--from R] PATH COMMIT`: a detached worktree for a `check` task; it prints the commit.
+  - `happiest-task integrate [--from R] [--method M] PATH TARGET COMMIT MESSAGE`: the integration (below).
+  - `happiest-task remove PATH`: deletes the worktree; the branch stays.
+  The directory `.w` is in `.git/info/exclude` and in the ignore list of Syncthing. No agent writes the files of the
+  main checkout of the workspace.
 - **Environment.** The session loads the environment once, for its start directory (02, "Environments"). A task in
   a worktree needs the environment of the worktree: the devshell of Magrathea makes links and caches below its
   project root (07, gap 7). Thus, for each task, the session changes into the worktree and runs
   `happiest-env-load` there. Each worktree then has its own caches and GC roots. Spike F0-5 (spikes,
   `worktree-env.md`) passed after a fix of `happiest-env-load` (an earlier load made `env.sh` incomplete). The path
   `.worktrees/<task ID>` made a socket path of a Magrathea test too long (104 bytes): thus the short path `.w`, and
-  Magrathea makes its test sockets in a short directory (question 83, step F7). Open for F6: the first load of a new
-  `flake.lock` can take more than the 2 minutes of the Bash tool (the brief gives a longer timeout).
+  Magrathea makes its test sockets in a short directory (question 83, step F7). The first load of a new `flake.lock`
+  can take more than the 2 minutes of the Bash tool: the briefs tell the session to use a timeout of 600000 ms.
 - A session pod mounts its workspace. Thus all sessions of one project see all worktrees and the one `.git`
   directory. The design does not isolate the implementer from the verifier. A session can move each branch. The
   verifier is a check of quality, not a security boundary. The user accepted this (question 52).
@@ -661,9 +670,15 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
   record says which commit a verifier approved.
 - **Integration.** A task often needs the result of an earlier task. Magrathea has approximately 67 commits each
   day; a person cannot merge each task. Thus, after `approve`, the verifier session puts the approved commit onto
-  the target branch, in its own worktree `.w/_integration-<target>`. A project sets the method; for
-  Magrathea: rebase, one commit for each task. The verifier then calls `integrated` with the new commit ID, or
-  `integration_failed` with the reason.
+  the target branch, in its own worktree `.w/_integration-<target>` (a `/` of the target becomes `-`), with the
+  command `integrate` of the answer. A project sets the method (`integration_method`); for Magrathea: `rebase`, one
+  commit for each task (happiest-task makes a squash of the branch onto the target, with the message
+  `<task ID>: <title>`); `merge` makes a merge commit. The worktree of the integration is detached; the target branch
+  moves only at the end, with a check of its old value. A conflict leaves the target as it was, and the command
+  exits with code 3 and names the files. The verifier then runs `cleanup` (the worktree of the task) and calls
+  `integrated` with the new commit ID; or, on a conflict, it calls `integration_failed` with that reason and keeps
+  the worktree for the implementer, who rebases the branch onto the target. happiest-task refuses a target that is
+  checked out in another worktree (for example `main` in the main checkout of the user).
 - **The target branch** of a task is the target branch of its release; without a release, `happiest/integration`.
 - **The way to `main`.** The user puts the target branch onto the release branch of the project as a part of the
   release task (refer to "Releases and the roadmap"; question 68). There is no separate merge task.

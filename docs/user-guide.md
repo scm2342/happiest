@@ -211,8 +211,8 @@ If the session says that there is no Claude token: check step 7 (the variable na
 
 **Status (2026-12-06): early.** Running on dc1: the service with its tools for the agents, the dispatcher, which
 starts and wakes the sessions of the roles, and the hooks that keep a session of a role at work at the end of a turn
-(it takes the next task without a message). Built and tested, not on dc1 yet: the inbox with batches of answers.
-Not built yet: a separate worktree for each task.
+(it takes the next task without a message), the inbox with batches of answers. Built and tested, not on dc1 yet: a
+worktree for each task, and the integration of approved work onto the target branch.
 
 ### The roles
 
@@ -243,12 +243,18 @@ export HAPPIEST_FUNNEL_PROJECT=<name>  # else give --project <name> to each comm
 happiest-funnel config get             # the configuration (roles, limits, checks)
 ```
 
-Clone the repository into the workspace from a session (section [Git](#git)). Optional settings, for example two
-implementers at the same time:
+Clone the repository into the workspace from a session (section [Git](#git)): the main checkout is
+`/workspaces/<name>` itself. The agents do not change it. Each task gets its own worktree in
+`/workspaces/<name>/.w/<task ID>` on the branch `happiest/<task ID>`; git ignores `.w`, and Syncthing does not sync it.
+Optional settings, for example two implementers at the same time, and the checks that the agents run:
 
 ```sh
 happiest-funnel config set roles.implementer.max_sessions 2
+happiest-funnel config set checks '{"submit":["go test ./..."],"approve":["go vet ./...","go test ./..."],"integration":["nix flake check"]}'
 ```
+
+`submit` runs the implementer before it hands over a task, `approve` the verifier, `integration` a `check` task on
+the target branch. A task can name more checks.
 
 ### Daily use
 
@@ -274,9 +280,11 @@ happiest-funnel config set roles.implementer.max_sessions 2
    happiest-funnel complete T-0012 "<result>"     # one of your own tasks, for example a test on the phone
    ```
 
-5. **Release.** A session pushes only branches `happiest/…`. Approved work collects on the branch
-   `happiest/integration`. When a release is complete (all its tasks done, the full check passed), you get one task:
-   put the named commit onto `main`, make the tag, push, then complete the task with the tag. Run your own check
+5. **Release.** A session pushes only branches `happiest/…`. The verifier puts approved work onto the branch
+   `happiest/integration` (the target branch of the release): one commit for each task. A conflict sends the task
+   back to an implementer, who rebases and resolves it. When a release is complete (all its tasks done, the full
+   check passed), you get one task: put the named commit onto `main`, make the tag, push, then complete the task
+   with the tag. Run your own check
    before the push: the result of the check is a report of an agent.
 
 ## How to use it
@@ -382,6 +390,15 @@ Check in this order:
    missing or old). It tries again after one hour. Check step 4 and step 7 of this guide.
 5. A limit of model requests for the day: the work goes on after 00:00 UTC.
 6. If all this is fine: tell the admin, who can read the log of the dispatcher.
+
+### "A task comes back again and again"
+
+1. `happiest-funnel show T-0012`: the findings of the verifier, or "integration failed: conflict in …".
+2. Each round gives the task back to the session that did it, with its worktree and its commits; it fixes the
+   findings first. A conflict: it rebases its branch onto the target branch and resolves it.
+3. If the findings say that the task itself is unclear, change it: `happiest-funnel update T-0012 ...`, or tell your
+   `inbox` session. Or cancel it.
+4. The worktree of a task stays until its integration; to look at it yourself: `/workspaces/<project>/.w/T-0012`.
 
 ### "I want to work on my laptop at the same time"
 

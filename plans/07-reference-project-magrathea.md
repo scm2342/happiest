@@ -78,7 +78,8 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
    worktree the link `third_party/nebula` is not there: `go build` fails. The devshell commands are those of the
    start directory, not of the task branch. Fix: 06, "Code" (`happiest-env-load` in the worktree for each task);
    spike F0-5. Each worktree gets its own caches and its own GC root: delete the worktree when its task is on
-   `main`.
+   `main`. Closed by step F6 (2026-12-06): the command `setup` of `next_item` makes the worktree in `.w/<task ID>`,
+   the brief loads its environment, and the verifier deletes it after the integration (`cleanup`).
 8. **Release branches.** A patch release of Magrathea is a branch `release-<major>.<minor>` with cherry-picks. The
    push filter refuses this name. Fix in 06: a task has a `base` and a `target`; the integration branch of a
    release is `happiest/release-0.35`; the user moves it to `release-0.35`. The integration keeps one commit for
