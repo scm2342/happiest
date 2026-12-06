@@ -162,6 +162,10 @@ itself.
 
 Your daemon never changes a value that is there; it only adds what is missing.
 
+The backend is in your Happier account, thus the app shows it for each of your machines. Do not delete it while
+sessions run: on dc1, the running sessions of the backend ended when it was deleted (seen 2026-12-06). To start
+again from nothing, delete it when no session runs; your daemon makes it again within five minutes.
+
 **If the backend does not appear** (for example after an update of Happier), add it yourself: **Add ACP backend**
 with
 
@@ -180,17 +184,20 @@ work funnel gives these itself.
 ## Step 8: Start your first session
 
 1. In the Happier app, start a **new session**.
-2. Machine: `happiest-next-<your name>`.
+2. Machine: `happiest-next-<your name>`. If you also have a machine of the older version (`happier-daemon-<your
+   name>-…`), do not take that one: the backend **happiest** is in the list of each machine.
 3. Agent / backend: **happiest** (the generic ACP icon).
 4. Folder: a **workspace**, `/workspaces/<name>`. Each workspace has its own volume, and a session sees only its
    own workspace. Make one in the terminal of the machine (in the app): `happiest-workspace new first-steps`. The
    daemon restarts once (about a minute); then start the session in `/workspaces/first-steps`. To get a repository
    into it, ask the agent to clone it (section [Git](#git)).
-   A session in another folder works in a temporary folder, and its files are lost when the session ends.
+   A session in another folder (for example the folder that the app offers first, `/home/happier`) works in a
+   temporary folder, and its files are lost when the session ends.
 5. Send a first message, for example "Which folder are you in? List the files."
 
 The first answer can take some seconds: happiest starts a sandbox for the session. With the first message, your
-daemon also gets the Claude token from your saved secret.
+daemon also gets the Claude token from your saved secret. Until this first message, the portal says "The proxy has
+no Claude token yet": that is normal.
 
 ## Step 9: Check that it works
 
