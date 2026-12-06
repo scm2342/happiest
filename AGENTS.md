@@ -22,8 +22,9 @@ of the MCP tools (question 38), the spike for question 39. Planned (2026-12-05):
 Proposed, phase 3 of plan 04): work items, roles and questions that do not block a session; the first project is
 Magrathea (plan 07); steps F1 (the core), F2 (the service in the cluster, the second instance) and F3 (the dispatcher)
 are built, tested in the VM tests and on dc1 (`happiest-next`, ADR-0019 provisioning); step F4 (the hooks,
-`happiest-funnel-hook`) is built and tested in the VM test `funnel-hooks`, not on dc1 yet; questions 50 to 82 are
-decided (ADR-0018 is the model credential, after ADR-0011 and ADR-0017). Open questions: 46 and 47.
+`happiest-funnel-hook`) is built, tested in the VM test `funnel-hooks` and deployed to dc1, not tested there with a
+project yet; step F5 (the inbox: batches of answers, the tools `inbox` and `roadmap` for the role `inbox`) is built
+and tested in Go tests, not on dc1; questions 50 to 82 are decided (ADR-0018 is the model credential, after ADR-0011 and ADR-0017). Open questions: 46 and 47.
 - For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
   `~/nixos-config` (the user). People test the instance `happiest` on dc1: do not touch its namespaces. The
   version with the work funnel goes to dc1 as a second instance, `happiest-next` (plan 02, "Delivery").
@@ -34,7 +35,7 @@ decided (ADR-0018 is the model credential, after ADR-0011 and ADR-0017). Open qu
 |------|---------|
 | `plans/` | The current design. `plans/README.md` lists the documents. |
 | `plans/05-open-questions.md` | Questions without a decision. Decided questions are struck through, with the decision. |
-| `plans/06-work-funnel.md`, `plans/07-reference-project-magrathea.md` | The work funnel (ADR-0016) and its first project. Steps F1 to F4 built (the VM tests), the rest planned. |
+| `plans/06-work-funnel.md`, `plans/07-reference-project-magrathea.md` | The work funnel (ADR-0016) and its first project. Steps F1 to F5 built (VM tests, Go tests), the rest planned. |
 | `plans/spikes/` | The results of the spikes (template: `plans/spikes/template.md`). |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time (ADR-0006). |

@@ -1,7 +1,8 @@
 # 06 – Work funnel
 
 Status: **draft** (2026-12-05). The decision is ADR-0016 (Proposed). The user answered questions 38, 39 and 50 to 82
-(05). Steps F1 to F4 of 04 are built and tested in VM tests; F1 to F3 run on dc1 (`happiest-next`). The unverified
+(05). Steps F1 to F5 of 04 are built and tested (VM tests, and Go tests for F5); F1 to F4 run on dc1
+(`happiest-next`). The unverified
 points are spikes (the section "Unverified assumptions").
 
 The source is the document "Agent work funnel: build spec v1" of the user (2026-12-05), the file
@@ -189,8 +190,9 @@ Step F2 (04) built these parts. The values below are the defaults of the agent.
   when it exists. Else it works on the state directory directly; then it takes the same lock, and it refuses to
   work while a service runs. Thus only one process writes the state.
 - **One table of tools.** The MCP server, the local socket and the command line use one table (`Dispatch`). The
-  operations `init`, `config_get`, `config_set`, `inbox`, `roadmap` and `sweep` are only for the local socket and
-  the command line. A session cannot call them, also through the MCP server.
+  operations `init`, `config_get`, `config_set` and `sweep` are only for the local socket and the command line. A
+  session cannot call them, also through the MCP server. `inbox` and `roadmap` are also MCP tools of the role
+  `inbox` (step F5).
 - **The MCP server** answers each POST with one JSON body. It offers no stream and keeps no MCP session. A session
   sees in `tools/list` only the tools of its `may` list. The service refuses the call of another tool with a tool
   error (`isError`), so that the agent sees the reason.
@@ -457,7 +459,7 @@ specification.
 | `implementer` | `next_item`, `heartbeat`, `ask`, `propose_amendment`, `submit`, `get_item`, `list_items` | Blocks while it has work |
 | `verifier` | `next_item`, `heartbeat`, `ask`, `approve`, `reject`, `integrated`, `integration_failed`, `report_check`, `get_item`, `list_items` | Blocks while it has work |
 | `spec` | The tools of `implementer`, and `create_item`, `update_item`, `mark_ready` (a session of the dispatcher, for a task of the role `spec`) | Blocks while it has work |
-| `inbox` | `list_items`, `get_item`, `create_item`, `update_item`, `mark_ready`, `answer`, `complete`, `cancel` (each session that the user starts in a project) | Never blocks: the session talks to the user |
+| `inbox` | `inbox`, `roadmap`, `list_items`, `get_item`, `create_item`, `update_item`, `mark_ready`, `answer`, `complete`, `cancel` (each session that the user starts in a project) | Never blocks: the session talks to the user |
 
 - `update_item` from a session with the role `spec` changes only a task in `draft`, and a release in `planned`. A
   change of the order of the work from this role is a proposal (refer to "Questions").
@@ -596,6 +598,26 @@ session with the role `inbox` (question 54).
   and the tasks of the role `human`.
 - It records the answers with the tool `answer`; one call can hold a batch of answers. It completes a task of the
   role `human` with `complete` and the result that the user gives. It cancels a task with `cancel`.
+- **Built in step F5** (2026-12-06):
+  - The tool `inbox` (also for the role `inbox`) gives the open questions with the blocking questions first, then
+    by age. `limit` is the size of a batch; `open` counts all open questions, `more` the questions after the batch.
+    `titles` has the title of the item of each question, so that a question stands alone.
+  - One entry of `answer` is `{id, option, recommended, text}`. `option` (from 1) takes the text of that option, and
+    `recommended` takes the guess of the agent; `text` is then a note of the user (the field `note` of the
+    question). Else `text` is the answer. Thus the comparison with the guess is exact. For a proposal, option 1 is
+    `accept` and option 2 is `reject`.
+  - The service records each answer of a batch in its own operation (one commit). A refused answer does not stop
+    the others. The result has, for each answer, `ok` or the error, and the effect: the task that is `ready` again,
+    the task that is flagged for the verifier, or the new finding.
+  - The hook SessionStart of the role `inbox` gives the numbers of the inbox (open questions, blocking questions,
+    proposals, amendments, tasks of the user). The brief tells the session to show batches of 5 with numbered
+    options and the recommendation marked, and to record the reply of the user ("1: 2, 2: ok, 3: …", "all ok")
+    with one call.
+  - The terminal: `inbox [--limit N]` numbers the options and marks the recommendation with `*`.
+    `answer ID TEXT [ID TEXT]…` takes a batch; `#N` is option N, `#` is the recommendation.
+  - Measured in the Go tests: 35 answers in one call take less than one second; the answer to the last blocking
+    question puts its task to `ready` in the same call. The time of the user to read and decide is not measured: the
+    test on dc1 measures it (Accept "35 answers in 40 minutes").
 - **This session is an agent.** It can record an answer that the user did not give. Today an agent also writes
   the decisions of the user into the questions file; the trust is the same. The service records the session of
   each answer. A permission request of Happier for `answer` is not a control: Happier approves all requests in
@@ -603,8 +625,8 @@ session with the role `inbox` (question 54).
 - **The terminal.** In the terminal of the daemon pod (as `happiest-workspace`), where no session pod can act:
 
   ```
-  happiest-funnel inbox
-  happiest-funnel answer <id> "<text>"
+  happiest-funnel inbox [--limit N]
+  happiest-funnel answer <id> "<text>"|#N|# [<id> …]
   happiest-funnel complete <task> "<result>"
   happiest-funnel cancel <task> "<reason>"
   happiest-funnel roadmap

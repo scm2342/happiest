@@ -180,7 +180,8 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
   adapter and Claude Code, a fake model, the proxy and the service), not on dc1. The defaults are in 06, "Hooks".
   - Accept: a session does two tasks in sequence without a message.
   - Accept: a session without a role stops as today; the session stops when the proxy does not answer.
-- F5 (M4): the inbox: the role `inbox` and the terminal.
+- F5 (M4): the inbox: the role `inbox` and the terminal. Built 2026-12-06 and tested in Go tests (the service, the
+  MCP server, the command line), not on dc1. The defaults are in 06, "The inbox".
   - A batch of answers; proposals for the order of the work; amendments; tasks of the role `human` with a result.
   - Accept: the answer to the last open blocking question puts its task to `ready` in one second.
   - Accept: an answer against a guess flags the task for the verifier, or makes a finding.

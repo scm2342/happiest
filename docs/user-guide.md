@@ -209,11 +209,10 @@ If the session says that there is no Claude token: check step 7 (the variable na
 
 ## The work funnel
 
-**Status (2026-12-06): early.** Built and tested in VMs, and running on dc1: the service with its tools for the
-agents, and the dispatcher, which starts and wakes the sessions of the roles. Built and tested in VMs, not on dc1
-yet: the hooks that keep a session of a role at work at the end of a turn (it takes the next task without a
-message). Not built yet: the inbox commands for a batch of answers, and a separate worktree for each task. Until the
-hooks are on dc1, a session can stop at the end of a turn; the dispatcher sends it a message when it has work again.
+**Status (2026-12-06): early.** Running on dc1: the service with its tools for the agents, the dispatcher, which
+starts and wakes the sessions of the roles, and the hooks that keep a session of a role at work at the end of a turn
+(it takes the next task without a message). Built and tested, not on dc1 yet: the inbox with batches of answers.
+Not built yet: a separate worktree for each task.
 
 ### The roles
 
@@ -270,8 +269,8 @@ happiest-funnel config set roles.implementer.max_sessions 2
    or use the terminal:
 
    ```sh
-   happiest-funnel inbox
-   happiest-funnel answer Q-0001 "<your answer>"
+   happiest-funnel inbox --limit 5                # blocking questions first; * marks the recommendation
+   happiest-funnel answer Q-0001 '#2' Q-0002 '#' Q-0003 "<your answer>"   # option 2, the recommendation, text
    happiest-funnel complete T-0012 "<result>"     # one of your own tasks, for example a test on the phone
    ```
 
@@ -308,9 +307,12 @@ configuration and pause the agents.
 ### "An agent has a question, and I am on the train"
 
 1. Your phone shows a notification: a question blocks a task.
-2. Open your `inbox` session in the Happier app and ask "what is open?". It shows each question with its options and
-   the recommendation of the agent.
-3. Answer in your own words, also several at once: "Q-0004: take the recommendation. Q-0005: no, keep the old API".
+2. Open your `inbox` session in the Happier app. When it starts, it knows how many questions are open. Ask "what is
+   open?". It shows 5 questions at a time, blocking questions first, each with numbered options and the
+   recommendation of the agent marked.
+3. Answer short, for the whole batch: "1: 2, 2: ok, 3: no, keep the old API", or "all ok". "ok" takes the
+   recommendation, a number takes that option, words are your own answer. The session records the batch in one step
+   and tells you which tasks are ready again. Then it shows the next 5.
 4. The parked task is ready again; the dispatcher gives it back to the session that asked, or to a new one.
 
 A question that does not block does not send a notification. The agent works on with its recommendation, and the

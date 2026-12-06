@@ -75,8 +75,8 @@
 #callout(kind: "trap", title: "Status: partly built")[
   This document describes the design of plan 06 and ADR-0016 with your decisions of 2026-12-05 and 2026-12-06
   (questions 38, 39 and 50 to 82). Built, tested in VMs and running on dc1 as the second instance `happiest-next`:
-  the core store (F1), the service in the cluster (F2) and the dispatcher (F3). Built and tested in a VM, not on dc1
-  yet: the hooks (F4). Not built yet: the inbox commands for batches (F5), a worktree for each task and the
+  the core store (F1), the service in the cluster (F2), the dispatcher (F3) and the hooks (F4). Built and tested,
+  not on dc1 yet: the inbox with batches of answers (F5). Not built yet: a worktree for each task and the
   verifier flow (F6). Where a statement depends
   on a step or a spike that is not done, this document says so. Section 9 lists them.
 ]
@@ -155,10 +155,14 @@ The role stays bound to the session, also after a resume. An agent cannot select
   - Changes the order of the work directly when you tell it, as you can in the terminal (question 73).
   - Lists the open questions, the proposals for the order of the work, the proposed amendments and your `human`
     tasks, in batches.
-  - Records your answers with the tool `answer`; one call can hold a batch. Completes one of your tasks with the
-    result you give, or cancels a task for you.
+  - Knows at its start how many questions are open. Shows them 5 at a time, blocking first, with numbered options
+    and the recommendation marked.
+  - Records your answers with the tool `answer`; one call holds the whole batch ("1: 2, 2: ok, 3: …"). A number
+    takes that option, "ok" the recommendation. It tells you which tasks are ready again. Completes one of your
+    tasks with the result you give, or cancels a task for you.
   - Never takes a task, and never continues on its own: it talks to you.
-  - *Tools:* `list_items`, `get_item`, `create_item`, `update_item`, `mark_ready`, `answer`, `complete`, `cancel`.
+  - *Tools:* `inbox`, `roadmap`, `list_items`, `get_item`, `create_item`, `update_item`, `mark_ready`, `answer`,
+    `complete`, `cancel`.
 ]
 
 #role-card("service", "happiest-funnel and the dispatcher: programs, not agents")[
@@ -215,13 +219,15 @@ The role stays bound to the session, also after a resume. An agent cannot select
   the release active: tell the session, or run `happiest-funnel update R-0001 state=active`.
 ]
 #step(2, "Answer in the inbox")[
-  Open (or continue) your #chip("inbox") session. Ask "what is open?". It shows the questions
-  with their options and the recommendation of the agent. Answer in your own words; several at once is fine.
-  From a terminal of the daemon pod you can do the same without an agent:
+  Open (or continue) your #chip("inbox") session. Ask "what is open?". It shows 5 questions at a time, blocking
+  first, with numbered options and the recommendation of the agent. Answer the batch short: "1: 2, 2: ok, 3: expire
+  lazily", or "all ok". The session records the batch in one call and tells you which tasks are ready again.
+  From a terminal of the daemon pod you can do the same without an agent (`#N` is option N, `#` the
+  recommendation):
 
   ```
-  happiest-funnel inbox
-  happiest-funnel answer Q-0013 "Expire lazily on next_item"
+  happiest-funnel inbox --limit 5
+  happiest-funnel answer Q-0013 "Expire lazily on next_item" Q-0014 '#2' Q-0015 '#'
   happiest-funnel complete T-0051 "passed on Pixel 8, release 0.38"
   happiest-funnel roadmap
   ```
@@ -229,9 +235,9 @@ The role stays bound to the session, also after a resume. An agent cannot select
 #step(3, "Let it run")[
   When a task is ready, the dispatcher starts an implementer. When a task is submitted, it starts a verifier. You
   see each session in the Happier app, as today, and you can read or stop any of them. You do not type
-  "continue": the hooks of step F4 keep a session at work at the end of a turn (until they are on dc1, the
-  dispatcher sends a stopped session a message when it has work). These sessions run without permission prompts: nobody is asked, and the sandbox, the proxy
-  and the role's tool list are the boundaries. To stop the work for a time: `happiest-funnel pause`; a session
+  "continue": the hooks of step F4 keep a session at work at the end of a turn; a session that stopped gets a
+  message from the dispatcher when it has work again. These sessions run without permission prompts: nobody is
+  asked, and the sandbox, the proxy and the role's tool list are the boundaries. To stop the work for a time: `happiest-funnel pause`; a session
   finishes the task that it holds. `happiest-funnel resume` goes on.
 ]
 #step(4, "React to notifications")[
