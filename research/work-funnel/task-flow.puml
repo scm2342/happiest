@@ -18,7 +18,11 @@ participant "verifier\nsession" as veri $veri
 
 == Two tasks are ready ==
 svc -> disp : T-0042 and T-0043 are ready
-disp -> impl : start a session (role implementer)
+disp -> svc : ticket(implementer)
+svc --> disp : one-time ticket
+disp -> impl : start a session\n(backend happiest, ticket)
+impl -> svc : registration with the ticket
+svc --> impl : role implementer
 impl -> svc : SessionStart hook
 svc --> impl : the brief of the role
 impl -> svc : next_item
@@ -43,7 +47,11 @@ svc -> svc : T-0042 is ready again
 impl -> svc : submit(T-0043, commit, tests)
 svc --> impl : next: T-0042 (it had it before)
 svc -> disp : T-0043 is in review
-disp -> veri : start a session (role verifier)
+disp -> svc : ticket(verifier)
+svc --> disp : one-time ticket
+disp -> veri : start a session\n(backend happiest, ticket)
+veri -> svc : registration with the ticket
+svc --> veri : role verifier
 veri -> svc : SessionStart hook
 svc --> veri : the brief of the role
 veri -> svc : next_item

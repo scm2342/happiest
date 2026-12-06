@@ -2,7 +2,7 @@
 
 #show: concept-doc.with(
   title: "The work funnel in happiest",
-  subtitle: "How you use it, how it works, and what each role does · Design, not built yet · 2026-12-05",
+  subtitle: "How you use it, how it works, and what each role does · Partly built · 2026-12-06",
 )
 #show table: set par(justify: false)
 #set heading(numbering: "1.1")
@@ -72,10 +72,12 @@
   caption: caption,
 )
 
-#callout(kind: "trap", title: "Status: a design, not a product")[
-  Nothing in this document is built. It describes the design of plan 06 and ADR-0016 with your decisions of
-  2026-12-05 (questions 38, 39 and 50 to 72). Five spikes must pass first. Where a statement depends on a spike,
-  this document says so. Section 9 lists them.
+#callout(kind: "trap", title: "Status: partly built")[
+  This document describes the design of plan 06 and ADR-0016 with your decisions of 2026-12-05 and 2026-12-06
+  (questions 38, 39 and 50 to 82). Built, tested in VMs and running on dc1 as the second instance `happiest-next`:
+  the core store (F1), the service in the cluster (F2) and the dispatcher (F3). Not built yet: the hooks (F4), the
+  inbox commands for batches (F5), a worktree for each task and the verifier flow (F6). Where a statement depends
+  on a step or a spike that is not done, this document says so. Section 9 lists them.
 ]
 
 = The idea in one page
@@ -89,7 +91,7 @@ changes three things:
 - *Sessions have roles.* One session writes specifications, one implements, one verifies. You answer questions
   and do the things that only a person can do.
 
-#fig("work-funnel/user-day.svg", [A day with the funnel. The colours are the roles: #chip("human") #chip("spec")
+#fig("work-funnel/user-day.svg", [A day with the funnel. The colours are the roles: #chip("human") #chip("inbox")
   #chip("implementer") #chip("verifier").], width: 78%)
 
 #callout(kind: "key", title: "What you get for Magrathea")[
@@ -100,8 +102,14 @@ changes three things:
 
 = The roles
 
-Each session has exactly one role. The role comes from the Happier backend that started the session, not from the
-agent: an agent cannot select or change its role.
+Each session has exactly one role. All sessions use the one Happier backend `happiest`; the service gives the
+role, not the backend and not the agent:
+
+- A session that the *dispatcher* starts gets the role of a one-time *ticket* (section 5).
+- A session that *you* start in the workspace of a project gets the role #chip("inbox").
+- A session outside a project has no role: a normal Claude Code session.
+
+The role stays bound to the session, also after a resume. An agent cannot select or change its role.
 
 #role-card("human", "that is you")[
   - Describe what you want. Answer questions. Decide.
@@ -111,13 +119,14 @@ agent: an agent cannot select or change its role.
   - Do the release: merge into `main`, tag, sign, push. No agent and no service pushes to `main`.
 ]
 
-#role-card("spec", "turns your intent into tasks")[
-  - Writes and changes plans, ADRs and ideas. These stay files in the project repository, on a task branch.
-  - Creates releases and tasks with acceptance criteria, and marks tasks ready. The service runs the Definition
+#role-card("spec", "does the planning tasks of the queue")[
+  - Takes tasks of the role `spec` from the queue: a plan to write, an ADR to draft, a spike to document. These
+    stay files in the project repository, on a task branch.
+  - Can create releases and tasks with acceptance criteria, and mark tasks ready. The service runs the Definition
     of Ready and names each check that failed.
   - Cannot reorder the work. A change of the order of releases or of a priority is a _proposal_ that you accept
-    or reject in the inbox.
-  - Can also take tasks itself (a plan to write, a spike to document).
+    or reject in the inbox. `update_item` changes only a task in draft and a release that is planned.
+  - The dispatcher starts it. What you want, you tell your #chip("inbox") session.
   - *Tools:* `create_item`, `update_item`, `mark_ready`, and the worker tools.
 ]
 
@@ -140,6 +149,9 @@ agent: an agent cannot select or change its role.
 ]
 
 #role-card("inbox", "your counterpart in the Happier app")[
+  - Each session that you start in the workspace of a project. Turns what you want into a plan, releases and
+    tasks with acceptance criteria, and marks them ready.
+  - Changes the order of the work directly when you tell it, as you can in the terminal (question 73).
   - Lists the open questions, the proposals for the order of the work, the proposed amendments and your `human`
     tasks, in batches.
   - Records your answers with the tool `answer`; one call can hold a batch. Completes one of your tasks with the
@@ -153,54 +165,56 @@ agent: an agent cannot select or change its role.
     each role may do. It never touches your code.
   - *The dispatcher* starts a session when a role has more work than sessions (up to a limit for each role),
     sends a message to a stopped session when its task is ready again, and sends you a push notification for a
-    blocking question. After two failed starts for a role it stops and tells you.
+    blocking question. After two failed starts for a role it stops that role for one hour and tells you.
+  - `happiest-funnel pause` stops the worker roles: no new task, no new session. `resume` starts them again.
 ]
 
 #table(
   columns: (auto, 1fr, 1fr, 1fr),
   align: (left, left, left, left),
   [Role], [Works without you], [Model credential (default)], [Who starts it],
-  [#chip("spec")], [Yes, while tasks are ready], [Subscription], [You, or the dispatcher],
+  [#chip("spec")], [Yes, while tasks are ready], [Subscription], [The dispatcher],
   [#chip("implementer")], [Yes], [Subscription], [The dispatcher],
   [#chip("verifier")], [Yes, one task for each session], [Subscription], [The dispatcher],
-  [#chip("inbox")], [No], [Subscription], [You],
+  [#chip("inbox")], [No], [Subscription], [You: each session in a project],
 )
 
 = How you use it
 
 == Set up once
 
-#step(1, "Create the backends in Happier")[
-  In the Happier app: Settings → AI backends → Add ACP backend, once for each role. The command is always
-  `/bin/happiest-launch`. The difference is one environment variable:
-  `HAPPIEST_FUNNEL_ROLE=spec`, `implementer`, `verifier` or `inbox` (a plain value, not a secret). Give each entry
-  the ID `happiest-<role>`, for example `happiest-implementer`: the dispatcher addresses the backends by these IDs,
-  because Happier has no command that lists them. Switch "Supports session resume" on. Your existing backend
-  `happiest` stays: a session without a role works as today; give it `HAPPIEST_FUNNEL_ROLE` with an empty value, so
-  no caller can set a role on it.
+#step(1, "Log in to the portal")[
+  Open the portal (during the transition: `/happiest-next` on dc1) and log in with Keycloak. If you are in the group
+  `happiest-users`, the first login makes your namespace and your daemon: no deployment, no admin (ADR-0019).
+  Approve the daemon in the Happier app with the link of the portal. The machine is `happiest-next-<your name>`.
 ]
 #step(2, "Save the credentials")[
-  Your Claude setup token is there already, and by default every session uses it: your subscription, also for
-  the sessions that the dispatcher starts. If you want a role to use an Anthropic API key instead, save the key as
-  a Happier saved secret (`HAPPIEST_ANTHROPIC_API_KEY`), bind it to that backend, and set the credential kind of
-  the role to `api-key` (ADR-0018).
+  Save your Claude setup token as the Happier saved secret `HAPPIEST_CLAUDE_TOKEN`, and a git token as
+  `HAPPIEST_GIT_TOKEN_<HOST>`. You make no backend: the daemon makes the one backend entry `happiest`
+  (`/bin/happiest-launch`, session resume on) and binds each saved secret whose name begins with `HAPPIEST_`,
+  within five minutes (questions 80 and 81). It never changes or removes a value that is there. If this fails
+  after an update of Happier, the portal shows the values for a manual entry. By default every session uses your
+  subscription, also the sessions that the dispatcher starts (ADR-0018). An Anthropic API key for a role is a
+  setting of a later step (F2b).
 ]
 #step(3, "Prepare the project")[
-  The project is one workspace, for example `magrathea`. Its configuration lives in the state repository and you
-  write it from the terminal of the daemon pod (`happiest-funnel init`, `happiest-funnel config set`): the roles
-  with their backend IDs, session limits and permission mode, the ID formats, the checks for `submit`, `approve`
-  and `integration`, the subjects that always block, and the template tasks of a release. The limit of model
-  requests is not here: it is the option `modelLimits` of the deployment.
+  The project is one workspace, for example `magrathea` (`happiest-workspace new magrathea`, then
+  `happiest-funnel init magrathea` in the terminal of your machine). Its configuration lives in the state
+  repository and you write it with `happiest-funnel config set`: the roles with their session limits, tasks for
+  each session and permission mode, the ID formats, the checks for `submit`, `approve` and `integration`, the
+  subjects that always block, and the template tasks of a release. The limit of model requests is not here: it is
+  the option `modelLimits` of the deployment.
 ]
 
 == The daily loop
 
 #step(1, "Say what you want")[
-  Open a session with the backend `happiest-spec` in the workspace. Describe the feature. The spec session writes
-  the plan and the tasks, and asks its design questions.
+  Start a session with the backend `happiest` in `/workspaces/<project>`: it is your #chip("inbox") session.
+  Describe the feature. It writes the plan, makes a release and tasks, and asks its design questions. Then make
+  the release active: tell the session, or run `happiest-funnel update R-0001 state=active`.
 ]
 #step(2, "Answer in the inbox")[
-  Open (or continue) your session with the backend `happiest-inbox`. Ask "what is open?". It shows the questions
+  Open (or continue) your #chip("inbox") session. Ask "what is open?". It shows the questions
   with their options and the recommendation of the agent. Answer in your own words; several at once is fine.
   From a terminal of the daemon pod you can do the same without an agent:
 
@@ -214,8 +228,10 @@ agent: an agent cannot select or change its role.
 #step(3, "Let it run")[
   When a task is ready, the dispatcher starts an implementer. When a task is submitted, it starts a verifier. You
   see each session in the Happier app, as today, and you can read or stop any of them. You do not type
-  "continue". These sessions run in the permission mode that approves every tool call: nobody is asked, and
-  the sandbox, the proxy and the role's tool list are the boundaries.
+  "continue" (when the hooks of step F4 are built; until then the dispatcher sends a stopped session a message
+  when it has work). These sessions run without permission prompts: nobody is asked, and the sandbox, the proxy
+  and the role's tool list are the boundaries. To stop the work for a time: `happiest-funnel pause`; a session
+  finishes the task that it holds. `happiest-funnel resume` goes on.
 ]
 #step(4, "React to notifications")[
   Your phone tells you about two things: a new *blocking* question, and a session that stopped because nothing is
@@ -291,7 +307,14 @@ own target branch such as `happiest/release-0.35`; you move it to `release-0.35`
 
 A session pod has one way out for coordination: `happiest-proxy`. The proxy checks the session token, deletes any
 identity header that the session sent, and sets the user, the session, the role and the project from its own
-registry. Only then does the request reach `happiest-funnel`, over a Unix socket. Two routes exist:
+registry. Only then does the request reach `happiest-funnel`, over a Unix socket.
+
+The role is fixed when the session registers. The dispatcher asks the service for a ticket (the role, the
+project, a random value, valid for 5 minutes, used once) and starts the session with
+`--env HAPPIEST_FUNNEL_TICKET=<value>`. The launcher sends the ticket with the registration; the proxy asks the
+service, and the service binds the role to the Happier session ID. Only the socket for trusted local clients gives
+a ticket, and the proxy removes the environment variables of a Happier tool call, so no agent can make or pass one.
+A session in a project without a ticket gets #chip("inbox"); a bad ticket gives no role. Two routes exist:
 
 #kv[`/funnel/mcp`][
   The MCP server `funnel`. The launcher adds it to each session that has a role. These are the tools of section 2.
@@ -301,7 +324,7 @@ registry. Only then does the request reach `happiest-funnel`, over a Unix socket
   and prints the answer.
 ]
 
-== The two hooks
+== The two hooks (step F4, not built yet)
 
 #table(
   columns: (auto, 1fr),
@@ -312,6 +335,17 @@ registry. Only then does the request reach `happiest-funnel`, over a Unix socket
     work is ready for its role, it says "call `next_item`". Otherwise the session stops. For the role `inbox` it
     never blocks. A hook never hands out a task itself; only `next_item` does.],
 )
+
+What the spikes F0-1 and F0-2 showed, with the real adapter and the real Claude Code in a VM:
+
+- A block of the Stop hook continues the turn; the model sees the reason. Claude Code permits 8 continuations in a
+  row, then it ends the turn anyway.
+- *Exit code 2 blocks.* A hook that fails in another way (exit code 1, a timeout, bad output) lets the turn end.
+  Thus `happiest-funnel-hook` never exits with code 2: on an error it writes one line and exits with code 1.
+- The hooks are in the managed settings of the session image (`/etc/claude-code/managed-settings.json`). A project
+  or a user cannot switch them off.
+- Sub-agents run in the background. The Stop hook does not send the session to `next_item` while sub-agents still
+  run; a sub-agent that ends after the turn wakes the session once more.
 
 Two safety rules: after three blocks in a row without any other call, the service lets the session stop (a
 confused agent cannot spin). And if the proxy does not answer, the session stops.
@@ -368,7 +402,7 @@ The proxy lets a session push only branches that start with `happiest/`. That ru
   [Automatic], [Yours],
   [Which task an agent takes next, within your order], [What gets built, and in which order: releases and priorities],
   [Parking a task on a blocking question], [Limits: sessions for each role; model requests through the deployment],
-  [Starting and waking sessions], [Which credential each role uses],
+  [Starting and waking sessions], [Which credential each role uses; pausing the roles],
   [Review of each task by a second agent], [Every answer in the inbox],
   [Integration of approved commits], [Tests on real devices],
   [Deciding that a release is complete; creating its chores], [The release itself: one task with merge, tag, signature, push],
@@ -387,8 +421,10 @@ The proxy lets a session push only branches that start with `happiest/`. That ru
   - *The hooks.* They help the agent; they do not hold it. Only `happiest-funnel` enforces anything.
   - *Reports.* The sessions do the git work and report commit IDs and check results. The service does not read
     your code. Your own check before a push is the control.
-  - *Permission prompts.* Sessions that the dispatcher starts approve every tool call themselves. No person sees
-    them; the sandbox, the proxy and the role's tool list hold.
+  - *Permission prompts.* Sessions that the dispatcher starts approve every tool call themselves. The sessions
+    that you start run in the mode `auto` of Claude Code (a check at Anthropic approves or refuses each tool call),
+    also when the app shows `default`; you kept it (question 82). No person sees these calls; the sandbox, the
+    proxy and the role's tool list hold.
   - *Happier's own tools.* A session with a role gets only a short list of them. For other sessions the proxy
     checks each tool against a table, removes environment variables that a caller supplies, and refuses unknown
     tools, so that no agent can start or steer a role session or give itself a role.
@@ -410,23 +446,25 @@ The proxy lets a session push only branches that start with `happiest/`. That ru
   columns: (auto, 1fr, auto),
   [Spike], [What it shows], [Where],
   [F0-1], [The hooks run under the adapter `claude-agent-acp`; the Stop hook can continue a turn; sub-agents
-    work with it], [Host, a few Claude turns],
-  [F0-2], [Claude Code reads the hook settings from the session image], [VM test or dc1],
+    work with it. *Passed in a VM.*], [VM test],
+  [F0-2], [Claude Code reads the hook settings from the session image; a project cannot stop them. *Passed in a
+    VM.*], [VM test],
   [F0-3], [A backend entry carries the role; the dispatcher can start, message and wake sessions with the Happier
     CLI; such a session gets your saved secrets and runs without permission prompts. *Passed in a VM.*], [VM test],
   [F0-4], [The Happier app shows a long, continued turn in a usable way], [dc1, you],
   [F0-5], [One session can switch worktrees and load each environment; `go test` of Magrathea passes], [dc1],
 )
 
-F0-3 passed in a VM on 2026-12-05: the CLI can start, address, wake and notify sessions, and a caller cannot
-override the role of a backend entry. The build order is: the core store (F1), the service in the cluster (F2), the dispatcher (F3), the hooks (F4), the inbox
-(F5), worktrees and the verifier (F6), Magrathea (F7), publishing (F8). The API-key credential is a separate step
-(F2b) that the first use does not need.
+F0-1, F0-2 and F0-3 passed in VMs on 2026-12-05. The build order is: the core store (F1), the service in the
+cluster (F2), the dispatcher (F3), the hooks (F4), the inbox (F5), worktrees and the verifier (F6), Magrathea (F7),
+publishing (F8). F1 to F3 are built and run on dc1 in `happiest-next`, with the one backend and the tickets. The
+API-key credential is a separate step (F2b) that the first use does not need.
 
 #v(0.6em)
 #set par(justify: false)
 #text(size: 9pt, fill: muted)[
   Sources in the repository: `plans/06-work-funnel.md`, `plans/07-reference-project-magrathea.md`,
-  `plans/04-roadmap.md` (phase 3), `plans/05-open-questions.md` (questions 38, 39, 50 to 72),
-  `adr/0016-work-funnel.md`, `adr/0018-the-model-credential-subscription-by-default.md`.
+  `plans/04-roadmap.md` (phase 3), `plans/05-open-questions.md` (questions 38, 39, 50 to 82),
+  `adr/0016-work-funnel.md`, `adr/0018-the-model-credential-subscription-by-default.md`,
+  `adr/0019-users-at-the-first-portal-login.md`, `docs/user-guide.md`.
 ]

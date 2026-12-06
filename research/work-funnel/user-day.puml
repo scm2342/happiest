@@ -14,17 +14,16 @@ skinparam partition {
 |#fde8d4|You|
 start
 :Describe what you want
-to a **spec** session;
-|#e6e0f5|spec|
-:Writes the plan and the ADRs
-on a task branch;
-:Writes tasks with
-acceptance criteria;
+to your **inbox** session;
+|#fdf3c8|inbox|
+:Writes the plan, a release
+and tasks with acceptance criteria;
 :Asks you the design questions
 in batches;
 |#fde8d4|You|
-:Answer in the **inbox** session;
-|#e6e0f5|spec|
+:Answer; make the
+release active;
+|#fdf3c8|inbox|
 :mark_ready
 (the service checks the
 Definition of Ready);
