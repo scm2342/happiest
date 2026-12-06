@@ -35,6 +35,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -70,6 +71,7 @@ const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket 
   init PROJECT [--owner USER]          make a project (its state repository)
   config get [KEY]                     show the configuration, or one key (dotted, for example roles.verifier)
   config set KEY VALUE                 change one key (VALUE is JSON, or a string)
+  pause [ROLE…] / resume [ROLE…]       stop or start the work of roles (default: spec, implementer, verifier)
   create task --title T [options]      make a task in the state draft (create task -h: the options)
   create release --name N [options]    make a release in the state planned
   update ID KEY=VALUE…                 change fields of a task or a release (state=active activates a release)
@@ -204,6 +206,21 @@ func run(args []string, out io.Writer) error {
 		return nil
 	case "config":
 		return configCmd(be, rest, out)
+	case "pause", "resume":
+		// pause [ROLE…]: the roles get no task and no new session; a running session finishes its task. Without a
+		// role: the roles of the dispatcher (spec, implementer, verifier).
+		roles := rest
+		if len(roles) == 0 {
+			roles = []string{funnel.RoleSpec, funnel.RoleImplementer, funnel.RoleVerifier}
+		}
+		value := strconv.FormatBool(cmd == "pause")
+		for _, r := range roles {
+			if err := be.call(funnel.OpConfigSet, funnel.Args{Key: "roles." + r + ".paused", Value: value}, nil); err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "%s %s\n", r, map[bool]string{true: "paused", false: "resumed"}[cmd == "pause"])
+		}
+		return nil
 	case "create":
 		return createCmd(be, rest, p)
 	case "update":

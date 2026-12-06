@@ -361,6 +361,9 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 func (d *Dispatcher) role(ctx context.Context, v funnel.DispatchView, role string,
 	byID map[string]funnel.SessionView) error {
 	rc := v.Roles[role]
+	if rc.Paused {
+		return nil
+	}
 	maxSessions := rc.MaxSessions
 	if maxSessions <= 0 {
 		maxSessions = 1

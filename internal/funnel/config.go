@@ -17,6 +17,9 @@ type RoleConfig struct {
 	PermissionMode  string `json:"permission_mode,omitempty"`
 	Credential      string `json:"credential"`
 	BackendID       string `json:"backend_id,omitempty"`
+	// Paused: next_item gives the role no task, and the dispatcher starts and wakes no session of the role. A
+	// running session finishes the task that it holds (docs/user-guide.md, "Stop the agents").
+	Paused bool `json:"paused"`
 }
 
 // Template is a task that the service makes for each release: When is "active" (before the tag) or "released"

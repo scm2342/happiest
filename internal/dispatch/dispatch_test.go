@@ -427,3 +427,19 @@ func TestStartsWithATicket(t *testing.T) {
 		t.Fatalf("a used ticket gave %q", role)
 	}
 }
+
+// A paused role (roles.<role>.paused): no new session, no wake; next_item gives the role no task. The user stops
+// the agents with it (docs/user-guide.md, "Stop the agents").
+func TestPausedRoleStartsAndWakesNothing(t *testing.T) {
+	e := setup(t)
+	e.ok(e.svc.ConfigSet(e.human, "roles.implementer.paused", "true"))
+	e.ready("one", funnel.RoleImplementer)
+	want(t, e.tick())
+	c := e.session("s1", funnel.RoleImplementer)
+	if n := e.op(c, funnel.OpNextItem, nil).(funnel.Next); n.Next != nil {
+		t.Fatalf("next_item gave %s to a paused role", n.Next.Task.ID)
+	}
+	want(t, e.tick())
+	e.ok(e.svc.ConfigSet(e.human, "roles.implementer.paused", "false"))
+	want(t, e.tick(), "send s1")
+}

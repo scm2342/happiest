@@ -33,6 +33,14 @@ func TestCLI(t *testing.T) {
 		t.Fatalf("inbox:\n%s", got)
 	}
 	run1("complete", "T-0001", "passed on Pixel 8")
+	run1("pause")
+	if got := run1("config", "get", "roles.implementer.paused"); strings.TrimSpace(got) != "true" {
+		t.Fatalf("pause: %q", got)
+	}
+	run1("resume", "implementer")
+	if got := run1("config", "get", "roles.implementer.paused"); strings.TrimSpace(got) == "true" {
+		t.Fatalf("resume: %q", got)
+	}
 	if got := run1("roadmap"); !strings.Contains(got, "R-0001 0.38 [active]") || !strings.Contains(got, "check on the head of happiest/integration") {
 		t.Fatalf("roadmap:\n%s", got)
 	}

@@ -54,7 +54,7 @@ const (
 // candidate says if next_item can give a task to the session sess of the role, and in which group. sess "" is a
 // new session (the dispatcher counts the work with it).
 func (t *tx) candidate(task *Task, role, sess string) int {
-	if !t.releaseAllows(task) || len(t.openBlocking(task.ID)) > 0 {
+	if t.cfg().Roles[role].Paused || !t.releaseAllows(task) || len(t.openBlocking(task.ID)) > 0 {
 		return groupNone
 	}
 	switch task.State {
