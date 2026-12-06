@@ -655,6 +655,20 @@ for both instances, question 79). The instance `happiest` keeps its Nix list.
   and of the user, a namespace `<instance>-<user>`, the Role of the daemon with exactly its rules, and the images of
   the instance.
 - **The auto-deploy of k3s** does not delete these objects: they are not in the manifest file of the addon.
+- **The update of these users** (found on dc1 on 2026-12-06; a default of the agent): a deploy does not update
+  objects that are not in the manifest. Thus, at each start, the provisioner applies the current template again to
+  each namespace that it made (the annotation `happiest.dev/provisioned`; `started` is completed). The same
+  server-side apply and field manager: it changes only what the template changed, it never deletes an object, and
+  it does not touch the data. It does not ask Keycloak: a user that left the group is updated too (the admin removes
+  users, question 78). A namespace without the annotation (a user of a Nix list) stays with k3s. It logs one line
+  for each user (`updated`).
+  - The Deployment of the provisioner has the annotation `happiest.dev/template` with a hash of the template: a
+    deploy with a new template restarts the provisioner, and thus updates the users.
+  - The ClusterRole of the provisioner also has `list` for namespaces. The admission policy checks `CREATE` and
+    `UPDATE` with the same rules, with one addition: an update of a PVC keeps the volume that the binder set
+    (`volumeName` equal to the old value). A new PVC with a volume stays refused.
+  - A changed Deployment restarts the daemon pod of the user (strategy `Recreate`), as for a user of a Nix list;
+    the sessions continue with resume.
 - **Not here:** the deprovisioning (IDEA-0015, SCIM; question 78), the scrape targets of these users for the
   monitoring, the provisioning for the instance `happiest`.
 
