@@ -1,7 +1,7 @@
 # Spike: the work funnel on dc1 (F0-4 and the inbox)
 
 - Date: 2026-12-06 (prepared; not run yet)
-- Versions: happiest-next at 5f28afa (F1 to F5), adapter 0.112.0, Happier 0.2.24
+- Versions: happiest-next with F1 to F6, adapter 0.112.0, Happier 0.2.24
 - Test: manual on dc1, with the Happier app of the user. The reason: only the app shows what the user sees.
   Seed: `test/seed-funnel-trial.sh`.
 
@@ -36,7 +36,12 @@ Observation A, the dispatcher and the hooks (about 10 minutes; do not send a mes
 3. During a long turn, send the message "status?". Record A5: does the app accept it, and when does the session
    answer it?
 4. Start a second turn and press stop in the app. Record A6: does the turn stop, or does the Stop hook continue it?
-5. Open the file list of the session in the app. Record A7: are `hello.txt` and `count-lines` visible?
+5. Open the file list of the session in the app. Record A7: are `hello.txt` and `count-lines` visible in
+   `/workspaces/funnel-trial/.w/T-0001` and `.w/T-0002`?
+6. After a `submit`, the dispatcher starts a session of the role `verifier`. Record A8: does it run the commands of
+   `next_item` (`happiest-task worktree`, the checks, `happiest-task integrate`, `happiest-task remove`), and is the
+   task `done` with one commit on `happiest/integration` (`git -C /workspaces/funnel-trial log --oneline
+   happiest/integration`)? The main checkout stays on `main`.
 
 Observation B, the inbox (about 5 minutes):
 

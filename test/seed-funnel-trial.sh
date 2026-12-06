@@ -22,7 +22,7 @@ if [ ! -d "$W/.git" ]; then
   git -C "$W" -c user.name=happiest -c user.email=happiest@localhost commit -q -m "chore: start"
 fi
 
-happiest-funnel create release --name trial --target main --body "The test release of the spike F0-4."
+happiest-funnel create release --name trial --body "The test release of the spike F0-4."
 R=$(happiest-funnel --json list --type release | sed -n 's/.*"id": *"\(R-[0-9]*\)".*/\1/p' | head -1)
 
 happiest-funnel create task --role implementer --release "$R" --priority 1 \
