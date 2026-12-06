@@ -23,6 +23,10 @@ type MCPRewrite struct {
 	// Add are MCP servers that the launcher adds to each session request (the server "funnel" of a session with a
 	// role, plan 06). A server of the client with the same name is replaced.
 	Add []map[string]any
+	// Cwd, if set, replaces the cwd of each session request: the working directory of the sandbox, when it differs
+	// from the session directory of Happier (a directory outside a workspace; the agent refuses a cwd that does not
+	// exist).
+	Cwd string
 }
 
 var sessionMethods = map[string]bool{"session/new": true, "session/load": true, "session/resume": true}
@@ -30,7 +34,7 @@ var sessionMethods = map[string]bool{"session/new": true, "session/load": true, 
 // Line changes one JSON-RPC line. Lines that need no change come back unchanged (the same slice).
 // A line that is not JSON, or not a session request with MCP servers, is not changed.
 func (r MCPRewrite) Line(line []byte) ([]byte, error) {
-	if !bytes.Contains(line, []byte(`"mcpServers"`)) && (len(r.Add) == 0 || !bytes.Contains(line, []byte(`"session/`))) {
+	if !bytes.Contains(line, []byte(`"mcpServers"`)) && ((len(r.Add) == 0 && r.Cwd == "") || !bytes.Contains(line, []byte(`"session/`))) {
 		return line, nil
 	}
 	var msg map[string]json.RawMessage
@@ -53,6 +57,15 @@ func (r MCPRewrite) Line(line []byte) ([]byte, error) {
 	}
 	changed := false
 	var err error
+	if r.Cwd != "" {
+		var cwd string
+		if raw, ok := params["cwd"]; ok && json.Unmarshal(raw, &cwd) == nil && cwd != r.Cwd {
+			if params["cwd"], err = json.Marshal(r.Cwd); err != nil {
+				return nil, err
+			}
+			changed = true
+		}
+	}
 	for _, s := range servers {
 		raw, ok := s["url"].(string)
 		if !ok {
@@ -105,11 +118,13 @@ func (r MCPRewrite) Line(line []byte) ([]byte, error) {
 	if !changed {
 		return line, nil
 	}
-	if servers == nil {
-		servers = []map[string]any{}
-	}
-	if params["mcpServers"], err = json.Marshal(servers); err != nil {
-		return nil, err
+	if _, had := params["mcpServers"]; had || servers != nil {
+		if servers == nil {
+			servers = []map[string]any{}
+		}
+		if params["mcpServers"], err = json.Marshal(servers); err != nil {
+			return nil, err
+		}
 	}
 	if msg["params"], err = json.Marshal(params); err != nil {
 		return nil, err

@@ -32,6 +32,13 @@ type Sandbox interface {
 	Stop(ctx context.Context) error
 }
 
+// WorkDirer is an optional interface of a Sandbox: the working directory of the agent in the sandbox. It can differ
+// from the session directory of Happier (k8spod: a directory outside a workspace becomes /tmp); then the launcher
+// gives this directory to the agent as the cwd of the session.
+type WorkDirer interface {
+	WorkDir() string
+}
+
 // Runtime starts sandboxes.
 type Runtime interface {
 	Start(ctx context.Context, req Request) (Sandbox, error)

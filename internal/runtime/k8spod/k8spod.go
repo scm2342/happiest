@@ -118,7 +118,7 @@ func (r *Runtime) Start(ctx context.Context, req runtime.Request) (runtime.Sandb
 	if err := r.create(ctx, cfg.Namespace, name, pod); err != nil {
 		return nil, err
 	}
-	sb := &sandbox{api: r.API, ns: cfg.Namespace, name: name}
+	sb := &sandbox{api: r.API, ns: cfg.Namespace, name: name, workDir: WorkDir(cfg, req)}
 	fail := func(err error) (runtime.Sandbox, error) {
 		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
@@ -212,13 +212,28 @@ func (r *Runtime) sleep(ctx context.Context) error {
 }
 
 type sandbox struct {
-	api    API
-	ns     string
-	name   string
-	stream *stream
+	api     API
+	ns      string
+	name    string
+	stream  *stream
+	workDir string
 }
 
 func (s *sandbox) Stream() runtime.Stream { return s.stream }
+
+// WorkDir is the working directory of the session pod: the session directory, or /tmp outside a workspace.
+func (s *sandbox) WorkDir() string { return s.workDir }
+
+// WorkDir gives the working directory of a session pod. It must be in the workspace of the pod; else /tmp.
+func WorkDir(cfg Config, req runtime.Request) string {
+	if cfg.Workspace != nil {
+		wsDir := path.Join(cfg.WorkspacesPath, cfg.Workspace.Name)
+		if c := path.Clean(req.Cwd); req.Cwd != "" && (c == wsDir || strings.HasPrefix(c, wsDir+"/")) {
+			return c
+		}
+	}
+	return "/tmp"
+}
 
 func (s *sandbox) Stop(ctx context.Context) error {
 	if s.stream != nil {
@@ -271,14 +286,10 @@ func PodSpec(cfg Config, req runtime.Request) map[string]any {
 		envList = append(envList, map[string]any{"name": k, "value": env[k]})
 	}
 
-	// The working directory must be in the workspace of the pod; else /tmp.
-	workDir := "/tmp"
+	workDir := WorkDir(cfg, req)
 	var wsDir string
 	if cfg.Workspace != nil {
 		wsDir = path.Join(cfg.WorkspacesPath, cfg.Workspace.Name)
-		if c := path.Clean(req.Cwd); req.Cwd != "" && (c == wsDir || strings.HasPrefix(c, wsDir+"/")) {
-			workDir = c
-		}
 	}
 
 	mounts := []any{

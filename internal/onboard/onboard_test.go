@@ -31,6 +31,10 @@ type fake struct {
 	funnelPVC  bool // the PVC of the work funnel exists (plan 06)
 	deployment bool
 	unpushed   string // output of the check of /workspaces; "ERR" fails it
+	// provisioned is the annotation happiest.dev/provisioned of the namespace (ADR-0019); "" with nsExists is a
+	// namespace of the Nix list.
+	provisioned string
+	nsExists    bool
 }
 
 type fakePV struct {
@@ -89,6 +93,14 @@ func (f *fake) run(_ context.Context, name string, args ...string) ([]byte, erro
 	switch {
 	case line == "kubectl get pv -o json":
 		return f.pvJSON(), nil
+	case strings.HasPrefix(line, "kubectl -n happiest get namespace happiest --ignore-not-found"):
+		if !f.nsExists {
+			return nil, nil
+		}
+		return []byte("happiest/" + f.provisioned), nil
+	case strings.HasPrefix(line, "kubectl -n happiest delete namespace happiest"):
+		f.nsExists = false
+		return nil, nil
 	case strings.HasPrefix(line, "kubectl -n happiest get pvc happiest-funnel-u"):
 		if f.funnelPVC {
 			return []byte("persistentvolumeclaim/happiest-funnel-u\n"), nil
@@ -444,6 +456,47 @@ func TestRemoveNothing(t *testing.T) {
 	}
 	if len(deletes(f)) > 0 || !strings.Contains(out.String(), "Nothing of user u") {
 		t.Fatalf("deletes %v, output:\n%s", deletes(f), out.String())
+	}
+}
+
+// A user of the provisioner (ADR-0019): no manifest owns the namespace, thus remove deletes it too. Else the
+// provisioner finds the empty namespace (marked complete) at the next login and makes no daemon.
+func TestRemoveDeletesTheNamespaceOfTheProvisioner(t *testing.T) {
+	f := &fake{podRunning: true, deployment: true, loggedIn: true, pvs: volumesOf("Retain"), nsExists: true,
+		provisioned: "complete"}
+	var out bytes.Buffer
+	if err := tool(f, &out).Remove(context.Background(), true, nil); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if f.nsExists {
+		t.Fatalf("the namespace of the provisioner is left; output:\n%s", out.String())
+	}
+	if s := out.String(); strings.Contains(s, `from "users"`) || !strings.Contains(s, "log in to the portal") {
+		t.Fatalf("reminders:\n%s", s)
+	}
+}
+
+// A second run, after the objects are gone: the namespace of the provisioner still goes.
+func TestRemoveDeletesALeftNamespaceOfTheProvisioner(t *testing.T) {
+	f := &fake{nsExists: true, provisioned: "complete"}
+	var out bytes.Buffer
+	if err := tool(f, &out).Remove(context.Background(), true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.nsExists {
+		t.Fatalf("the namespace is left; output:\n%s", out.String())
+	}
+}
+
+// A user of the Nix list: k3s owns the namespace; remove does not delete it.
+func TestRemoveKeepsTheNamespaceOfTheNixList(t *testing.T) {
+	f := &fake{podRunning: true, deployment: true, loggedIn: true, pvs: volumesOf("Retain"), nsExists: true}
+	var out bytes.Buffer
+	if err := tool(f, &out).Remove(context.Background(), true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !f.nsExists || !strings.Contains(out.String(), `from "users"`) {
+		t.Fatalf("namespace %v, output:\n%s", f.nsExists, out.String())
 	}
 }
 

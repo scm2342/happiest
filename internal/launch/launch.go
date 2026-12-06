@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,6 +122,13 @@ func Run(ctx context.Context, o Options, stdin io.Reader, stdout io.Writer) (int
 	}
 	if role != "" && !s.Probe {
 		rw.Add = []map[string]any{FunnelServer(o.ProxyURL, token)}
+	}
+	// A session directory outside a workspace: the sandbox works in another directory (k8spod: /tmp). The agent
+	// gets it as the cwd, else it refuses the session.
+	if wd, ok := sb.(runtime.WorkDirer); ok {
+		if dir := wd.WorkDir(); dir != "" && dir != path.Clean(o.Cwd) {
+			rw.Cwd = dir
+		}
 	}
 
 	var once sync.Once

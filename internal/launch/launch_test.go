@@ -26,6 +26,7 @@ type fakeRuntime struct {
 	mu      sync.Mutex
 	stopped bool
 	req     runtime.Request
+	dir     string // the working directory that the sandbox reports (runtime.WorkDirer); "" reports none
 }
 
 func (f *fakeRuntime) Start(_ context.Context, req runtime.Request) (runtime.Sandbox, error) {
@@ -58,6 +59,8 @@ type fakeSandbox struct {
 	f *fakeRuntime
 	c *net.TCPConn
 }
+
+func (s *fakeSandbox) WorkDir() string { return s.f.dir }
 
 func (s *fakeSandbox) Stream() runtime.Stream { return s.c }
 func (s *fakeSandbox) Stop(context.Context) error {
@@ -334,5 +337,59 @@ func TestRoleAndFunnelServer(t *testing.T) {
 	}
 	if len(binds) != n || len(got2) != 1 || strings.Contains(got2[0], "funnel") {
 		t.Fatalf("probe: binds %v, agent got %v", binds[n:], got2)
+	}
+}
+
+// A session directory outside a workspace (the home of the daemon, /home/happier): the sandbox works in /tmp. The
+// agent must get /tmp as the cwd too, else claude-agent-acp refuses the session ("cwd does not exist", dc1,
+// 2026-12-06).
+func TestCwdOutside(t *testing.T) {
+	_, register := realProxy(t)
+	var got []string
+	rt := &fakeRuntime{dir: "/tmp", agent: func(c net.Conn) {
+		in := bufio.NewScanner(c)
+		for in.Scan() {
+			got = append(got, in.Text())
+			_, _ = c.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}` + "\n"))
+		}
+		c.Close()
+	}}
+	o := opts(rt, register)
+	o.Cwd = "/home/happier"
+	stdin := strings.NewReader(
+		`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/home/happier","mcpServers":[]}}` + "\n" +
+			`{"jsonrpc":"2.0","id":2,"method":"session/load","params":{"sessionId":"x","cwd":"/home/happier","mcpServers":[]}}` + "\n" +
+			`{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"x","prompt":[{"type":"text","text":"/home/happier"}]}}` + "\n")
+	var stdout strings.Builder
+	if code, err := Run(context.Background(), o, stdin, &stdout); err != nil || code != 0 {
+		t.Fatalf("Run = %d %v", code, err)
+	}
+	if len(got) != 3 || !strings.Contains(got[0], `"cwd":"/tmp"`) || !strings.Contains(got[1], `"cwd":"/tmp"`) {
+		t.Fatalf("agent got %v", got)
+	}
+	if !strings.Contains(got[2], `"text":"/home/happier"`) {
+		t.Fatalf("a prompt was changed: %s", got[2])
+	}
+}
+
+// A session in a workspace: the cwd stays as Happier gave it.
+func TestCwdInside(t *testing.T) {
+	_, register := realProxy(t)
+	var got []string
+	rt := &fakeRuntime{dir: "/workspaces/p", agent: func(c net.Conn) {
+		in := bufio.NewScanner(c)
+		for in.Scan() {
+			got = append(got, in.Text())
+			_, _ = c.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}` + "\n"))
+		}
+		c.Close()
+	}}
+	stdin := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":"/workspaces/p","mcpServers":[]}}` + "\n")
+	var stdout strings.Builder
+	if code, err := Run(context.Background(), opts(rt, register), stdin, &stdout); err != nil || code != 0 {
+		t.Fatalf("Run = %d %v", code, err)
+	}
+	if len(got) != 1 || !strings.Contains(got[0], `"cwd":"/workspaces/p"`) {
+		t.Fatalf("agent got %v", got)
 	}
 }

@@ -92,9 +92,20 @@ func (t *Tool) Remove(ctx context.Context, yes bool, in io.Reader) error {
 		return err
 	}
 	names := strings.Fields(string(objects))
+	byProvisioner, err := t.madeByProvisioner(ctx)
+	if err != nil {
+		return err
+	}
 	if len(vs) == 0 && len(names) == 0 && strings.TrimSpace(string(deploy)) == "" {
-		t.printf("Nothing of user %s in namespace %s.\n", t.User, t.Namespace)
-		t.reminders()
+		if byProvisioner {
+			// A run before deleted the objects: the namespace of the provisioner still goes.
+			if err := t.deleteNamespace(ctx); err != nil {
+				return err
+			}
+		} else {
+			t.printf("Nothing of user %s in namespace %s.\n", t.User, t.Namespace)
+		}
+		t.reminders(byProvisioner)
 		return nil
 	}
 
@@ -163,22 +174,56 @@ func (t *Tool) Remove(ctx context.Context, yes bool, in io.Reader) error {
 	if len(left) > 0 {
 		t.printf("WARNING: these volumes still exist: %s (kubectl get pv)\n", strings.Join(left, ", "))
 	}
+	if byProvisioner {
+		if err := t.deleteNamespace(ctx); err != nil {
+			return err
+		}
+	}
 	t.printf("Deleted everything of user %s.\n", t.User)
-	t.reminders()
+	t.reminders(byProvisioner)
+	return nil
+}
+
+// madeByProvisioner says if the provisioner made the namespace of the user (the annotation happiest.dev/provisioned,
+// ADR-0019). No manifest owns such a namespace: remove deletes it, else the provisioner sees it at the next login
+// and makes nothing. A namespace without the annotation belongs to the Nix list of an addon (k3s deletes it).
+func (t *Tool) madeByProvisioner(ctx context.Context) (bool, error) {
+	out, err := t.kubectl(ctx, "get", "namespace", t.Namespace, "--ignore-not-found",
+		"-o", `jsonpath={.metadata.name}/{.metadata.annotations.happiest\.dev/provisioned}`)
+	if err != nil {
+		return false, err
+	}
+	_, mark, _ := strings.Cut(strings.TrimSpace(string(out)), "/")
+	return mark != "", nil
+}
+
+func (t *Tool) deleteNamespace(ctx context.Context) error {
+	if _, err := t.kubectl(ctx, "delete", "namespace", t.Namespace, "--ignore-not-found", "--timeout=2m"); err != nil {
+		return err
+	}
+	t.printf("Deleted the namespace %s (made by the provisioner).\n", t.Namespace)
 	return nil
 }
 
 // userKinds are the kinds of the objects of a user in the namespace (nix/k8s.nix), with the label happiest.dev/user.
 const userKinds = "deployment,pod,service,serviceaccount,role,rolebinding,networkpolicy,resourcequota,secret,pvc"
 
-func (t *Tool) reminders() {
-	t.printf(`Also:
-  - Remove %[1]s from "users" of the addon happiest in ~/nixos-config and deploy. Then k3s deletes the namespace
-    %[2]s. Until then, k3s makes the objects again (without data) at the next change of the manifest or a
-    restart of k3s.
-  - The Happier machine of the daemon pod stays in your Happier account: remove it in the app.
-  - The Claude setup token stays valid at Anthropic until it expires, unless you revoke it in your Claude account.
+func (t *Tool) reminders(byProvisioner bool) {
+	t.printf("Also:\n")
+	if byProvisioner {
+		t.printf(`  - The user is still in the Keycloak group: at the next login to the portal, the provisioner makes a new
+    daemon (no data). To stop this, remove the user from the group in Keycloak. The user can log in to the portal
+    again for a new start.
+`)
+	} else {
+		t.printf(`  - Remove %[1]s from "users" of the addon of this instance in ~/nixos-config and deploy. Then k3s deletes
+    the namespace %[2]s. Until then, k3s makes the objects again (without data) at the next change of the
+    manifest or a restart of k3s.
 `, t.User, t.Namespace)
+	}
+	t.printf(`  - The Happier machine of the daemon pod stays in your Happier account: remove it in the app.
+  - The Claude setup token stays valid at Anthropic until it expires, unless you revoke it in your Claude account.
+`)
 }
 
 // waitGone waits until `kubectl get <kind> <args>` gives nothing.
