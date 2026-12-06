@@ -3,7 +3,7 @@
 - Date: 2026-12-06 (prepared; not run yet)
 - Versions: happiest-next with F1 to F6, adapter 0.112.0, Happier 0.2.24
 - Test: manual on dc1, with the Happier app of the user. The reason: only the app shows what the user sees.
-  Seed: `test/seed-funnel-trial.sh`.
+  Seed: `test/seed-funnel-trial.sh`. The steps for the user: `docs/dc1-funnel-test.md`.
 
 ## Question
 

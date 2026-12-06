@@ -52,7 +52,7 @@ Claude Code are `nix/claude-managed.nix`), `funnelsrv` (its sockets and its MCP 
 | `nix/` | Flake modules: `nixpkgs.nix` (unfree: only claude-code), `package.nix` (the Go binaries), `adapter.nix` and `adapter/` (the pinned claude-agent-acp, the manifest of the Agent SDK), `images.nix`, `k8s.nix` (`lib.mkK3sManifest`), devshell, checks; VM tests (`nix/tests/`), the git hook. |
 | `research/` | Reports in Typst with their PDFs: `build-offload` (IDEA-0010), `work-funnel` (a guide for the user to plan 06; PlantUML sources in `research/work-funnel/`). |
 | `README.md` | The entry point: what happiest is, the honest status, how to use it. |
-| `docs/` | Documentation for users: `user-guide.md` (the steps for a new user, linked from the README). Keep it true to the portal, the backend values and the app when they change. |
+| `docs/` | Documentation for users: `user-guide.md` (the steps for a new user, linked from the README); `dc1-funnel-test.md` (the tutorial of the dc1 test of the work funnel, spike F0-4). Keep it true to the portal, the backend values and the app when they change. |
 
 ## Writing rules
 
