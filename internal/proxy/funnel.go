@@ -62,6 +62,7 @@ func (f *Funnel) init() {
 // Attach sets the callbacks of the registry.
 func (f *Funnel) Attach() {
 	f.init()
+	f.Registry.Bind = f.bind
 	f.Registry.OnRegister = func(e *Entry) {
 		f.queue(funnelEvent{what: "registered", session: e.ID, role: e.Role, project: e.Project})
 	}
@@ -99,6 +100,37 @@ func (f *Funnel) post(path string, body any) error {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// bind asks the service for the role of a session that registers (question 80). It answers before the proxy
+// answers the launcher; when the service does not answer, the session has no role (it works as a session without
+// the funnel).
+func (f *Funnel) bind(session, project, ticket string) string {
+	data, _ := json.Marshal(map[string]string{"session": session, "project": project, "ticket": ticket})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://happiest-funnel/sessions/bind", bytes.NewReader(data))
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(funnel.HeaderUser, f.User)
+	resp, err := f.client.Do(req)
+	if err != nil {
+		f.Log.Warn("funnel: bind: the service does not answer; the session has no role", "session", session, "err", err)
+		return ""
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Role string `json:"role"`
+		Why  string `json:"why"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&out) != nil {
+		f.Log.Warn("funnel: bind failed; the session has no role", "session", session, "status", resp.StatusCode)
+		return ""
+	}
+	f.Log.Info("funnel: bind", "session", session, "project", project, "role", out.Role, "why", out.Why)
+	return out.Role
 }
 
 func (f *Funnel) sync() error {

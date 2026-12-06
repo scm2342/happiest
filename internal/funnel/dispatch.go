@@ -21,13 +21,17 @@ const (
 // 70): the mode of Happier that approves each request.
 const DefaultPermissionMode = "yolo"
 
-// BackendID is the ID of the backend entry of a role in Happier: the configuration, else happiest-<role> (plan 06,
-// "The dispatcher").
-func (rc RoleConfig) BackendIDFor(role string) string {
+// DefaultBackendID is the one backend entry in Happier (question 80); the daemon makes it (question 81).
+const DefaultBackendID = "happiest"
+
+// BackendIDFor is the ID of the backend entry that the dispatcher starts a session of the role with: the one entry
+// `happiest`, or an override in the configuration of the role (backend_id; only for a test or a special entry). The
+// role comes from the ticket, not from the entry.
+func (rc RoleConfig) BackendIDFor(string) string {
 	if rc.BackendID != "" {
 		return rc.BackendID
 	}
-	return "happiest-" + role
+	return DefaultBackendID
 }
 
 // PermissionModeFor is the permission mode of the role, with the default of question 70.

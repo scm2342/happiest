@@ -80,7 +80,9 @@ const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket 
   answer ID TEXT                       answer a question (accept or reject for a proposal)
   complete ID RESULT                   complete a task of the role human (a release task: RESULT is the tag)
   cancel ID REASON                     cancel a task in draft, ready or blocked
-  roadmap                              the releases in order, then the backlog`
+  roadmap                              the releases in order, then the backlog
+  ticket ROLE                          a ticket for a session of the role spec, implementer or verifier (5 minutes,
+                                       once): HAPPIEST_FUNNEL_TICKET of the session gives the role`
 
 type multi []string
 
@@ -289,6 +291,18 @@ func run(args []string, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintln(out, cmd, rest[0], "done")
+		return nil
+	case "ticket":
+		// A ticket for a session of a worker role (question 80), as the dispatcher gets one: for a test, or for a
+		// session that the user starts by hand with HAPPIEST_FUNNEL_TICKET.
+		if len(rest) != 1 {
+			return errUsage
+		}
+		var tk map[string]string
+		if err := be.call(funnel.OpTicket, funnel.Args{Role: rest[0]}, &tk); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, tk["ticket"])
 		return nil
 	case "roadmap":
 		var rm []funnel.ReleaseView

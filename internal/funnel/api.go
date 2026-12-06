@@ -284,6 +284,9 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		return s.DispatchView(c)
 	case OpNotified:
 		return Done{true}, s.MarkNotified(c, a.IDs)
+	case OpTicket:
+		v, err := s.MakeTicket(c, a.Role)
+		return map[string]string{"ticket": v}, err
 	}
 	return nil, fmt.Errorf("%w %q", ErrUnknownTool, tool)
 }

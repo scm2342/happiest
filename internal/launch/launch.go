@@ -27,6 +27,8 @@ type Registrar func(reg proxy.Registration) (Lease, error)
 // Lease is a registration (proxy.Lease).
 type Lease interface {
 	TokenValue() string
+	// RoleValue is the role of the work funnel that the service gave ("" for none; question 80).
+	RoleValue() string
 	PermitPort(port int) error
 	Close() error
 }
@@ -51,9 +53,10 @@ type Options struct {
 	GitHosts []proxy.GitHost
 	// GitName and GitEmail are the author of the commits of the session.
 	GitName, GitEmail string
-	// Role is the role of the work funnel (HAPPIEST_FUNNEL_ROLE of the backend entry; plan 06); empty: no role.
-	// Project is the workspace of the session. With a role, the session gets the MCP server "funnel".
-	Role, Project string
+	// Ticket is HAPPIEST_FUNNEL_TICKET of a session of the dispatcher (question 80); it goes to the proxy only.
+	// Project is the workspace of the session. The service gives the role; with a role, the session gets the MCP
+	// server "funnel".
+	Ticket, Project string
 	// StopTimeout limits the removal of the sandbox (Happier sends SIGKILL about 1 s after SIGTERM).
 	StopTimeout time.Duration
 	Log         *slog.Logger
@@ -73,6 +76,10 @@ func Run(ctx context.Context, o Options, stdin io.Reader, stdout io.Writer) (int
 		return 1, err
 	}
 	defer lease.Close()
+	role := lease.RoleValue()
+	if role != "" {
+		o.Log.Info("role of the work funnel", "role", role, "project", o.Project)
+	}
 
 	env := map[string]string{}
 	for k, v := range o.Env {
@@ -112,7 +119,7 @@ func Run(ctx context.Context, o Options, stdin io.Reader, stdout io.Writer) (int
 		HeaderValue: token,
 		OnPort:      lease.PermitPort,
 	}
-	if o.Role != "" && !s.Probe {
+	if role != "" && !s.Probe {
 		rw.Add = []map[string]any{FunnelServer(o.ProxyURL, token)}
 	}
 
@@ -170,7 +177,7 @@ func register(o Options) (Lease, string, error) {
 	reg := proxy.Registration{Key: o.Session.Key(), ID: o.Session.ID, Pod: o.Session.PodName(), ClaudeToken: o.ClaudeToken,
 		GitTokens: o.GitTokens, Project: o.Project, Credential: "subscription"}
 	if !o.Session.Probe {
-		reg.Role = o.Role
+		reg.Ticket = o.Ticket
 	} else {
 		reg.ID = ""
 	}

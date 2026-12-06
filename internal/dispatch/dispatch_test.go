@@ -28,15 +28,18 @@ type fakeHappier struct {
 	createErr error
 }
 
+// Create records "create <backend>/<role of the tag> <id>": the backend is the one entry `happiest`; the role of the
+// session comes from its ticket (question 80).
 func (f *fakeHappier) Create(_ context.Context, o CreateOptions) (string, error) {
+	what := o.Backend + "/" + o.Tag[strings.LastIndex(o.Tag, "-")+1:]
 	if f.createErr != nil {
-		f.calls = append(f.calls, "create-failed "+o.Backend)
+		f.calls = append(f.calls, "create-failed "+what)
 		return "", f.createErr
 	}
 	f.n++
 	id := fmt.Sprintf("new%d", f.n)
 	f.creates = append(f.creates, o)
-	f.calls = append(f.calls, "create "+o.Backend+" "+id)
+	f.calls = append(f.calls, "create "+what+" "+id)
 	return id, nil
 }
 func (f *fakeHappier) Send(_ context.Context, s, m string) error {
@@ -88,6 +91,12 @@ func (l inproc) MarkNotified(p string, ids []string) error {
 }
 func (l inproc) Wait(ctx context.Context, since uint64) (uint64, error) {
 	return l.svc.WaitChange(ctx, since), nil
+}
+func (l inproc) Ticket(p, role string) (string, error) {
+	var out struct {
+		Ticket string `json:"ticket"`
+	}
+	return out.Ticket, l.call(p, funnel.OpTicket, map[string]any{"role": role}, &out)
 }
 
 type env struct {
@@ -181,9 +190,9 @@ func want(t *testing.T, got []string, prefixes ...string) {
 func TestReadyTaskStartsASession(t *testing.T) {
 	e := setup(t)
 	e.ready("one", funnel.RoleImplementer)
-	want(t, e.tick(), "create happiest-implementer new1")
+	want(t, e.tick(), "create happiest/implementer new1")
 	o := e.h.creates[0]
-	if o.Path != "/workspaces/p" || o.Env["HAPPIEST_FUNNEL_STARTER"] != "dispatcher" || o.PermissionMode != "yolo" ||
+	if o.Path != "/workspaces/p" || o.Env[TicketEnv] == "" || o.PermissionMode != "yolo" ||
 		o.Tag != "funnel-p-implementer" || !strings.Contains(o.Prompt, "next_item") {
 		t.Fatalf("create options: %+v", o)
 	}
@@ -202,7 +211,7 @@ func TestMaxSessionsAndBackendID(t *testing.T) {
 	for i := range 3 {
 		e.ready(fmt.Sprintf("t%d", i), funnel.RoleImplementer)
 	}
-	want(t, e.tick(), "create impl new1", "create impl new2")
+	want(t, e.tick(), "create impl/implementer new1", "create impl/implementer new2")
 	if e.h.creates[0].PermissionMode != "default" {
 		t.Fatalf("permission mode: %q", e.h.creates[0].PermissionMode)
 	}
@@ -230,7 +239,7 @@ func TestParkedTaskContinuesAfterTheAnswer(t *testing.T) {
 		"tests": "ok"})
 	e.ok(e.svc.Answer(e.human, asked.Question.ID, "b"))
 	// The submitted task needs a verifier.
-	want(t, e.tick(), "send S Your task "+t1+" of the work funnel is ready again", "create happiest-verifier new1")
+	want(t, e.tick(), "send S Your task "+t1+" of the work funnel is ready again", "create happiest/verifier new1")
 	// Pending: no second message.
 	want(t, e.tick())
 }
@@ -278,12 +287,12 @@ func TestIdleRegisteredSessionGetsAMessage(t *testing.T) {
 func TestTwoFailedStartsStopTheRole(t *testing.T) {
 	e := setup(t)
 	e.ready("one", funnel.RoleImplementer)
-	want(t, e.tick(), "create happiest-implementer new1")
+	want(t, e.tick(), "create happiest/implementer new1")
 	// new1 registers and ends without a call.
 	e.session("new1", funnel.RoleImplementer)
 	e.clk.advance(time.Second)
 	e.svc.SessionGone("new1")
-	want(t, e.tick(), "stop new1", "create happiest-implementer new2")
+	want(t, e.tick(), "stop new1", "create happiest/implementer new2")
 	// new2 never registers.
 	e.clk.advance(PendingTimeout)
 	want(t, e.tick(), "notify happiest: role implementer stopped")
@@ -291,7 +300,7 @@ func TestTwoFailedStartsStopTheRole(t *testing.T) {
 	want(t, e.tick())
 	// After the pause the dispatcher tries again; the other roles were never stopped.
 	e.clk.advance(RolePause)
-	want(t, e.tick(), "create happiest-implementer new3")
+	want(t, e.tick(), "create happiest/implementer new3")
 }
 
 func TestCreateErrorsCountAsFailedStarts(t *testing.T) {
@@ -302,11 +311,11 @@ func TestCreateErrorsCountAsFailedStarts(t *testing.T) {
 	if err := e.d.Tick(context.Background()); err == nil {
 		t.Fatal("no error")
 	}
-	want(t, e.h.take(), "create-failed happiest-implementer", "create-failed happiest-verifier")
+	want(t, e.h.take(), "create-failed happiest/implementer", "create-failed happiest/verifier")
 	_ = e.d.Tick(context.Background())
 	got := e.h.take()
-	want(t, got, "create-failed happiest-implementer", "notify happiest: role implementer stopped",
-		"create-failed happiest-verifier", "notify happiest: role verifier stopped")
+	want(t, got, "create-failed happiest/implementer", "notify happiest: role implementer stopped",
+		"create-failed happiest/verifier", "notify happiest: role verifier stopped")
 	want(t, e.tick())
 }
 
@@ -314,9 +323,9 @@ func TestSuccessResetsTheFailures(t *testing.T) {
 	e := setup(t)
 	e.ready("one", funnel.RoleImplementer)
 	e.ready("two", funnel.RoleImplementer)
-	want(t, e.tick(), "create happiest-implementer new1")
+	want(t, e.tick(), "create happiest/implementer new1")
 	e.clk.advance(PendingTimeout)
-	want(t, e.tick(), "create happiest-implementer new2")
+	want(t, e.tick(), "create happiest/implementer new2")
 	c := e.session("new2", funnel.RoleImplementer)
 	e.claim(c)
 	want(t, e.tick())
@@ -332,7 +341,7 @@ func TestDailyModelLimitStopsAllRoles(t *testing.T) {
 	want(t, e.tick(), "notify happiest: the daily limit")
 	want(t, e.tick())
 	e.clk.advance(5 * time.Hour)
-	want(t, e.tick(), "create happiest-implementer")
+	want(t, e.tick(), "create happiest/implementer")
 }
 
 func TestVerifierIsStoppedAfterItsTask(t *testing.T) {
@@ -342,7 +351,7 @@ func TestVerifierIsStoppedAfterItsTask(t *testing.T) {
 	e.claim(impl)
 	e.op(impl, funnel.OpSubmit, map[string]any{"task": t1, "branch": "happiest/" + t1, "commit": "abc1234",
 		"tests": "ok"})
-	want(t, e.tick(), "create happiest-verifier new1")
+	want(t, e.tick(), "create happiest/verifier new1")
 	v := e.session("new1", funnel.RoleVerifier)
 	n := e.op(v, funnel.OpNextItem, nil).(funnel.Next)
 	if n.Next == nil || n.Next.Task.ID != t1 {
@@ -364,13 +373,13 @@ func TestRestartOfServiceAndDispatcher(t *testing.T) {
 	e.ok(e.svc.SyncAll(nil))
 	e.newDispatcher()
 	// The session that held t1 is stopped and woken; the second task gets a new session.
-	want(t, e.tick(), "stop S", "send S Continue with your task "+t1, "create happiest-implementer new1")
+	want(t, e.tick(), "stop S", "send S Continue with your task "+t1, "create happiest/implementer new1")
 }
 
 func TestSessionLimitStopsTheSession(t *testing.T) {
 	e := setup(t)
 	e.ready("one", funnel.RoleImplementer)
-	want(t, e.tick(), "create happiest-implementer new1")
+	want(t, e.tick(), "create happiest/implementer new1")
 	c := e.session("new1", funnel.RoleImplementer)
 	t1 := e.claim(c)
 	e.svc.SetModelLimit("limit_session", "new1", time.Time{})
@@ -394,5 +403,27 @@ func TestSessionID(t *testing.T) {
 	}
 	if _, err := SessionID([]byte("no json")); err == nil {
 		t.Fatal("no error for no JSON")
+	}
+}
+
+// Question 80: the dispatcher starts each session with the one backend entry and a ticket; the ticket gives the
+// role when the session registers.
+func TestStartsWithATicket(t *testing.T) {
+	e := setup(t)
+	e.ready("one", funnel.RoleImplementer)
+	want(t, e.tick(), "create happiest/implementer new1")
+	o := e.h.creates[0]
+	tk := o.Env[TicketEnv]
+	if o.Backend != funnel.DefaultBackendID || tk == "" || len(o.Env) != 1 {
+		t.Fatalf("create options %+v", o)
+	}
+	role, note, err := e.svc.BindSession("scm", "new1", "p", tk)
+	e.ok(err)
+	if role != funnel.RoleImplementer {
+		t.Fatalf("the ticket gave %q (%s)", role, note)
+	}
+	// The same ticket gives no role a second time.
+	if role, _, _ := e.svc.BindSession("scm", "other", "p", tk); role != "" {
+		t.Fatalf("a used ticket gave %q", role)
 	}
 }

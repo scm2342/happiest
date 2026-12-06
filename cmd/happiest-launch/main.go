@@ -21,8 +21,9 @@
 //	HAPPIEST_GIT_NAME, _EMAIL   from the backend: the author of the commits (default: <user>, <user>@happiest)
 //	HAPPIEST_NIX_CLAIM          the /nix store of the user (plan 02, "Environments"); empty: none
 //	HAPPIEST_NIX_SEED_MARKER    the file that the builder writes when the store has the closure of the session image
-//	HAPPIEST_FUNNEL_ROLE        from the backend entry: the role of the work funnel (plan 06); empty: no role. The
-//	                            session then gets the MCP server "funnel"; the project is its workspace
+//	HAPPIEST_FUNNEL_TICKET      from the dispatcher (`session create --env`): a ticket of the work funnel (question
+//	                            80); to the proxy only. The service gives the role (a ticket; inbox for a session of
+//	                            the user in a project); HAPPIEST_FUNNEL_ROLE is ignored
 package main
 
 import (
@@ -155,17 +156,19 @@ func run(log *slog.Logger) (int, error) {
 		return 1, fmt.Errorf("HAPPIEST_GIT_HOSTS: %w", err)
 	}
 
-	role := os.Getenv("HAPPIEST_FUNNEL_ROLE")
+	// The ticket of the dispatcher (question 80): out of the environment at once; it goes only to the proxy. A role
+	// in the environment is ignored: a caller of Happier could set it.
+	ticket := os.Getenv("HAPPIEST_FUNNEL_TICKET")
+	_ = os.Unsetenv("HAPPIEST_FUNNEL_TICKET")
+	if os.Getenv("HAPPIEST_FUNNEL_ROLE") != "" {
+		log.Warn("HAPPIEST_FUNNEL_ROLE is ignored: the work funnel gives the role (question 80)")
+	}
 	project := ""
 	if ws != nil {
 		project = ws.Name
 	}
-	if role != "" && project == "" {
-		log.Warn("a session with a role of the work funnel outside a workspace: no role", "role", role)
-		role = ""
-	}
 	return launch.Run(ctx, launch.Options{
-		Role:        role,
+		Ticket:      ticket,
 		Project:     project,
 		ClaudeToken: claudeToken,
 		GitTokens:   gitTokens,

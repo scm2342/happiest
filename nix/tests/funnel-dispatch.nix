@@ -1,7 +1,8 @@
 # VM test (step F3, plan 04 phase 3; plan 06 "The dispatcher"): the dispatcher of the work funnel with a real
-# Happier server (light flavor) and daemon in the VM, the service happiest-funnel, and backend entries for the roles.
-# There is no proxy and no cluster: the backend command of a role registers its session at the service as
-# happiest-proxy would do (the events "registered" and "gone"), and runs the stub agent. The stub agent runs a worker
+# Happier server (light flavor) and daemon in the VM, the service happiest-funnel, and the one backend entry
+# `happiest` (question 80). There is no proxy and no cluster: the backend command registers its session at the
+# service as happiest-proxy would do (the role from /sessions/bind with the ticket of the dispatcher, then the events
+# "registered" and "gone"), and runs the stub agent. The stub agent runs a worker
 # script for each prompt (STUB_AGENT_ON_PROMPT): the worker calls the tools of the funnel on the session socket with
 # the headers that the proxy would set. The Accept lines of F3 print a line "RESULT ...".
 {
@@ -29,6 +30,12 @@ let
         | ${jq} -r '.result.content[0].text'
     }
     next_of() { ${jq} -r '.next.task.id // empty' <<<"$1" 2>/dev/null; }
+    if [ "$ROLE" = inbox ]; then # a session that the user started: it lists the items with a tool of its role
+      out=$(mcp list_items '{"type":"task"}')
+      if ${jq} -e '.tasks' <<<"$out" >/dev/null 2>&1; then log "inbox listed"; else log "inbox refused $out"; fi
+      echo inbox
+      exit 0
+    fi
     work() { # $1 task, $2 title: prints the answer of the last tool (it has the next task)
       case "$2" in
         ask*)
@@ -82,13 +89,21 @@ let
     log idle
     echo idle
   '';
-  # The backend command of each role: it registers the session (as happiest-proxy), runs the stub agent, and reports
-  # the end of the session. The role spec ends at once without a call: a failed start.
+  # The backend command of the one entry `happiest`: it gets the role of the session from the service with the ticket
+  # (as happiest-proxy: /sessions/bind), registers the session, runs the stub agent, and reports the end of the
+  # session. The role spec ends at once without a call: a failed start.
   backend = pkgs.writeShellScript "funnel-backend" ''
     SID=$HAPPIER_SESSION_ID
-    ROLE=$HAPPIEST_FUNNEL_ROLE
+    TICKET=''${HAPPIEST_FUNNEL_TICKET:-}
     post() { ${curl} -s --unix-socket ${sock} -X POST "http://funnel$1" -H 'Content-Type: application/json' -d "$2" >/dev/null; }
-    echo "pid=$$ session=''${SID:-NONE} role=$ROLE starter=''${HAPPIEST_FUNNEL_STARTER-UNSET}" >> /tmp/fn/env.log
+    ROLE=""
+    if [ -n "$SID" ]; then
+      ROLE=$(${curl} -s --unix-socket ${sock} -X POST http://funnel/sessions/bind -H 'Content-Type: application/json' \
+        -H 'X-Happiest-User: alice' \
+        -d "$(${jq} -cn --arg s "$SID" --arg t "$TICKET" '{session:$s,project:"p",ticket:$t}')" | ${jq} -r '.role // empty')
+    fi
+    export HAPPIEST_FUNNEL_ROLE=$ROLE
+    echo "pid=$$ session=''${SID:-NONE} role=''${ROLE:-none} ticket=$([ -n "$TICKET" ] && echo yes || echo none)" >> /tmp/fn/env.log
     [ -n "$SID" ] && post /sessions/registered "{\"session\":\"$SID\",\"role\":\"$ROLE\",\"project\":\"p\"}"
     if [ "$ROLE" = spec ] && [ -n "$SID" ]; then
       sleep 2
@@ -104,24 +119,18 @@ let
     [ -n "$SID" ] && post /sessions/gone "{\"session\":\"$SID\"}"
     exit 0
   '';
-  entry = role: {
-    id = "happiest-${role}";
-    name = "happiest-${role}";
-    title = "happiest ${role}";
-    command = "${backend}";
-    capabilities.supportsLoadSession = true;
-    env = {
-      HAPPIEST_FUNNEL_ROLE = {
-        t = "literal";
-        v = role;
-      };
-    };
-  };
-  backends = builtins.toJSON (map entry [
-    "implementer"
-    "verifier"
-    "spec"
-  ]);
+  # The one backend entry `happiest` (question 80). It sets no role and no ticket: the dispatcher gives the ticket with
+  # `--env`, and a variable of the entry would win over it (spike F0-3).
+  backends = builtins.toJSON [
+    {
+      id = "happiest";
+      name = "happiest";
+      title = "happiest";
+      command = "${backend}";
+      capabilities.supportsLoadSession = true;
+      env = { };
+    }
+  ];
   # The Happier CLI of the dispatcher, with a log of each call.
   happierLogged = pkgs.writeShellScript "happier-logged" ''
     echo "$*" >> /tmp/fn/happier.log
@@ -220,7 +229,8 @@ pkgs.testers.runNixOSTest {
         return sorted(set(re.findall(r"^(\S+) \S+ " + pattern, flog("worker.log"), re.M)))
 
     def creates(role):
-        return len(re.findall(r"^session create --backend acpBackend:happiest-" + role + r" ", flog("happier.log"), re.M))
+        return len(re.findall(r"^session create --backend acpBackend:happiest --path \S+ --tag funnel-p-" + role + r" ",
+                              flog("happier.log"), re.M))
 
     machine.wait_for_unit("happier-server")
     machine.wait_until_succeeds("curl -sf http://127.0.0.1:3005/health", timeout=120)
@@ -242,7 +252,8 @@ pkgs.testers.runNixOSTest {
         impl = sessions_of("claimed " + t1)
         envs = flog("env.log")
         print(f"RESULT F3-start: the dispatcher started {impl} for {t1}; a verifier integrated it; env: {envs.strip()}")
-        check(len(impl) == 1 and "role=implementer starter=dispatcher" in envs)
+        check(len(impl) == 1 and "role=implementer ticket=yes" in envs)
+        check("--env HAPPIEST_FUNNEL_TICKET=" in flog("happier.log"), "the dispatcher gives a ticket")
         check("--permission-mode yolo" in flog("happier.log"))
         impl = impl[0]
 
@@ -317,6 +328,21 @@ pkgs.testers.runNixOSTest {
         n = len(re.findall(r"^notify -t happiest: role spec stopped", flog("happier.log"), re.M))
         print(f"RESULT F3-failed: spec creates {creates('spec')}, notifications {n}")
         check(creates("spec") == 2 and n == 1, flog("happier.log"))
+
+    with subtest("a session that the user starts in the project gets the role inbox (question 80)"):
+        out = ok("happier session create --backend acpBackend:happiest --path /tmp/ws/p --title mine --prompt hello --json")
+        m = re.search(r'"(?:sessionId|id)":\s*"([^"]+)"', out)
+        if m is None:
+            diag()
+            raise AssertionError(out)
+        sid = m.group(1)
+        wait_log("worker.log", "^" + re.escape(sid) + r" inbox inbox listed$")
+        line = [l for l in flog("env.log").splitlines() if f"session={sid} " in l][-1]
+        print(f"RESULT Q80-inbox: {line}")
+        check("role=inbox ticket=none" in line, line)
+        roles = machine.succeed("cat /tmp/fn/state/p/sessions/roles.json")
+        print(f"RESULT Q80-roles: {roles}")
+        check(f'"{sid}": "inbox"' in roles and '": "implementer"' in roles, roles)
 
     diag()
   '';

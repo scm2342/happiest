@@ -38,7 +38,7 @@ func TestDispatchView(t *testing.T) {
 	if len(v.Questions) != 0 {
 		t.Fatalf("a question that does not block needs no notification: %+v", v.Questions)
 	}
-	if v.Roles[RoleImplementer].BackendIDFor(RoleImplementer) != "happiest-implementer" ||
+	if v.Roles[RoleImplementer].BackendIDFor(RoleImplementer) != DefaultBackendID ||
 		v.Roles[RoleVerifier].PermissionModeFor() != "yolo" {
 		t.Fatalf("role defaults: %+v", v.Roles)
 	}

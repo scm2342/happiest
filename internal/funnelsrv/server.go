@@ -3,7 +3,8 @@
 //
 //   - The session socket: only happiest-proxy uses it. The proxy sets the caller in headers (funnel.Header*). Routes:
 //     POST /mcp (the MCP server of the funnel, streamable HTTP without a stream), POST /hook/<event> (the hooks of
-//     Claude Code), POST /sessions/registered, /sessions/gone, /sessions/sync (the registry of the proxy), POST
+//     Claude Code), POST /sessions/bind (the role of a session that registers: a ticket, or inbox; question 80),
+//     POST /sessions/registered, /sessions/gone, /sessions/sync (the registry of the proxy), POST
 //     /limit (a refusal of the proxy because of a limit of the model requests; step F3).
 //   - The local socket: the trusted local clients (the command in the terminal, the dispatcher). A client acts as
 //     the user (role human). Routes: POST /op, GET /wait?gen=N (returns when the state changed; step F3).
@@ -248,6 +249,7 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		Session  string   `json:"session"`
 		Role     string   `json:"role"`
 		Project  string   `json:"project"`
+		Ticket   string   `json:"ticket"`
 		Sessions []string `json:"sessions"`
 		// Entries are the sessions of the sync with their role and project (step F3).
 		Entries []funnel.SessionInfo `json:"entries"`
@@ -257,6 +259,16 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.PathValue("what") {
+	case "bind":
+		// The role of a session that registers (question 80): happiest-proxy asks before it answers the launcher.
+		role, note, err := s.Svc.BindSession(r.Header.Get(funnel.HeaderUser), ev.Session, ev.Project, ev.Ticket)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		s.Log.Info("sessions", "event", "bind", "session", ev.Session, "project", ev.Project, "role", role, "why", note)
+		writeJSON(w, map[string]string{"role": role, "why": note})
+		return
 	case "registered":
 		s.Svc.NoteSession(funnel.SessionInfo{ID: ev.Session, Role: ev.Role, Project: ev.Project})
 		s.Svc.SessionRegistered(ev.Session)

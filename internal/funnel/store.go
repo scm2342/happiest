@@ -34,7 +34,9 @@ type store struct {
 	tasks     map[string]*Task
 	questions map[string]*Question
 	releases  map[string]*Release
-	dirty     map[string]bool
+	// roles are the bound roles of the sessions (roles.go).
+	roles map[string]string
+	dirty map[string]bool
 }
 
 func (s *store) git(args ...string) (string, error) {
@@ -66,7 +68,7 @@ func initStore(dir string, cfg Config) (*store, error) {
 		return nil, err
 	}
 	s := &store{dir: dir, cfg: cfg, tasks: map[string]*Task{}, questions: map[string]*Question{},
-		releases: map[string]*Release{}, dirty: map[string]bool{}}
+		releases: map[string]*Release{}, roles: map[string]string{}, dirty: map[string]bool{}}
 	if _, err := s.git("init", "-q"); err != nil {
 		return nil, err
 	}
@@ -108,6 +110,9 @@ func (s *store) load() error {
 		return fmt.Errorf("%s: %w", configPath, err)
 	}
 	s.cfg = cfg
+	if err := s.loadRoles(); err != nil {
+		return fmt.Errorf("%s: %w", rolesPath, err)
+	}
 	for typ, d := range dirOf {
 		entries, err := os.ReadDir(filepath.Join(s.dir, d))
 		if errors.Is(err, os.ErrNotExist) {

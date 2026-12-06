@@ -46,6 +46,8 @@ type Funnel interface {
 	View(project string) (funnel.DispatchView, error)
 	MarkNotified(project string, ids []string) error
 	Wait(ctx context.Context, since uint64) (uint64, error)
+	// Ticket gives a ticket for a session of the role in the project (question 80).
+	Ticket(project, role string) (string, error)
 }
 
 // Defaults of the dispatcher (plan 06, "The dispatcher"; the defaults of step F3).
@@ -60,8 +62,9 @@ const (
 	PendingTimeout = 3 * time.Minute
 	// StopSettle is the time between `session stop` and the next `send` to the same session (spike F0-3).
 	StopSettle = 3 * time.Second
-	// Starter is the value of HAPPIEST_FUNNEL_STARTER for a session of the dispatcher (ADR-0018).
-	Starter = "dispatcher"
+	// TicketEnv is the variable that gives a session of the dispatcher its ticket (question 80). The backend entry
+	// must not set it: a variable of the entry wins over `--env` (spike F0-3).
+	TicketEnv = "HAPPIEST_FUNNEL_TICKET"
 )
 
 // The messages to the sessions.
@@ -450,8 +453,13 @@ func (d *Dispatcher) role(ctx context.Context, v funnel.DispatchView, role strin
 		running++
 	}
 	for need > 0 && running < maxSessions {
+		tk, err := d.Funnel.Ticket(v.Project, role)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("ticket (%s): %w", role, err))
+			break
+		}
 		o := CreateOptions{Backend: rc.BackendIDFor(role), Path: strings.TrimSuffix(d.Workspaces, "/") + "/" + v.Project,
-			Tag: "funnel-" + v.Project + "-" + role, Env: map[string]string{"HAPPIEST_FUNNEL_STARTER": Starter},
+			Tag: "funnel-" + v.Project + "-" + role, Env: map[string]string{TicketEnv: tk},
 			PermissionMode: rc.PermissionModeFor(), Prompt: fmt.Sprintf(msgStart, role)}
 		id, err := d.Happier.Create(ctx, o)
 		if err != nil {

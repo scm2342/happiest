@@ -33,9 +33,12 @@ type Registration struct {
 	// GitTokens are the git credentials from saved secrets (HAPPIEST_GIT_TOKEN_<NAME>), by host name. As the Claude
 	// token: for the proxy only.
 	GitTokens map[string]string `json:"gitTokens,omitempty"`
-	// Role is the role of the work funnel (plan 06): from the backend entry in Happier (HAPPIEST_FUNNEL_ROLE), never
-	// from the session. Empty: a session without a role. A probe (no ID) gets no role.
+	// Role is the role of the work funnel (plan 06, question 80). The service gives it (Bind); a role that a
+	// launcher sends is ignored. Empty: a session without a role. A probe (no ID) gets no role.
 	Role string `json:"role,omitempty"`
+	// Ticket is HAPPIEST_FUNNEL_TICKET of a session that the dispatcher started (question 80). The proxy gives it to
+	// the service and does not keep it.
+	Ticket string `json:"ticket,omitempty"`
 	// Project is the workspace of the session (ADR-0015): the project of the work funnel.
 	Project string `json:"project,omitempty"`
 	// Credential is the kind of the model credential (ADR-0018). Only "subscription" now; "api-key" is step F2b.
@@ -67,6 +70,9 @@ type Registry struct {
 	RoleMCPTools map[string]bool
 	// OnRegister and OnUnregister get each session with a Happier session ID (the work funnel: its leases).
 	OnRegister, OnUnregister func(e *Entry)
+	// Bind gives the role of a session that registers, from the service (question 80): the role of a ticket, inbox
+	// for a session of the user in a project, else "". nil: no work funnel, no role.
+	Bind func(session, project, ticket string) string
 }
 
 // SessionIDs are the Happier session IDs of the registered sessions (not the probes).
@@ -197,6 +203,9 @@ type request struct {
 
 type reply struct {
 	Token string `json:"token,omitempty"`
+	// Role is the role of the work funnel that the service gave (question 80); the launcher adds the MCP server
+	// "funnel" for it.
+	Role  string `json:"role,omitempty"`
 	Error string `json:"error,omitempty"`
 }
 
@@ -220,12 +229,14 @@ func (r *Registry) handle(c net.Conn) {
 		r.OnGitTokens(reg.GitTokens)
 	}
 	reg.GitTokens = nil
-	if reg.ID == "" {
-		reg.Role = "" // a capability probe of Happier: no role, no lease
-	}
-	if reg.Role != "" && !slices.Contains(funnel.SessionRoles, reg.Role) {
-		_ = enc.Encode(reply{Error: fmt.Sprintf("unknown role %q of the work funnel (HAPPIEST_FUNNEL_ROLE)", reg.Role)})
-		return
+	// The role never comes from the launcher (question 80): an environment variable of the launcher can come from a
+	// caller. The service gives it, from a ticket or from the project.
+	ticket := reg.Ticket
+	reg.Ticket, reg.Role = "", ""
+	if reg.ID != "" && reg.Project != "" && r.Bind != nil {
+		if role := r.Bind(reg.ID, reg.Project, ticket); slices.Contains(funnel.SessionRoles, role) {
+			reg.Role = role
+		}
 	}
 	if reg.Credential == "" {
 		reg.Credential = "subscription"
@@ -251,7 +262,7 @@ func (r *Registry) handle(c net.Conn) {
 		r.OnRegister(e)
 	}
 	r.Metrics.Inc("happiest_registrations_total")
-	if err := enc.Encode(reply{Token: e.Token}); err != nil {
+	if err := enc.Encode(reply{Token: e.Token, Role: e.Role}); err != nil {
 		return
 	}
 	for in.Scan() {
@@ -270,6 +281,7 @@ func (r *Registry) handle(c net.Conn) {
 // Lease is the launcher side of a registration. Close ends it.
 type Lease struct {
 	Token string
+	Role  string
 	conn  net.Conn
 	in    *bufio.Scanner
 	mu    sync.Mutex
@@ -287,12 +299,15 @@ func Register(socket string, reg Registration) (*Lease, error) {
 		c.Close()
 		return nil, err
 	}
-	l.Token = rep.Token
+	l.Token, l.Role = rep.Token, rep.Role
 	return l, nil
 }
 
 // TokenValue is the session token.
 func (l *Lease) TokenValue() string { return l.Token }
+
+// RoleValue is the role of the work funnel that the service gave the session ("" for none).
+func (l *Lease) RoleValue() string { return l.Role }
 
 // PermitPort lets the session use a loopback port of the daemon pod through /mcp.
 func (l *Lease) PermitPort(port int) error {

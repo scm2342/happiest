@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -246,39 +247,92 @@ func TestGitTokensFromEnv(t *testing.T) {
 	}
 }
 
+// Question 80: the service gives the role (proxy.Registry.Bind), from the ticket of the dispatcher or from the
+// project; the launcher sends the ticket and adds the MCP server "funnel" only for a session with a role.
 func TestRoleAndFunnelServer(t *testing.T) {
 	reg, register := realProxy(t)
-	var got []string
+	var binds []string
+	reg.Bind = func(session, project, ticket string) string {
+		binds = append(binds, session+"|"+project+"|"+ticket)
+		switch {
+		case project == "":
+			return ""
+		case ticket == "tk":
+			return "implementer"
+		case ticket == "":
+			return "inbox"
+		}
+		return ""
+	}
+	runs := 0
+	run := func(o Options) (proxy.Registration, []string) {
+		t.Helper()
+		runs++
+		o.Session = session.Session{ID: fmt.Sprintf("S%d", runs), User: "u"}
+		var got []string
+		rt := &fakeRuntime{agent: func(c net.Conn) {
+			in := bufio.NewScanner(c)
+			for in.Scan() {
+				got = append(got, in.Text())
+				_, _ = c.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}` + "\n"))
+			}
+			c.Close()
+		}}
+		var entries []proxy.Registration
+		reg.OnRegister = func(e *proxy.Entry) { entries = append(entries, e.Registration) }
+		o.Runtime = rt
+		stdin := strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/workspaces/p","mcpServers":[]}}` + "\n")
+		var stdout strings.Builder
+		if code, err := Run(context.Background(), o, stdin, &stdout); err != nil || code != 0 {
+			t.Fatalf("Run = %d %v", code, err)
+		}
+		var e proxy.Registration
+		if len(entries) > 0 {
+			e = entries[0]
+		}
+		return e, got
+	}
+	funnelIn := func(got []string) bool { return len(got) == 1 && strings.Contains(got[0], `"name":"funnel"`) }
+
+	o := opts(nil, register)
+	o.Ticket, o.Project = "tk", "p"
+	e, got := run(o)
+	if e.Role != "implementer" || e.Ticket != "" || e.Project != "p" || e.Credential != "subscription" {
+		t.Fatalf("a session with a ticket: registration %+v", e)
+	}
+	if !funnelIn(got) || !strings.Contains(got[0], "http://10.0.0.5:7001/funnel/mcp") {
+		t.Fatalf("a session with a ticket: agent got %v", got)
+	}
+
+	o.Ticket = ""
+	if e, got = run(o); e.Role != "inbox" || !funnelIn(got) {
+		t.Fatalf("a session of the user in a project: %+v %v", e, got)
+	}
+
+	o.Project = ""
+	if e, got = run(o); e.Role != "" || funnelIn(got) {
+		t.Fatalf("a session outside a project: %+v %v", e, got)
+	}
+
+	// A probe registers without an ID: the proxy does not ask the service, and the probe gets no server.
+	n := len(binds)
+	o.Project, o.Ticket = "p", "tk"
+	o.Session = session.Session{ID: "123-probe", User: "u", Probe: true}
+	var got2 []string
 	rt := &fakeRuntime{agent: func(c net.Conn) {
 		in := bufio.NewScanner(c)
 		for in.Scan() {
-			got = append(got, in.Text())
+			got2 = append(got2, in.Text())
 			_, _ = c.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{}}` + "\n"))
 		}
 		c.Close()
 	}}
-	var entries []proxy.Registration
-	reg.OnRegister = func(e *proxy.Entry) { entries = append(entries, e.Registration) }
-	o := opts(rt, register)
-	o.Role, o.Project = "implementer", "p"
-	stdin := strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"/workspaces/p","mcpServers":[]}}` + "\n")
+	o.Runtime = rt
 	var stdout strings.Builder
-	if code, err := Run(context.Background(), o, stdin, &stdout); err != nil || code != 0 {
-		t.Fatalf("Run = %d %v", code, err)
-	}
-	if len(entries) != 1 || entries[0].Role != "implementer" || entries[0].Project != "p" || entries[0].Credential != "subscription" {
-		t.Fatalf("registration %+v", entries)
-	}
-	if len(got) != 1 || !strings.Contains(got[0], `"name":"funnel"`) || !strings.Contains(got[0], "http://10.0.0.5:7001/funnel/mcp") {
-		t.Fatalf("agent got %v", got)
-	}
-	// A probe registers without a role and gets no server.
-	entries, got = nil, nil
-	o.Session = session.Session{ID: "123-probe", User: "u", Probe: true}
 	if code, err := Run(context.Background(), o, strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"mcpServers":[]}}`+"\n"), &stdout); err != nil || code != 0 {
 		t.Fatalf("probe Run = %d %v", code, err)
 	}
-	if len(entries) != 0 || len(got) != 1 || strings.Contains(got[0], "funnel") {
-		t.Fatalf("probe: registrations %+v, agent got %v", entries, got)
+	if len(binds) != n || len(got2) != 1 || strings.Contains(got2[0], "funnel") {
+		t.Fatalf("probe: binds %v, agent got %v", binds[n:], got2)
 	}
 }

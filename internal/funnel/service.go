@@ -96,6 +96,8 @@ type Service struct {
 	limitSessions map[string]bool
 	gen           uint64
 	changed       chan struct{}
+	// tickets of the dispatcher (roles.go), only in memory: a lost ticket is a failed start.
+	tickets map[string]ticket
 }
 
 // SessionInfo is the role and the project of a session, from the registration in happiest-proxy.
@@ -113,7 +115,8 @@ func New(stateDir string, clock Clock) *Service {
 	return &Service{stateDir: stateDir, clock: clock, projects: map[string]*store{}, started: clock.Now(),
 		registered: map[string]bool{}, goneAt: map[string]time.Time{}, lastSeen: map[string]time.Time{},
 		delivered: map[string]map[string]bool{}, blocks: map[string]int{}, info: map[string]SessionInfo{},
-		toolCalls: map[string]int{}, limitSessions: map[string]bool{}, changed: make(chan struct{})}
+		toolCalls: map[string]int{}, limitSessions: map[string]bool{}, changed: make(chan struct{}),
+		tickets: map[string]ticket{}}
 }
 
 func (s *Service) now() time.Time { return s.clock.Now().UTC() }

@@ -412,10 +412,10 @@ pkgs.testers.runNixOSTest {
             time.sleep(0.5)
         return False
 
-    def launch(session_id, prompts, extra="", env=""):
+    def launch(session_id, prompts, extra="", env="", cwd="/workspaces/p1"):
         args = " ".join("--prompt " + shlex.quote(p) for p in prompts)
         envs = env + (f" HAPPIER_SESSION_ID={shlex.quote(session_id)} " if session_id else " ")
-        cmd = (f"cd /workspaces/p1 && {envs}acp-smoke --cwd /workspaces/p1 --timeout 5m {extra} {args}"
+        cmd = (f"cd {cwd} && {envs}acp-smoke --cwd {cwd} --timeout 5m {extra} {args}"
                f" -- happiest-launch 2>/tmp/launch.log")
         rc, out = machine.execute(f"${daemon} sh -c {shlex.quote(cmd)}", timeout=600)
         print(machine.execute("${daemon} cat /tmp/launch.log")[1])
@@ -707,7 +707,11 @@ pkgs.testers.runNixOSTest {
             "mcp hostmcp session_spawn_new",
             "post /mcp/x/1/ {}",
         ]
-        s = launch("Sess_I", prompts, "--mcp-http hostmcp=http://127.0.0.1:47999/mcp", env="HAPPIEST_FUNNEL_ROLE=implementer")
+        # The role comes from a ticket of the service (question 80), as the dispatcher gets one; a role in the
+        # environment of the launcher is ignored.
+        tk = machine.succeed(f"{fn} ticket implementer").strip()
+        s = launch("Sess_I", prompts, "--mcp-http hostmcp=http://127.0.0.1:47999/mcp",
+                   env=f"HAPPIEST_FUNNEL_TICKET={tk} HAPPIEST_FUNNEL_ROLE=verifier")
         rep = s.get("replies", []) + [""] * len(prompts)
         print(json.dumps(rep, indent=1))
         (tools, nxt, hb1, ask, hb2, submit, appr, forge, start, stop, htools, hword, hspawn, mcproute) = rep[:14]
@@ -731,7 +735,8 @@ pkgs.testers.runNixOSTest {
 
         prompts = ["mcp funnel next_item", "mcp funnel approve " + approve,
                    'mcp funnel integrated {"task":"T-0002","commit":"fff0000aaa"}']
-        v = launch("Sess_V", prompts, env="HAPPIEST_FUNNEL_ROLE=verifier")
+        tk = machine.succeed(f"{fn} ticket verifier").strip()
+        v = launch("Sess_V", prompts, env=f"HAPPIEST_FUNNEL_TICKET={tk}")
         rep = v.get("replies", []) + [""] * 3
         print(json.dumps(rep, indent=1))
         check('"T-0002"' in rep[0] and not rep[1].startswith("TOOLERR") and not rep[2].startswith("TOOLERR"),
@@ -749,16 +754,33 @@ pkgs.testers.runNixOSTest {
         check("Funnel-Session: Sess_I" in commits and "Funnel-Role: implementer" in commits,
               "one commit for each operation, with the session and the role in the trailers")
 
+        # A session that the user starts in the project, without a ticket, gets the role inbox (question 80).
+        u = launch("Sess_U", ["mcp funnel -list", "post /funnel/hook/Stop {}"])
+        rep = u.get("replies", []) + [""] * 2
+        check(rep[0].startswith("TOOLS ") and "answer" in rep[0] and "next_item" not in rep[0],
+              f"a session of the user in the project has the tools of the role inbox: {rep[0][:160]}")
+        check(rep[1].startswith("HTTP 200") and "block" not in rep[1], f"the Stop hook of inbox never blocks: {rep[1][:80]}")
+        # A forged ticket gives no role, not inbox.
+        f = launch("Sess_F", ["mcp funnel -list"], env="HAPPIEST_FUNNEL_TICKET=forged")
+        rep = f.get("replies", []) + [""]
+        check(rep[0] == "ERR:no such server", f"a session with a forged ticket gets no MCP server funnel: {rep[0]}")
+        # A session outside a project has no role.
         n = launch("Sess_N", ["mcp funnel -list", 'post /funnel/mcp {"jsonrpc":"2.0","id":1,"method":"tools/list"}',
-                              "post /funnel/hook/Stop {}"])
+                              "post /funnel/hook/Stop {}"], cwd="/tmp")
         rep = n.get("replies", []) + [""] * 3
         check(rep[0] == "ERR:no such server", f"a session without a role gets no MCP server funnel: {rep[0]}")
         check(rep[1].startswith("HTTP 403"), f"a session without a role cannot use the route /funnel/mcp: {rep[1][:60]}")
         check(rep[2] == "HTTP 200 {}", f"a session without a role gets an empty hook answer: {rep[2]}")
+        roles = machine.execute("kubectl -n ${ns} exec deploy/happier-daemon-${user} -c funnel -- "
+                                "cat /var/lib/happiest-funnel/p1/sessions/roles.json")[1]
+        print(f"roles: {roles}")
+        check('"Sess_I": "implementer"' in roles and '"Sess_U": "inbox"' in roles and "Sess_F" not in roles,
+              f"the service keeps the bound roles: {roles}")
 
         # A restart of the proxy: the service gets the new (empty) list; the lease gets the grace time, not an end.
         machine.succeed(f"{fn} config set leases.grace 20s")
-        bg = ("cd /workspaces/p1 && (HAPPIEST_FUNNEL_ROLE=implementer HAPPIER_SESSION_ID=Sess_R acp-smoke --cwd /workspaces/p1"
+        tk = machine.succeed(f"{fn} ticket implementer").strip()
+        bg = (f"cd /workspaces/p1 && (HAPPIEST_FUNNEL_TICKET={tk} HAPPIER_SESSION_ID=Sess_R acp-smoke --cwd /workspaces/p1"
               " --timeout 5m --prompt " + shlex.quote("mcp funnel next_item") + " --prompt "
               + shlex.quote('mcp funnel heartbeat {"task":"T-0001"}') + " --prompt permit"
               " -- happiest-launch >/tmp/r.json 2>/tmp/r.log &) </dev/null >/dev/null 2>&1")

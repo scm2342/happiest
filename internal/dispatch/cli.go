@@ -159,3 +159,11 @@ func (l Local) MarkNotified(project string, ids []string) error {
 func (l Local) Wait(ctx context.Context, since uint64) (uint64, error) {
 	return l.Client.Wait(ctx, since)
 }
+
+func (l Local) Ticket(project, role string) (string, error) {
+	var out struct {
+		Ticket string `json:"ticket"`
+	}
+	err := l.Client.Call(project, l.User, funnel.OpTicket, map[string]any{"role": role}, &out)
+	return out.Ticket, err
+}

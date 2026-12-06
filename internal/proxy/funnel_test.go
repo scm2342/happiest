@@ -60,9 +60,23 @@ func newFunnelEnv(t *testing.T) *funnelEnv {
 	return &funnelEnv{t: t, reg: reg, sock: sock, svc: svc, srv: srv, fl: fl, human: human}
 }
 
+// register registers a session as a launcher would (question 80): a worker role through a ticket of the service,
+// the role inbox as a session of the user in the project (no ticket), "" outside a project.
 func (e *funnelEnv) register(id, role string) *Lease {
 	e.t.Helper()
-	l, err := Register(e.sock, Registration{Key: "k-" + id, ID: id, Pod: "hl-u-" + id, Role: role, Project: "p1"})
+	reg := Registration{Key: "k-" + id, ID: id, Pod: "hl-u-" + id, Project: "p1"}
+	switch role {
+	case "":
+		reg.Project = ""
+	case funnel.RoleInbox:
+	default:
+		tk, err := e.svc.MakeTicket(e.human, role)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		reg.Ticket = tk
+	}
+	l, err := Register(e.sock, reg)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -213,11 +227,38 @@ func TestFunnelRoutes(t *testing.T) {
 
 func TestFunnelRegistration(t *testing.T) {
 	e := newFunnelEnv(t)
-	if _, err := Register(e.sock, Registration{Key: "k1", ID: "S1", Pod: "hl-u-1", Role: "human"}); err == nil {
-		t.Fatal("a session with the role human was registered")
+	roleOf := func(l *Lease) string {
+		t.Helper()
+		en, ok := e.reg.Lookup(l.Token)
+		if !ok {
+			t.Fatal("not registered")
+		}
+		return en.Role
 	}
-	if _, err := Register(e.sock, Registration{Key: "k2", ID: "S2", Pod: "hl-u-2", Role: "boss"}); err == nil {
-		t.Fatal("an unknown role was registered")
+	// A role that the launcher sends is ignored (question 80): outside a project no role, in a project inbox.
+	l1, err := Register(e.sock, Registration{Key: "k1", ID: "S1", Pod: "hl-u-1", Role: "human"})
+	if err != nil || roleOf(l1) != "" || l1.Role != "" {
+		t.Fatalf("a role of the launcher outside a project: %v %q", err, l1.Role)
+	}
+	defer l1.Close()
+	l2, err := Register(e.sock, Registration{Key: "k2", ID: "S2", Pod: "hl-u-2", Role: funnel.RoleVerifier, Project: "p1"})
+	if err != nil || roleOf(l2) != funnel.RoleInbox || l2.Role != funnel.RoleInbox {
+		t.Fatalf("a role of the launcher in a project: %v %q", err, l2.Role)
+	}
+	defer l2.Close()
+	// A forged ticket gives no role (not inbox).
+	l4, err := Register(e.sock, Registration{Key: "k4", ID: "S4", Pod: "hl-u-4", Project: "p1", Ticket: "forged"})
+	if err != nil || roleOf(l4) != "" {
+		t.Fatalf("a forged ticket: %v %q", err, roleOf(l4))
+	}
+	defer l4.Close()
+	// A ticket gives its role, and the registry does not keep the ticket.
+	l5 := e.register("S5", funnel.RoleImplementer)
+	if roleOf(l5) != funnel.RoleImplementer || l5.Role != funnel.RoleImplementer {
+		t.Fatalf("a ticket: %q", roleOf(l5))
+	}
+	if en, _ := e.reg.Lookup(l5.Token); en.Ticket != "" {
+		t.Fatal("the registry keeps the ticket")
 	}
 	if _, err := Register(e.sock, Registration{Key: "k3", ID: "S3", Pod: "hl-u-3", Credential: "api-key"}); err == nil {
 		t.Fatal("the credential kind api-key was registered (step F2b)")
@@ -279,9 +320,15 @@ func TestRoleMCPTools(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return string(b)
 	}
+	reg.Bind = func(session, _, _ string) string { // the service (question 80)
+		if session == "SR" {
+			return funnel.RoleImplementer
+		}
+		return ""
+	}
 	plain, _ := Register(sock, Registration{Key: "kp", ID: "SP", Pod: "hl-u-p"})
 	defer plain.Close()
-	role, _ := Register(sock, Registration{Key: "kr", ID: "SR", Pod: "hl-u-r", Role: funnel.RoleImplementer})
+	role, _ := Register(sock, Registration{Key: "kr", ID: "SR", Pod: "hl-u-r", Project: "p1"})
 	defer role.Close()
 	if out := call(plain, "kp", "session_spawn_new"); strings.Contains(out, "not permitted") {
 		t.Fatalf("a session without a role: %s", out)
