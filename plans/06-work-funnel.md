@@ -556,10 +556,9 @@ sessions through Happier, not harness processes. Spike F0-3 passed in a VM on 20
 - **The permission mode** (the user, question 70). A session without the user must not wait for a permission
   request. The dispatcher starts a session of a worker role in the mode of Happier that approves each request. The
   boundaries are the sandbox, the proxy and the `may` list. The mode is a setting of each role.
-- **Not the mode `auto`.** Spike F0-1 showed that the mode `auto` of Claude Code refused a tool behind a base URL:
-  its check of the safety runs at Anthropic and does not pass through `ANTHROPIC_BASE_URL`. `happiest-proxy` is such
-  a base URL. The dispatcher thus always sets a mode. Open: which mode Happier sets for a session of a custom
-  backend that the user starts (also on the instance `happiest` of today; to check on dc1, step F3).
+- **The mode `auto`.** In the VM test `claude-hooks`, `auto` refused a tool, because the fake model could not
+  answer its check. On dc1 (2026-12-06) the check passes through `happiest-proxy`. The adapter runs each session in
+  `auto`, also when Happier shows `default`; the user keeps it (question 82).
 - **The credential.** The dispatcher does not check it before a start. The saved secrets of the user come with the
   backend entry at each start of a session, also when the CLI starts it (spike F0-3). After a
   restart of the daemon pod, the first session thus gives the token to the proxy again (02). A launcher without a
@@ -781,7 +780,7 @@ Each has a spike in 04 (phase 3), or a check in a step.
 |------------|-------|
 | The hooks of a settings file run under the adapter: SessionStart context, Stop block, the limit of 8; sub-agents | F0-1: yes, in a VM |
 | Claude Code reads the managed settings path; a project cannot stop the hooks | F0-2: yes, in a VM |
-| Which permission mode Happier sets for a custom backend that the user starts; the mode `auto` behind the proxy | Step F3, on dc1 |
+| Which permission mode Happier sets for a custom backend that the user starts; the mode `auto` behind the proxy | dc1, 2026-12-06: the adapter runs `auto`; its check passes the proxy (question 82) |
 | A backend entry gives a fixed environment variable to the launcher (the role) | F0-3: yes |
 | `happier session create --backend acpBackend:<ID>` with `--env` and `--permission-mode`, `send`, `wait` and `notify` operate; such a session gets the saved secrets and runs without a permission request; `stop`, then `send`, starts a session again whose backend ended | F0-3: yes, in a VM; the push of `notify` is not visible there |
 | The same commands operate in the container `dispatcher` on dc1, and the push reaches the phone | Step F3, on dc1 |

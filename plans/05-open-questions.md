@@ -2,7 +2,7 @@
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
 6 and 9 to 17 on 2026-12-01. Questions 50 to 72 are for the work funnel (06, ADR-0016; 2026-12-05). The user
-answered 38, 39 and 50 to 81 on 2026-12-05 and 2026-12-06. Open: 46 and 47 (after one month with the build gate).
+answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Open: 46 and 47 (after one month with the build gate).
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -630,4 +630,17 @@ answered 38, 39 and 50 to 81 on 2026-12-05 and 2026-12-06. Open: 46 and 47 (afte
     Recommendation: A.
     **Decision (user, 2026-12-06):** A; the manual entry stays the fallback. This changes question 20 for the
     instance of the work funnel.
+82. ~~**Which permission mode has a session that the user starts?**~~ (06, "The dispatcher"; question 70; spikes,
+    `claude-hooks.md`)
+    Seen on dc1 on 2026-12-06: the adapter `claude-agent-acp` 0.112.0 starts Claude Code with
+    `--permission-mode=auto`; Happier shows the mode `default`. A check at Anthropic approves or refuses each tool
+    call; the user is not asked (a command that wrote a file ran without a question). The check passes through
+    `happiest-proxy`. The instance `happiest` has the same adapter.
+    - A. Keep `auto`. The sandbox, the proxy and the tool lists are the limits. Risk: a wrong command that the check
+      permits runs before the user sees it.
+    - B. The default mode of Claude Code in the managed settings: a command that changes something waits for the
+      approval of the user. Risk: each write asks; a session without the user stops.
+    - C. The mode that Happier shows becomes the real one. Risk: more work; it depends on the adapter.
+    Recommendation: A.
+    **Decision (user, 2026-12-06):** A. Rejected: the default mode, the mode of Happier.
 
