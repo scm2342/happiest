@@ -114,7 +114,7 @@ credential); the proxy refuses a token of a session that is not registered. Rout
 - `/git/<host>/…` (section "Git"): git smart HTTP to the host, with the credential of the host.
 - `/mcp/<session>/<port>/…` (section "MCP"): to `127.0.0.1:<port>` of the daemon pod, only for the session of the
   token.
-- Planned: the build gate (section "Build gate"), a TCP port for the Nix builder of the user, not an HTTP route.
+- The build gate (section "Build gate"): a TCP port (7006) for the Nix builder of the user, not an HTTP route.
 - Planned: `/funnel/mcp` and `/funnel/hook/<event>` to the service `happiest-funnel` in the daemon pod (06,
   ADR-0016). The proxy adds the user, the session, the role and the project.
 
@@ -439,45 +439,70 @@ The Nix store (question 33: one for each user, never shared between users):
 - NetworkPolicy: only the session pods of the user reach the builder.
 - Later: a binary cache on dc1 (IDEA-0009).
 
-## Build gate (planned, IDEA-0010)
+## Build gate (step 1 built, IDEA-0010)
 
 The user decided (2026-12-03, questions 43 to 45, 48 and 49): builds that need KVM go through a build gate in
 `happiest-proxy` to build machines outside the k3s cluster. The gate holds the credentials of the machines. The
 details and the options for the machines are in IDEA-0010. Open: questions 46 and 47 (after the measurements).
 
+Status (2026-12-06): step 1 of 04 is built and tested in the VM test `build-gate` (k3s, and a second VM as the build
+machine). It is off while `buildMachines` is empty, thus the instances on dc1 do not change. Not on dc1 yet.
+
 The path of a build:
 
 1. A session runs a Nix command. `happiest-nix connect` forwards it to the Nix builder of the user (port 7004).
-2. `happiest-nix serve` asks `happiest-proxy` for the workspace of the source IP of the connection (the registry of
-   the sessions; the launcher registers the IP of the session pod). Thus the builder needs no token.
-3. If the workspace is on the list `buildWorkspaces` of the user, `happiest-nix serve` starts
-   `nix-daemon --stdio --force-untrusted --option builders '<the entry of the gate>'`. Else it starts the daemon
-   without `builders`. Then a derivation that needs `kvm` fails with the message of Nix about the missing feature.
-4. The entry of the gate: `ssh-ng://happiest-gate-<workspace> x86_64-linux - <maxJobs> 1 kvm,nixos-test kvm`.
+2. `happiest-nix serve --gate` asks the gate for the workspace of the source IP of the connection. The gate finds
+   the session pod with this IP through the k8s API (the reaper reads the same pods) and the workspace of its
+   registration. A pod that no launcher holds has no workspace. Thus the builder needs no token, and the launcher
+   does not send an IP. A connection without data (the readiness probe) does not ask.
+3. If the workspace is on the list `buildWorkspaces` of the user, the gate gives the entry, and `happiest-nix serve`
+   starts `nix-daemon --stdio --force-untrusted --option builders '<the entry>' --option builders-use-substitutes
+   true` (07, gap 5). Else it starts the daemon without `builders`. Then a derivation that needs `kvm` fails with
+   the message of Nix about the missing feature. If the gate does not answer, the daemon starts without `builders`.
+4. The entries of the gate, one for each machine:
+   `ssh-ng://happiest-gate-<workspace>-m<index> x86_64-linux - <maxJobs> 1 <features of the machine> kvm`.
    `kvm` is mandatory: only derivations that need `kvm` go there (question 48). A derivation with
    `requiredSystemFeatures` `kvm` (for example `runNixOSTest`) goes there, because the builder has no `/dev/kvm`.
-   The projects need no change.
-5. Nix starts `ssh` for the host of the gate. In the image, `ssh` is a program of `happiest-nix`: it connects over
-   TCP to port 7006 of the proxy, sends the name of the workspace, and copies stdin and stdout. No key in the
-   builder pod: a build there runs without the sandbox of Nix and as the same user.
-6. The gate checks the workspace against the list again, takes a free slot of a machine or keeps the connection in
-   a queue, connects to the machine (SSH, `nix-daemon --stdio`) with the credential, and copies the bytes in both
-   directions. One connection is one build.
+   The projects need no change. One build of Nix can open more than one connection to its entry (the store
+   connections; `ssh -O check` for a control master); one entry for each machine keeps all connections of a build
+   on one machine. `maxJobs` is the
+   smaller of `buildLimits.maxParallel` and the `maxJobs` of the machine. Nix counts the load of each entry in the
+   store of the builder, which all sessions of the user share: this is the limit of builds of the user (07, gap 4).
+5. Nix starts `ssh` for the host of the gate. In the builder, `ssh` is `happiest-nix ssh` (a link in
+   `/lib/happiest-gate/bin`, only in the `PATH` of the builder, not of the session pods): it connects over TCP to
+   port 7006 of the proxy, sends the host name without the prefix, prints the output of the `LocalCommand` of Nix
+   ("started") when the connection starts, and copies stdin and stdout. It ignores the remote command: the gate
+   always runs `nix-daemon --stdio`. Nix gives the host first, then the options. A control command (`-O check`)
+   ends with 255, as OpenSSH without a master: then Nix waits for "started". A control master (`-M`) stays local
+   (VM test `build-gate`). No key in the builder pod: a build there runs without the sandbox of Nix and as the
+   same user.
+6. The gate checks the workspace against the list again and takes a connection slot of the user
+   (`buildLimits.maxConnections`, default 4 × `maxParallel`: a guard above the limit of Nix), or keeps the
+   connection in a queue for `buildLimits.queueTimeout` at most. Then it runs OpenSSH (in the daemon image) to the
+   machine of the entry with the credential: `nix-daemon --stdio` there, the host key from `buildMachines` (strict
+   check). It copies the bytes in both directions.
 7. The builder copies the result into the store of the user.
 
 Credentials (question 49):
 
 - First: the token of the user from the Happier saved secret `HAPPIEST_NIXBUILD_TOKEN`. The launcher takes it out
   of its environment and gives it to the proxy with the registration of the session, as the Claude token. It lives
-  only in the memory of the proxy. The gate uses it over SSH as nixbuild.net describes it (`User authtoken`, the
-  environment variable `NIXBUILDNET_TOKEN`).
-- Else: the account of the admin. The SSH key is in the Secret `happiest-build-<user>` (out of band), mounted only
-  into the container `proxy`.
+  only in the memory of the proxy. The gate uses it over SSH as nixbuild.net describes it (the user `tokenUser`,
+  default `authtoken`; the variable `NIXBUILDNET_TOKEN` through `SendEnv`, not on the command line; a key that the
+  gate makes, which the machine does not need to know).
+- Else: the account of the admin. The SSH key is in the Secret `happiest-build-<user>` (key `ssh-key`, out of band),
+  mounted only into the container `proxy` (the user `user` of the machine). The gate copies it into a memory volume
+  of the container with the mode 0600.
 - No credential: the gate refuses the build with a clear message.
 
-Manifest options: `buildMachines` (the machines: the host, the host key, `maxJobs`, the features), `buildWorkspaces`
-(for each user, a list of workspace names; empty by default), the limits of the gate (parallel builds of each user,
-the time in the queue).
+Manifest options (all off by default): `buildMachines` (the machines: `host`, `hostKey`, `port`, `user`,
+`tokenUser`, `maxJobs`, `features`; `kvm` is necessary), `buildWorkspaces` (user to a list of workspace names, `"*"`
+for all other users, also the users of the provisioner; empty by default), `buildLimits` (`maxParallel`, default 2;
+`maxConnections`, default 4 × `maxParallel`; `queueTimeout`, default `30m`).
+
+- The gate does not write to a cache. The results go only into the store of the user. Thus this step does not
+  decide question 46. The list of machines is an option; nixbuild.net is one entry. Thus it does not decide
+  question 47.
 
 - The list `buildWorkspaces` prevents a mistake, not an attack: a build in the builder can read all workspaces of
   the user (question 39) and can connect to the gate with another workspace name.

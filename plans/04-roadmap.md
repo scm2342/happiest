@@ -78,6 +78,13 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
      builder pod; only the builder reaches port 7006; the queue at the limit.
      Also (07, gaps 4 and 5): the limit of the gate is for each user, because some sessions share it; the entry of
      the gate has `builders-use-substitutes`.
+     Built 2026-12-06 in the VM test `build-gate` (a separate test: k3s and a second VM), not on dc1. Changes to the
+     item: the gate finds the session pod of a source IP through the k8s API, not through an IP from the launcher;
+     the gate runs OpenSSH (daemon image), thus the Go module keeps no dependencies (ADR-0010); one build of Nix
+     can open more than one connection, thus the gate gives one entry for each machine, the limit of builds is the
+     `maxJobs` of the entries (Nix counts it for all sessions of the user), and the gate has a connection limit with
+     the queue as a guard. The option `buildLimits` (`maxParallel`, `maxConnections`, `queueTimeout`). Off while
+     `buildMachines` is empty.
   2. nixbuild.net as the first machine. On dc1 (the user): the account, the Secret or the saved secret, magrathea
      in `buildWorkspaces`, one full check of magrathea (time and CPU hours).
   3. After one month: questions 46 and 47, and again 48 (all builds out of gVisor).

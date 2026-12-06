@@ -17,7 +17,9 @@ on dc1 yet: `happiest setup`, `status`, `logout`, `remove`; a namespace for each
 (ADR-0014), the Claude token from a Happier saved secret, the portal (Keycloak); phase 1 of plan 04: git through the
 proxy, environments (`.envrc`, a Nix builder for each user), metrics; phase 2 of plan 04: workspaces (one PVC each,
 `happiest-workspace`), the list of MCP tools, the Claude configuration, limits, `update-adapter`. Syncthing
-(`happiest-sync`). Next: deletion (questions 40 to 42) and the build gate (IDEA-0010), the test on dc1, the new default
+(`happiest-sync`). The build gate, step 1 (IDEA-0010; 02, "Build gate"): built and tested in the VM test
+`build-gate`, off by default, not on dc1. Next: deletion (questions 40 to 42), nixbuild.net for the build gate (step 2,
+the user), the test on dc1, the new default
 of the MCP tools (question 38), the spike for question 39. Planned (2026-12-05): the work funnel (plan 06, ADR-0016
 Proposed, phase 3 of plan 04): work items, roles and questions that do not block a session; the first project is
 Magrathea (plan 07); steps F1 (the core), F2 (the service in the cluster, the second instance) and F3 (the dispatcher)
@@ -39,9 +41,9 @@ and tested in Go tests, not on dc1; questions 50 to 82 are decided (ADR-0018 is 
 | `plans/spikes/` | The results of the spikes (template: `plans/spikes/template.md`). |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time (ADR-0006). |
-| `cmd/` | Go programs: `happiest-launch`, `happiest-proxy`, `acp-bridge`, `happiest` (the CLI of the user: `setup`, `status`, `login`, `logout`, `remove`, `mirror-claude-config`); `happiest-nix` (the Nix builder and its forwarder); `happiest-workspace`, `happiest-sync` (in the daemon pod); `happiest-funnel` (the work funnel: `serve`, `dispatch`, and the commands of the user); `happiest-funnel-hook` (the
+| `cmd/` | Go programs: `happiest-launch`, `happiest-proxy`, `acp-bridge`, `happiest` (the CLI of the user: `setup`, `status`, `login`, `logout`, `remove`, `mirror-claude-config`); `happiest-nix` (the Nix builder, its forwarder, and the `ssh` of the build gate); `happiest-workspace`, `happiest-sync` (in the daemon pod); `happiest-funnel` (the work funnel: `serve`, `dispatch`, and the commands of the user); `happiest-funnel-hook` (the
 hooks of Claude Code in the session image); test tools `acp-smoke`, `stub-agent`, `mcp-test-server`, `fake-anthropic`, `git-test-server`. |
-| `internal/` | Go packages: `session` (names), `acp` (the MCP rewrite), `kube` (pods), `runtime` (the seam of ADR-0009) and `runtime/k8spod`, `proxy` (registry, `/mcp` and its tool list, `/model` and its limits, `/git`, reaper), `metrics`, `nixfwd` (Nix client to builder), `workspace`, `claudeconfig`, `stsync` (Syncthing), `bridge`, `launch`, `login` (Claude), `onboard` (`setup`, `status`, Happier login, `logout`, `remove`), `funnel` (the core of the work funnel: the store, the task states, the tools, the hooks; the managed settings of
+| `internal/` | Go packages: `session` (names), `acp` (the MCP rewrite), `kube` (pods), `runtime` (the seam of ADR-0009) and `runtime/k8spod`, `proxy` (registry, `/mcp` and its tool list, `/model` and its limits, `/git`, reaper, the build gate), `metrics`, `nixfwd` (Nix client to builder, the client side of the build gate), `workspace`, `claudeconfig`, `stsync` (Syncthing), `bridge`, `launch`, `login` (Claude), `onboard` (`setup`, `status`, Happier login, `logout`, `remove`), `funnel` (the core of the work funnel: the store, the task states, the tools, the hooks; the managed settings of
 Claude Code are `nix/claude-managed.nix`), `funnelsrv` (its sockets and its MCP server), `dispatch` (the dispatcher: the Happier CLI, the start rule). |
 | `test/` | `smoke-host.sh` (the real adapter on the host). |
 | `nix/` | Flake modules: `nixpkgs.nix` (unfree: only claude-code), `package.nix` (the Go binaries), `adapter.nix` and `adapter/` (the pinned claude-agent-acp, the manifest of the Agent SDK), `images.nix`, `k8s.nix` (`lib.mkK3sManifest`), devshell, checks; VM tests (`nix/tests/`), the git hook. |
