@@ -99,6 +99,14 @@
           claudeAgentAcp = config.packages.claude-agent-acp;
         };
 
+        # Step F4 (plan 04, phase 3): the hooks of the work funnel with the real Claude Code, the proxy and the service.
+        funnel-hooks = import ./tests/funnel-hooks.nix {
+          inherit pkgs;
+          happiest = config.packages.happiest;
+          claudeAgentAcp = config.packages.claude-agent-acp;
+          claudeManaged = import ./claude-managed.nix { inherit pkgs; };
+        };
+
         # What the auto-deploy of k3s does with objects that go away from a manifest (happiest remove, plan 02).
         k3s-prune = import ./tests/k3s-prune.nix { inherit pkgs; };
 

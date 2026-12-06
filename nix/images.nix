@@ -203,8 +203,11 @@
           exec acp-bridge -- "$@"
         '';
       };
+      # The hooks of the work funnel in the managed settings of Claude Code (step F4; nix/claude-managed.nix).
+      claudeManaged = import ./claude-managed.nix { inherit pkgs; };
       sessionTools = [
         happiest
+        claudeManaged
         nss
         nixConf
         direnvConf

@@ -77,8 +77,41 @@ func (s *Service) HookStart(c Caller) (string, error) {
 	return out, nil
 }
 
-// HookStop is the hook Stop: block says that the session must continue, and reason is the next step.
-func (s *Service) HookStop(c Caller) (block bool, reason string, err error) {
+// StopInput is the part of the input of the Stop hook of Claude Code that the service uses (spike F0-1).
+type StopInput struct {
+	StopHookActive bool `json:"stop_hook_active"`
+	// BackgroundTasks are the sub-agents (and other tasks) of the session that run in the background.
+	BackgroundTasks []BackgroundTask `json:"background_tasks"`
+}
+
+// BackgroundTask is one entry of background_tasks.
+type BackgroundTask struct {
+	Type   string `json:"type"`
+	Status string `json:"status"`
+}
+
+// Running tells if a background task has not ended. An unknown status counts as running: then the session waits.
+func (b BackgroundTask) Running() bool {
+	switch b.Status {
+	case "completed", "failed", "killed", "stopped", "cancelled":
+		return false
+	}
+	return true
+}
+
+func (in StopInput) waits() bool {
+	for _, b := range in.BackgroundTasks {
+		if b.Running() {
+			return true
+		}
+	}
+	return false
+}
+
+// HookStop is the hook Stop: block says that the session must continue, and reason is the next step. While a
+// background task of the session runs, the hook does not block for "call next_item": the session waits for its
+// sub-agents first (spike F0-1). A held task still blocks.
+func (s *Service) HookStop(c Caller, in StopInput) (block bool, reason string, err error) {
 	if !slices.Contains(WorkerRoles, c.Role) || c.Session == "" {
 		return false, "", nil
 	}
@@ -100,7 +133,7 @@ func (s *Service) HookStop(c Caller) (block bool, reason string, err error) {
 		t := held[0]
 		fmt.Fprintf(&b, "You hold %s [%s] %q. Continue the work, or call submit, or call ask. ", t.ID, t.State, t.Title)
 		block = true
-	} else {
+	} else if !in.waits() {
 		tx := &tx{s: s, st: st, c: c, now: s.now()}
 		if tx.pick() != nil {
 			b.WriteString("A task is ready for your role: call next_item. ")

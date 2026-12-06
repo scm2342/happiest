@@ -39,6 +39,13 @@ func HandlerAll(reg *Registry, model *Model, git *Git, fl *Funnel, log *slog.Log
 	if fl != nil {
 		mux.HandleFunc("/funnel/mcp", fl.serveMCP)
 		mux.HandleFunc("POST /funnel/hook/{event}", fl.serveHook)
+	} else {
+		// The session image has the hooks also in an instance without the work funnel: no context, and the stop is
+		// permitted (plan 06, "Hooks").
+		mux.HandleFunc("POST /funnel/hook/{event}", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte("{}\n"))
+		})
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	if model != nil {

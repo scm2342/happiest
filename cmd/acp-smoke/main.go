@@ -69,6 +69,8 @@ func main() {
 	var prompts, mcps list
 	flag.Var(&prompts, "prompt", "a prompt (repeat)")
 	flag.Var(&mcps, "mcp-http", "an HTTP MCP server NAME=URL (repeat)")
+	var mcpHeaders list
+	flag.Var(&mcpHeaders, "mcp-header", "a header NAME:VALUE for each HTTP MCP server (repeat), as the launcher sets the session token")
 	flag.Parse()
 	if flag.NArg() == 0 {
 		fmt.Fprintln(os.Stderr, "acp-smoke: missing -- COMMAND")
@@ -244,7 +246,12 @@ func main() {
 	servers := []any{}
 	for _, m := range mcps {
 		name, url, _ := strings.Cut(m, "=")
-		servers = append(servers, map[string]any{"type": "http", "name": name, "url": url, "headers": []any{}})
+		headers := []any{}
+		for _, h := range mcpHeaders {
+			k, v, _ := strings.Cut(h, ":")
+			headers = append(headers, map[string]any{"name": k, "value": v})
+		}
+		servers = append(servers, map[string]any{"type": "http", "name": name, "url": url, "headers": headers})
 	}
 	sid := *load
 	if sid != "" {

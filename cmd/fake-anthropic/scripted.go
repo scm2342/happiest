@@ -8,6 +8,10 @@ package main
 //   - its text has "SUBTASK": a text "sub-done-<n>" (the request of a sub-agent);
 //   - its text has "SUBAGENT" and the request offers the tool Agent or Task: a call of that tool;
 //   - its text has "BASH" and the request offers the tool Bash: a call of Bash;
+//   - the tools of the work funnel (step F4), when the request offers them: a tool_result of next_item with a task
+//     calls heartbeat for that task (claimed to in_progress), a tool_result of heartbeat submits the task; a
+//     tool_result of submit gives a text (the Stop hook must bring the next task); a text with "You hold T-<n>"
+//     calls heartbeat for T-<n>; a text with "call next_item" calls next_item;
 //   - else a text "reply-<n>".
 
 import (
@@ -17,12 +21,29 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 )
 
+// The MCP tools of the work funnel as Claude Code names them (the MCP server "funnel" of the launcher).
+const (
+	nextItem  = "mcp__funnel__next_item"
+	heartbeat = "mcp__funnel__heartbeat"
+	submit    = "mcp__funnel__submit"
+)
+
+var (
+	taskID  = regexp.MustCompile(`"task":\s*\{[^}]*?"id":\s*"(T-[0-9]+)"`)
+	holdsID = regexp.MustCompile(`You hold (T-[0-9]+)`)
+)
+
 type block struct {
-	Type    string          `json:"type"`
+	Type  string `json:"type"`
+	Name  string `json:"name"`
+	Input struct {
+		Task string `json:"task"`
+	} `json:"input"`
 	Text    string          `json:"text"`
 	Content json.RawMessage `json:"content"`
 }
@@ -77,6 +98,22 @@ func lastUser(msgs []message) (string, bool) {
 	return "", false
 }
 
+// lastToolUse returns the last tool_use of the assistant.
+func lastToolUse(msgs []message) block {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != "assistant" {
+			continue
+		}
+		for _, bl := range blocks(msgs[i].Content) {
+			if bl.Type == "tool_use" {
+				return bl
+			}
+		}
+		return block{}
+	}
+	return block{}
+}
+
 type reply struct {
 	text  string
 	tool  string
@@ -93,9 +130,26 @@ func decide(r request, n int) reply {
 		}
 		return false
 	}
+	beat := func(id string) reply { return reply{tool: heartbeat, input: map[string]any{"task": id}} }
+	last := lastToolUse(r.Messages)
 	switch {
+	case toolResult && last.Name == nextItem && has(heartbeat):
+		if m := taskID.FindStringSubmatch(text); m != nil {
+			return beat(m[1])
+		}
+		return reply{text: fmt.Sprintf("no-task-%d", n)}
+	case toolResult && last.Name == heartbeat && has(submit) && last.Input.Task != "":
+		id := last.Input.Task
+		return reply{tool: submit, input: map[string]any{"task": id, "branch": "happiest/" + id,
+			"commit": "c0ffee" + id, "tests": "ok"}}
+	case toolResult && last.Name == submit:
+		return reply{text: fmt.Sprintf("submitted-%d", n)}
 	case toolResult:
 		return reply{text: fmt.Sprintf("after-tool-%d", n)}
+	case holdsID.MatchString(text) && has(heartbeat):
+		return beat(holdsID.FindStringSubmatch(text)[1])
+	case strings.Contains(text, "call next_item") && has(nextItem):
+		return reply{tool: nextItem, input: map[string]any{}}
 	case strings.Contains(text, "SUBTASK"):
 		return reply{text: fmt.Sprintf("sub-done-%d", n)}
 	case strings.Contains(text, "SUBAGENT") && (has("Agent") || has("Task")):

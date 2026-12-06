@@ -389,3 +389,22 @@ func TestFunnelEventsForTheDispatcher(t *testing.T) {
 	// The service gets the refusal: the dispatcher stops until the end of the day.
 	waitFor(t, func() bool { return view().ModelLimitUntil.Equal(until) })
 }
+
+// An instance without the work funnel (funnel.enable false) has the same session image, with the hooks. The proxy
+// answers each hook with {}: no context, and the stop is permitted, without an error in the session.
+func TestHookWithoutFunnel(t *testing.T) {
+	reg, _ := startRegistry(t)
+	front := httptest.NewServer(HandlerAll(reg, nil, nil, nil, quiet()))
+	t.Cleanup(front.Close)
+	for _, ev := range []string{"SessionStart", "Stop"} {
+		resp, err := http.Post(front.URL+"/funnel/hook/"+ev, "application/json", strings.NewReader(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || strings.TrimSpace(string(b)) != "{}" {
+			t.Fatalf("%s: %d %q", ev, resp.StatusCode, b)
+		}
+	}
+}

@@ -204,7 +204,8 @@ func writeJSON(w http.ResponseWriter, v any) {
 // hook answers a hook of Claude Code in the format of Claude Code. A session without a funnel role (the proxy does
 // not send such a request) and an unknown event get {}.
 func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
-	if _, ok := readBody(w, r); !ok {
+	body, ok := readBody(w, r)
+	if !ok {
 		return
 	}
 	c, err := caller(r)
@@ -225,7 +226,10 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "SessionStart",
 			"additionalContext": ctx}})
 	case "Stop":
-		block, reason, err := s.Svc.HookStop(c)
+		// The input of Claude Code; input that is not JSON gives the zero value (no background task).
+		var in funnel.StopInput
+		_ = json.Unmarshal(body, &in)
+		block, reason, err := s.Svc.HookStop(c, in)
 		if err != nil {
 			s.Log.Warn("hook Stop", "session", c.Session, "err", err)
 		}

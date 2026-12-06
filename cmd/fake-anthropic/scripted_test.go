@@ -89,3 +89,37 @@ func TestScriptedStreamAndRecord(t *testing.T) {
 		t.Errorf("record: %v", first)
 	}
 }
+
+// The tools of the work funnel (step F4, the VM test funnel-hooks): a stop reason "call next_item" calls next_item;
+// a task in its answer gets a heartbeat, then submit; after submit the turn ends (the Stop hook must bring the next
+// task); a stop reason "You hold T-n" calls heartbeat for T-n.
+func TestDecideFunnel(t *testing.T) {
+	tools := []struct {
+		Name string `json:"name"`
+	}{{"Bash"}, {nextItem}, {heartbeat}, {submit}}
+	use := func(name string) string {
+		return `{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"` + name + `","input":{"task":"T-7"}}]}`
+	}
+	cases := []struct {
+		name, msgs, wantTool, wantTask string
+	}{
+		{"stop reason: call next_item", `[{"role":"user","content":"hi"},{"role":"assistant","content":"reply-1"},` +
+			`{"role":"user","content":[{"type":"text","text":"Stop hook feedback: A task is ready for your role: call next_item."}]}]`, nextItem, ""},
+		{"a task from next_item", `[{"role":"user","content":"x"},` + use(nextItem) + `,` +
+			`{"role":"user","content":[{"type":"tool_result","content":[{"type":"text","text":"{\"next\":{\"task\":{\"id\":\"T-7\",\"state\":\"claimed\"}}}"}]}]}]`, heartbeat, "T-7"},
+		{"after heartbeat", `[{"role":"user","content":"x"},` + use(heartbeat) + `,` +
+			`{"role":"user","content":[{"type":"tool_result","content":"{\"ok\":true}"}]}]`, submit, "T-7"},
+		{"no task from next_item", `[{"role":"user","content":"x"},` + use(nextItem) + `,` +
+			`{"role":"user","content":[{"type":"tool_result","content":"{\"next\":null}"}]}]`, "", ""},
+		{"after submit", `[{"role":"user","content":"x"},` + use(submit) + `,` +
+			`{"role":"user","content":[{"type":"tool_result","content":"{\"next\":{\"task\":{\"id\":\"T-8\"}}}"}]}]`, "", ""},
+		{"stop reason: a held task", `[{"role":"user","content":"Stop hook feedback: You hold T-8 [claimed] \"b\". Continue the work, or call submit, or call ask."}]`, heartbeat, "T-8"},
+	}
+	for _, c := range cases {
+		rp := decide(request{Messages: msgs(t, c.msgs), Tools: tools}, 1)
+		task, _ := rp.input["task"].(string)
+		if rp.tool != c.wantTool || task != c.wantTask {
+			t.Errorf("%s: got tool %q input %v text %q", c.name, rp.tool, rp.input, rp.text)
+		}
+	}
+}
