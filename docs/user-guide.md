@@ -600,8 +600,10 @@ Notes:
   styles, `CLAUDE.md`; not `settings.json`. New sessions get them.
 - **Limits:** the admin can set a limit of model requests for each session or day. When a limit is reached, the
   agent shows a message from happiest, and the work funnel stops its sessions until the limit resets.
-- **MCP tools of Happier:** in a session, the agent can only change the title of its session. Other tools of Happier
-  (start another session, send a message to another session) are off, because they reach other workspaces.
+- **MCP tools of Happier:** an agent in a session that you start outside a project has the tools of Happier, with
+  checks: it can start a new session only with the backend `happiest` and not in a project; it cannot read, send to
+  or stop a session of the work funnel; tools that run any action are off. A session of the work funnel (also your
+  inbox session) can only change its title. The admin can make the list shorter (`mcpAllowTools`).
 - **A new token after one year:** do step 3 again, then change the value of the saved secret (step 4). The next
   session uses it.
 - **A new phone:** connect it to the same account (step 2) before you remove the old one.

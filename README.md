@@ -31,7 +31,7 @@ token handling are built and tested in a VM, but no real Claude session has run 
 | Metrics of `happiest-proxy` for the VictoriaMetrics of dc1 | Tested 2026-12-02 in the VM; the scrape on dc1 is not set up |
 | Workspaces: one volume for each workspace, a session sees only its workspace (`happiest-workspace new`, ADR-0015) | Tested 2026-12-03 in the VM; not on dc1 |
 | Sync of a workspace with your laptop through Syncthing (`happiest-sync`) | Tested 2026-12-03 in the VM (direct connection); the relays on dc1 not yet |
-| Only the safe MCP tools of Happier (`change_title`) for an agent; the others reach other sessions (question 38) | Tested 2026-12-03 in the VM |
+| The MCP tools of Happier for an agent, each with a check in `happiest-proxy`: no target with a role of the work funnel, a new session only with the backend `happiest`, without the environment of the caller, and not in a project (questions 38, 69 and 80) | Tested 2026-12-06 in the VM; not on dc1 |
 | Your skills, agents, commands and `CLAUDE.md` in the sessions (Nix option `claudeConfig`, `happiest mirror-claude-config`) | Tested 2026-12-03 in the VM |
 | Limits of model requests for each session and day (off by default) | Tested 2026-12-03 in the VM |
 | `happiest setup`, `status`, `logout`, `remove` (the onboarding and the reverse, from the laptop) | Unit tests with a fake cluster; `remove` and the data protection (`Retain`) tested in the VM; **not tested on dc1** |

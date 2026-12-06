@@ -8,6 +8,7 @@ package proxy
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -68,8 +69,20 @@ type Registry struct {
 	OnGitTokens func(tokens map[string]string)
 	// OnNixbuildToken gets the token for the build machines of a registration (Gate.SetToken).
 	OnNixbuildToken func(token string)
-	// MCPTools are the MCP tools that a session can call (mcpfilter.go). nil: all tools (tests only).
+	// MCPTools are the MCP tools that a session without a role can call (mcpfilter.go). nil: all tools of the table
+	// (mcptools.go; question 38). A tool outside the table is always refused, and the checks of its class stay.
 	MCPTools map[string]bool
+	// SpawnBackends are the backends that a tool of the class spawn can start (mcpSpawnBackends). nil:
+	// DefaultSpawnBackends.
+	SpawnBackends []string
+	// SessionRole gives the role that a session had in the work funnel (it can have ended), also for a prefix of
+	// its ID; "" for none. nil: no work funnel (only the registry knows roles). An error refuses the tool call.
+	SessionRole func(ctx context.Context, id string) (string, error)
+	// IsProject tells whether a workspace is a project of the work funnel (question 80: a session that a tool starts
+	// there would get the role inbox, thus the proxy refuses the spawn). nil: no work funnel, no check.
+	IsProject func(ctx context.Context, workspace string) (bool, error)
+	// WorkspaceRoot is the directory of the workspaces ("" : /workspaces).
+	WorkspaceRoot string
 	// RoleMCPTools are the MCP tools of Happier that a session with a role of the work funnel can call (question 38).
 	// nil: DefaultMCPTools.
 	RoleMCPTools map[string]bool

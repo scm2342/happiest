@@ -63,6 +63,8 @@ func (f *Funnel) init() {
 func (f *Funnel) Attach() {
 	f.init()
 	f.Registry.Bind = f.bind
+	f.Registry.SessionRole = f.sessionRole
+	f.Registry.IsProject = f.isProject
 	f.Registry.OnRegister = func(e *Entry) {
 		f.queue(funnelEvent{what: "registered", session: e.ID, role: e.Role, project: e.Project})
 	}
@@ -100,6 +102,45 @@ func (f *Funnel) post(path string, body any) error {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// sessionRole asks the service for the role that a session had (question 69; also a prefix of the ID).
+func (f *Funnel) sessionRole(ctx context.Context, id string) (string, error) {
+	var out struct {
+		Role string `json:"role"`
+	}
+	err := f.ask(ctx, "/sessions/role", map[string]string{"session": id}, &out)
+	return out.Role, err
+}
+
+// isProject asks the service whether a workspace is a project (question 80).
+func (f *Funnel) isProject(ctx context.Context, ws string) (bool, error) {
+	var out struct {
+		Project bool `json:"project"`
+	}
+	err := f.ask(ctx, "/sessions/project", map[string]string{"workspace": ws}, &out)
+	return out.Project, err
+}
+
+// ask sends a question to the session socket of the service and reads the JSON answer into out.
+func (f *Funnel) ask(ctx context.Context, path string, body, out any) error {
+	f.init()
+	data, _ := json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://happiest-funnel"+path, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(funnel.HeaderUser, f.User)
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
 }
 
 // bind asks the service for the role of a session that registers (question 80). It answers before the proxy

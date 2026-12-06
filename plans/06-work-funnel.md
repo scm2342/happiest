@@ -212,9 +212,9 @@ Step F2 (04) built these parts. The values below are the defaults of the agent.
 - **The briefs.** Each role has a short default brief in the code. A project replaces it with the file
   `config/briefs/<role>.md` in its state repository.
 - **The tools of Happier for a role.** The proxy option `--mcp-role-tool` (manifest `mcpRoleTools`, default
-  `change_title`) is the list of the tools of Happier for a session with a role. With the default lists, a session
-  cannot start or control another session. The table of all tools of Happier (02, "MCP"; question 69) is a later
-  step of 04, phase 2.
+  `change_title`) is the list of the tools of Happier for a session with a role. With the default list, a session
+  with a role cannot start or control another session. The table of all tools of Happier (02, "MCP"; question 69;
+  built 2026-12-06) checks each call: no target with a role, no spawn into a project (question 80).
 - **The sweep** of the leases runs each 30 s.
 
 ## The dispatcher in the daemon pod (defaults of step F3)

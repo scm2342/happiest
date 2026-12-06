@@ -665,7 +665,7 @@ pkgs.testers.runNixOSTest {
             "env HAPPIEST_SESSION_TOKEN",
             "env HAPPIER_SESSION_ID",
             "read /var/run/secrets/kubernetes.io/serviceaccount/token",
-            "mcp hostmcp",
+            "mcp hostmcp session_status_get",
             "ls /claude",
             "connect " + daemon_ip + ":7001",
             "model",
@@ -677,12 +677,17 @@ pkgs.testers.runNixOSTest {
             "mcp hostmcp -list",
             "read /claude/skills/hello/SKILL.md",
             "model",
+            "mcp hostmcp get_host_word",
+            'mcp hostmcp session_spawn_new {"backendTargetKey":"acpBackend:happiest","directory":"/workspaces/p1",'
+            '"environmentVariables":{"HAPPIEST_FUNNEL_TICKET":"forged"},"profileId":"p1"}',
+            'mcp hostmcp session_spawn_new {"agentId":"claude"}',
         ]
         s = launch("Sess_A", prompts, "--mcp-http hostmcp=http://127.0.0.1:47999/mcp")
         print(json.dumps(s, indent=1))
         rep = s.get("replies", []) + [""] * len(prompts)
         echo, kernel, write, ident, token, sid, satoken, mcp, ls, proxy = rep[:10]
         model, refused, oauth, baseurl, setup, spawn, tools, skill, limited = rep[10:19]
+        notable, spawned, builtin = rep[19:22]
         check(not s.get("error"), f"session ran: {s.get('error', 'ok')}")
         check(echo == "hello", "ACP through happiest-launch and acp-bridge")
         host_kernel = machine.succeed("cat /proc/version").strip()
@@ -696,11 +701,23 @@ pkgs.testers.runNixOSTest {
         check(sid == "Sess_A", f"HAPPIER_SESSION_ID in the pod: {sid}")
         check(satoken.startswith("ERR"), f"no service account token in the session pod: {satoken[:40]}")
         check(mcp == "HOSTWORD-99", f"MCP server on the loopback of the daemon through happiest-proxy: {mcp}")
+        # Questions 38 and 69: all tools of the table of happiest by default, each with its check.
         check("not permitted" in spawn and "SPAWNED" not in spawn,
-              f"MCP: happiest-proxy refuses a tool that is not in the list (session_spawn_new): {spawn[:120]}")
-        check(tools == "TOOLS get_host_word", f"MCP: tools/list shows only the permitted tools: {tools}")
-        check("session_spawn_new" not in machine.succeed("${daemon} cat /tmp/mcp.log"),
-              "MCP: the refused call did not reach the MCP server")
+              f"MCP: happiest-proxy refuses session_spawn_new without a target backend: {spawn[:120]}")
+        check(sorted(tools.split(" ", 1)[-1].split(",")) == ["session_spawn_new", "session_status_get"],
+              f"MCP: tools/list shows only the tools of the table: {tools}")
+        check("not permitted" in notable and "HOSTWORD" not in notable,
+              f"MCP: a tool that is not in the table is refused: {notable[:120]}")
+        check(spawned.startswith("SPAWNED ") and "acpBackend:happiest" in spawned and "/workspaces/p1" in spawned
+              and "environmentVariables" not in spawned and "forged" not in spawned and "profileId" not in spawned,
+              f"MCP: a spawn of the backend happiest passes without the environment and the profile of the caller: {spawned[:200]}")
+        check("not permitted" in builtin and "SPAWNED" not in builtin,
+              f"MCP: a spawn of a built-in agent is refused: {builtin[:120]}")
+        mcplog = machine.succeed("${daemon} cat /tmp/mcp.log")
+        print(mcplog)
+        check(mcplog.count("tools/call session_spawn_new") == 1 and "forged" not in mcplog
+              and "get_host_word" not in mcplog,
+              "MCP: only the permitted calls reached the MCP server, without the fields of the caller")
         check(ls.split() == [".happiest-managed.json", "CLAUDE.md", "skills", "stub-sessions"],
               f"Claude configuration directory of the session, with the configuration of the user: {ls!r}")
         check(limited.startswith("HTTP 403") and "limit of model requests" in limited,
@@ -752,7 +769,7 @@ pkgs.testers.runNixOSTest {
             "post /funnel/hook/SessionStart {}",
             "post /funnel/hook/Stop {}",
             "mcp hostmcp -list",
-            "mcp hostmcp get_host_word",
+            "mcp hostmcp session_status_get",
             "mcp hostmcp session_spawn_new",
             "post /mcp/x/1/ {}",
         ]
@@ -815,11 +832,21 @@ pkgs.testers.runNixOSTest {
         check(rep[0] == "ERR:no such server", f"a session with a forged ticket gets no MCP server funnel: {rep[0]}")
         # A session outside a project has no role.
         n = launch("Sess_N", ["mcp funnel -list", 'post /funnel/mcp {"jsonrpc":"2.0","id":1,"method":"tools/list"}',
-                              "post /funnel/hook/Stop {}"], cwd="/tmp")
-        rep = n.get("replies", []) + [""] * 3
+                              "post /funnel/hook/Stop {}",
+                              'mcp hostmcp session_spawn_new {"backendTargetKey":"acpBackend:happiest","directory":"/workspaces/p1"}',
+                              'mcp hostmcp session_message_send {"sessionId":"Sess_I","message":"x"}',
+                              'mcp hostmcp session_transcript_get {"sessionId":"Sess_I"}'],
+                   "--mcp-http hostmcp=http://127.0.0.1:47999/mcp", cwd="/tmp")
+        rep = n.get("replies", []) + [""] * 6
         check(rep[0] == "ERR:no such server", f"a session without a role gets no MCP server funnel: {rep[0]}")
         check(rep[1].startswith("HTTP 403"), f"a session without a role cannot use the route /funnel/mcp: {rep[1][:60]}")
         check(rep[2] == "HTTP 200 {}", f"a session without a role gets an empty hook answer: {rep[2]}")
+        # Questions 69 and 80: the checks of the tools of Happier with the service.
+        check("not permitted" in rep[3] and "inbox" in rep[3],
+              f"MCP: a spawn into a project of the work funnel is refused: {rep[3][:160]}")
+        check("not permitted" in rep[4] and "implementer" in rep[4],
+              f"MCP: a message to a session that had a role (the service knows it) is refused: {rep[4][:160]}")
+        check("not permitted" in rep[5], f"MCP: a read of a session that had a role is refused: {rep[5][:160]}")
         roles = machine.execute("kubectl -n ${ns} exec deploy/happier-daemon-${user} -c funnel -- "
                                 "cat /var/lib/happiest-funnel/p1/sessions/roles.json")[1]
         print(f"roles: {roles}")

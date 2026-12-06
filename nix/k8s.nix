@@ -117,11 +117,17 @@ let
       # Metrics of happiest-proxy (plan 02, "Monitoring"): GET /metrics on port 7005 of the Service happier-daemon in
       # the namespace of each user, only for the pods of this namespace (the VictoriaMetrics of dc1). null: off.
       metricsNamespace ? "monitoring",
-      # The MCP tools that a session can call (plan 02, "MCP"). The other tools of the MCP server of Happier can reach
-      # other sessions and the daemon (start a session in any directory, send a prompt to another session). null: all.
-      mcpAllowTools ? [ "change_title" ],
+      # The MCP tools of Happier that a session without a role can call (plan 02, "MCP"; questions 38 and 69). null:
+      # all tools of the table of happiest-proxy (the default). Each tool keeps the check of its class: a target with
+      # a role of the work funnel is refused; a spawn only of a backend of mcpSpawnBackends, without the environment
+      # of the caller, and not into a project of the work funnel (question 80). A tool outside the table is always
+      # refused. A list: only these tools of the table.
+      mcpAllowTools ? null,
       # The MCP tools of Happier that a session with a role of the work funnel can call (plan 06; question 38).
       mcpRoleTools ? [ "change_title" ],
+      # The backends of Happier that a tool which starts a session or an agent can start (question 69): the backend
+      # entry of happiest (question 81). Not a built-in agent of Happier: it would run in the daemon pod.
+      mcpSpawnBackends ? [ "happiest" ],
       # The work funnel (plan 06, ADR-0016): the container funnel (happiest-funnel serve) in the daemon pod, and its
       # state on the PVC happiest-funnel-<user>. No session pod can mount this PVC (the admission policy).
       # funnel.enable: off by default, thus an instance without the funnel (the instance that people test on dc1) does
@@ -889,6 +895,10 @@ let
                           "--mcp-role-tool"
                           t
                         ]) mcpRoleTools
+                        ++ lib.concatMap (b: [
+                          "--mcp-spawn-backend"
+                          b
+                        ]) mcpSpawnBackends
                         ++ lib.optionals funnelCfg.enable [
                           "--funnel-socket"
                           "/run/happiest/funnel.sock"

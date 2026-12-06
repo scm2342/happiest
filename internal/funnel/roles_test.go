@@ -172,3 +172,34 @@ func TestBindRegistersTheSession(t *testing.T) {
 	}
 	t.Fatalf("the session is not in the view: %+v", v.Sessions)
 }
+
+// Question 69: happiest-proxy asks whether a session had a role (it can have ended), in any project, also for a
+// prefix of the session ID (Happier must not reach a session with a role through a short form).
+func TestSessionRoleInAnyProject(t *testing.T) {
+	e := setup(t)
+	e.ok(e.s.Init(e.human, "q", "scm"))
+	tk, err := e.s.MakeTicket(e.human, RoleVerifier)
+	e.ok(err)
+	if _, _, err := e.s.BindSession("scm", "verifier-session-1", "p", tk); err != nil {
+		t.Fatal(err)
+	}
+	if r, _, _ := e.s.BindSession("scm", "inbox-session-2", "q", ""); r != RoleInbox {
+		t.Fatalf("inbox: %q", r)
+	}
+	for id, want := range map[string]string{
+		"verifier-session-1":  RoleVerifier,
+		"verifier-sess":       RoleVerifier,
+		"inbox-session-2":     RoleInbox,
+		"other-session":       "",
+		"verifier-session-10": "",
+	} {
+		got, err := e.s.SessionRole(id)
+		e.ok(err)
+		if got != want {
+			t.Errorf("SessionRole(%q) = %q, want %q", id, got, want)
+		}
+	}
+	if _, err := e.s.SessionRole(""); err == nil {
+		t.Error("SessionRole of an empty ID: no error")
+	}
+}

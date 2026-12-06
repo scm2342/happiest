@@ -31,8 +31,9 @@ Go programs in `cmd/` (ADR-0010), in the test images and in `.cache/bin` (`smoke
 - `stub-agent`: an ACP agent without a model. Each prompt is a command (`echo`, `read`, `write`, `ls`, `kernel`,
   `id`, `env`, `connect`, `mcp`, `history`); the reply is the result. It keeps its sessions in
   `$CLAUDE_CONFIG_DIR`, as Claude Code does.
-- `mcp-test-server`: an MCP server (HTTP, JSON responses) with the tools `get_host_word` and `session_spawn_new` (a
-  tool that the proxy must refuse). It is a stand-in for the MCP server of Happier.
+- `mcp-test-server`: an MCP server (HTTP, JSON responses) with the tools `get_host_word` (not a tool of Happier: the
+  proxy refuses it), `session_status_get` and `session_spawn_new` (it returns its arguments: the VM test sees which
+  fields the proxy removed). It is a stand-in for the MCP server of Happier.
 - `fake-anthropic`: a stand-in for `api.anthropic.com` in the VM test. It answers 200 only for the expected setup
   token. The stub agent has the command `model [PATH]`, which calls `$ANTHROPIC_BASE_URL` as Claude Code does.
 - `test/smoke-host.sh`: the host smoke test with the real adapter.

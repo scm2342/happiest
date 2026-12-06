@@ -44,6 +44,26 @@
           touch $out
         '';
 
+        # Question 69: the table of the MCP tools in happiest-proxy has each built-in tool of the pinned Happier, and no
+        # other tool. A new tool of Happier fails here until it has a class (internal/proxy/mcptools.go).
+        mcp-tool-table =
+          pkgs.runCommand "mcp-tool-table"
+            {
+              nativeBuildInputs = [ pkgs.nodejs_22 ];
+            }
+            ''
+              export HOME=$TMPDIR
+              DIST=${inputs'.mypackages.packages.happier}/lib/node_modules/@happier-dev/cli/dist \
+                node ${./happier/list-tools.mjs} | sort > happier.txt
+              ${config.packages.happiest}/bin/happiest-proxy --print-mcp-tools > table.txt
+              echo "tools of Happier: $(wc -l < happier.txt), in the table: $(wc -l < table.txt)"
+              if ! diff -u table.txt happier.txt; then
+                echo "the table of happiest-proxy differs from the tools of Happier (- table, + Happier)"
+                exit 1
+              fi
+              touch $out
+            '';
+
         # A saved secret of Happier reaches a custom ACP backend (plan 04, ADR-0014).
         happier-secrets = import ./tests/happier-secrets.nix {
           inherit pkgs;
@@ -183,11 +203,7 @@
               ];
               # The Claude configuration of the user (plan 02): a CLAUDE.md and a skill.
               claudeConfig.sven = ./tests/claude-config;
-              # get_host_word of mcp-test-server; its session_spawn_new stays refused.
-              mcpAllowTools = [
-                "change_title"
-                "get_host_word"
-              ];
+              # mcpAllowTools: the default, all tools of the table of happiest-proxy with their checks (question 38).
               # One model request for each session: the second one of the session "a session" is refused.
               modelLimits.perSession = 1;
               reapInterval = "2s";

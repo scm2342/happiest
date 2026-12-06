@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,11 +14,12 @@ import (
 
 // The MCP tool filter (plan 02, "MCP"). The MCP server of Happier gives an agent tools that reach outside its
 // session: start a session in any directory, send a prompt to another session, read the transcript of another
-// session, start runs on the daemon. Thus the route /mcp permits only the tools of a list. It refuses a call of
-// another tool, and it removes the other tools from the answer to tools/list.
+// session, start runs on the daemon. Thus the route /mcp permits only the tools of the table (mcptools.go), with
+// the check of the class of each tool, and optionally only the tools of a list. It refuses a call of another tool,
+// and it removes the other tools from the answer to tools/list.
 
-// DefaultMCPTools is the list of the tools that a session can call. change_title only changes the title of its own
-// session.
+// DefaultMCPTools is the default list of the tools that a session with a role of the work funnel can call.
+// change_title only changes the title of its own session.
 var DefaultMCPTools = []string{"change_title"}
 
 // maxMCPBody limits the size of an MCP request that the filter reads.
@@ -29,32 +31,77 @@ type rpcMessage struct {
 	Params struct {
 		Name string `json:"name"`
 	} `json:"params"`
+	// reason is why the proxy refuses the call.
+	reason string
 }
 
-// mcpCheck reads the body of an MCP request. It gives the body again, the refused tool calls, and whether the request
-// is tools/list. A body that is not JSON-RPC passes unchanged (the MCP server refuses it).
-func mcpCheck(body []byte, allowed map[string]bool) (refused []rpcMessage, list bool) {
-	var msgs []rpcMessage
+// mcpCheck reads the body of an MCP request of the session e and checks each tools/call (mcptools.go). It gives
+// the body (changed when a check removed fields of a call), the refused calls, and whether the request is
+// tools/list. A body that is not JSON-RPC passes unchanged (the MCP server refuses it).
+func (r *Registry) mcpCheck(ctx context.Context, e *Entry, body []byte, allowed map[string]bool) (out []byte, refused []rpcMessage, list bool) {
 	trimmed := bytes.TrimSpace(body)
-	if len(trimmed) > 0 && trimmed[0] == '[' {
-		_ = json.Unmarshal(trimmed, &msgs)
-	} else {
-		var m rpcMessage
-		if json.Unmarshal(trimmed, &m) == nil {
-			msgs = []rpcMessage{m}
+	batch := len(trimmed) > 0 && trimmed[0] == '['
+	var raws []json.RawMessage
+	if batch {
+		if json.Unmarshal(trimmed, &raws) != nil {
+			return body, nil, false
 		}
+	} else {
+		raws = []json.RawMessage{trimmed}
 	}
-	for _, m := range msgs {
+	changed := false
+	for i, raw := range raws {
+		var m rpcMessage
+		if json.Unmarshal(raw, &m) != nil {
+			continue
+		}
 		switch m.Method {
-		case "tools/call":
-			if !allowed[m.Params.Name] {
-				refused = append(refused, m)
-			}
 		case "tools/list":
 			list = true
+		case "tools/call":
+			var full map[string]any
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.UseNumber()
+			if dec.Decode(&full) != nil {
+				m.reason = "the call is not a JSON object"
+				refused = append(refused, m)
+				continue
+			}
+			params, _ := full["params"].(map[string]any)
+			args, _ := params["arguments"].(map[string]any)
+			if args == nil {
+				args = map[string]any{}
+			}
+			ch, reason := r.checkCall(ctx, e, allowed, m.Params.Name, args)
+			if reason != "" {
+				m.reason = reason
+				refused = append(refused, m)
+				continue
+			}
+			if ch {
+				params["arguments"] = args
+				b, err := json.Marshal(full)
+				if err != nil {
+					m.reason = "the proxy cannot write the call again"
+					refused = append(refused, m)
+					continue
+				}
+				raws[i] = b
+				changed = true
+			}
 		}
 	}
-	return refused, list
+	if !changed {
+		return body, refused, list
+	}
+	if !batch {
+		return raws[0], refused, list
+	}
+	b, err := json.Marshal(raws)
+	if err != nil {
+		return body, refused, list
+	}
+	return b, refused, list
 }
 
 // refuseTool answers a tools/call with a tool error, so that the agent sees the reason.
@@ -63,8 +110,7 @@ func refuseTool(w http.ResponseWriter, m rpcMessage) {
 	if len(id) == 0 {
 		id = json.RawMessage("null")
 	}
-	text := fmt.Sprintf("happiest: the MCP tool %q is not permitted in a session (it can reach other sessions or "+
-		"the daemon); the user can permit it in the happiest configuration", m.Params.Name)
+	text := fmt.Sprintf("happiest: the MCP tool %q is not permitted: %s", m.Params.Name, m.reason)
 	reply := map[string]any{"jsonrpc": "2.0", "id": id, "result": map[string]any{
 		"content": []any{map[string]any{"type": "text", "text": text}}, "isError": true}}
 	w.Header().Set("Content-Type", "application/json")
@@ -89,7 +135,7 @@ func filterToolsJSON(data []byte, allowed map[string]bool) []byte {
 		kept := make([]any, 0, len(tools))
 		for _, t := range tools {
 			if tm, ok := t.(map[string]any); ok {
-				if name, _ := tm["name"].(string); allowed[name] {
+				if name, _ := tm["name"].(string); toolVisible(name, allowed) {
 					kept = append(kept, t)
 				}
 			}

@@ -72,17 +72,19 @@ func mcp(reg *Registry, log *slog.Logger, w http.ResponseWriter, r *http.Request
 	list := false
 	entry, _ := reg.Lookup(token)
 	allowed := reg.toolsFor(entry)
-	if allowed != nil && r.Method == http.MethodPost {
+	if r.Method == http.MethodPost {
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxMCPBody+1))
 		r.Body.Close()
 		if err != nil || len(body) > maxMCPBody {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		var refused []rpcMessage
-		refused, list = mcpCheck(body, allowed)
+		body, refused, list = reg.mcpCheck(ctx, entry, body, allowed)
+		cancel()
 		if len(refused) > 0 {
-			log.Warn("mcp tool refused", "key", key, "tool", refused[0].Params.Name)
+			log.Warn("mcp tool refused", "key", key, "tool", refused[0].Params.Name, "reason", refused[0].reason)
 			reg.Metrics.Inc("happiest_mcp_requests_total", "result", "refused_tool")
 			if len(refused) == 1 && !bytes.HasPrefix(bytes.TrimSpace(body), []byte("[")) {
 				refuseTool(w, refused[0])

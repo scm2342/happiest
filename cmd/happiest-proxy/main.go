@@ -42,8 +42,11 @@ func main() {
 	perSession := flag.Int("model-max-session-requests", 0, "model requests (POST /v1/messages) for each session; 0: no limit")
 	perDay := flag.Int("model-max-day-requests", 0, "model requests of the user for each UTC day; 0: no limit")
 	var tools pathList
-	flag.Var(&tools, "mcp-allow-tool", "an MCP tool that a session may call (repeat; default: change_title)")
-	allTools := flag.Bool("mcp-all-tools", false, "permit all MCP tools (also the tools that reach other sessions)")
+	flag.Var(&tools, "mcp-allow-tool", "an MCP tool of Happier that a session without a role may call (repeat; without it and without --mcp-all-tools: change_title)")
+	allTools := flag.Bool("mcp-all-tools", false, "a session without a role may call all MCP tools of the table of happiest (with the check of each tool; plan 02, \"MCP\")")
+	var spawnBackends pathList
+	flag.Var(&spawnBackends, "mcp-spawn-backend", "a backend of Happier that a tool which starts a session or an agent may start (repeat; default: happiest)")
+	printTools := flag.Bool("print-mcp-tools", false, "print the MCP tools of Happier of the table, one for each line, and exit (the check mcp-tool-table)")
 	var roleTools pathList
 	flag.Var(&roleTools, "mcp-role-tool", "an MCP tool of Happier that a session with a role of the work funnel may call (repeat; default: change_title)")
 	flag.StringVar(&funnelSocket, "funnel-socket", "", "the session socket of happiest-funnel (plan 06); empty: no routes /funnel/")
@@ -59,6 +62,12 @@ func main() {
 	flag.Parse()
 	if *status {
 		os.Exit(printStatus(*listen))
+	}
+	if *printTools {
+		for _, n := range proxy.HappierToolNames() {
+			fmt.Println(n)
+		}
+		return
 	}
 	u, err := url.Parse(*upstream)
 	if err != nil || u.Host == "" {
@@ -91,6 +100,7 @@ func main() {
 			mcpTools[t] = true
 		}
 	}
+	mcpSpawnBackends = spawnBackends
 	if len(roleTools) == 0 {
 		roleTools = append(roleTools, proxy.DefaultMCPTools...)
 	}
@@ -109,8 +119,12 @@ func main() {
 	}
 }
 
-// mcpTools are the MCP tools of --mcp-allow-tool; nil with --mcp-all-tools.
-var mcpTools map[string]bool
+// mcpTools are the MCP tools of --mcp-allow-tool; nil with --mcp-all-tools (all tools of the table).
+// mcpSpawnBackends are the backends of --mcp-spawn-backend (nil: proxy.DefaultSpawnBackends).
+var (
+	mcpTools         map[string]bool
+	mcpSpawnBackends []string
+)
 
 // The flags of the build gate (--build-*).
 var (
@@ -139,6 +153,7 @@ func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pa
 	reg.Metrics = mx
 	reg.MCPTools = mcpTools
 	reg.RoleMCPTools = roleMCPTools
+	reg.SpawnBackends = mcpSpawnBackends
 	model.Registry = reg
 	var fl *proxy.Funnel
 	if funnelSocket != "" {

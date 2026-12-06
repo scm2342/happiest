@@ -4,8 +4,10 @@
 //   - The session socket: only happiest-proxy uses it. The proxy sets the caller in headers (funnel.Header*). Routes:
 //     POST /mcp (the MCP server of the funnel, streamable HTTP without a stream), POST /hook/<event> (the hooks of
 //     Claude Code), POST /sessions/bind (the role of a session that registers: a ticket, or inbox; question 80),
-//     POST /sessions/registered, /sessions/gone, /sessions/sync (the registry of the proxy), POST
-//     /limit (a refusal of the proxy because of a limit of the model requests; step F3).
+//     POST /sessions/registered, /sessions/gone, /sessions/sync (the registry of the proxy), POST /sessions/role
+//     (the role that a session had, also for a prefix of its ID; question 69), POST /sessions/project (whether a
+//     workspace is a project; question 80), POST /limit (a refusal of the proxy
+//     because of a limit of the model requests; step F3).
 //   - The local socket: the trusted local clients (the command in the terminal, the dispatcher). A client acts as
 //     the user (role human). Routes: POST /op, GET /wait?gen=N (returns when the state changed; step F3).
 package funnelsrv
@@ -250,11 +252,13 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var ev struct {
-		Session  string   `json:"session"`
-		Role     string   `json:"role"`
-		Project  string   `json:"project"`
-		Ticket   string   `json:"ticket"`
-		Sessions []string `json:"sessions"`
+		Session string `json:"session"`
+		// Workspace: the question "project" of happiest-proxy (question 80).
+		Workspace string   `json:"workspace"`
+		Role      string   `json:"role"`
+		Project   string   `json:"project"`
+		Ticket    string   `json:"ticket"`
+		Sessions  []string `json:"sessions"`
 		// Entries are the sessions of the sync with their role and project (step F3).
 		Entries []funnel.SessionInfo `json:"entries"`
 	}
@@ -272,6 +276,24 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Log.Info("sessions", "event", "bind", "session", ev.Session, "project", ev.Project, "role", role, "why", note)
 		writeJSON(w, map[string]string{"role": role, "why": note})
+		return
+	case "role":
+		// Question 69: happiest-proxy asks whether a target of a tool of Happier had a role (also a prefix).
+		role, err := s.Svc.SessionRole(ev.Session)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]string{"role": role})
+		return
+	case "project":
+		// Question 80: happiest-proxy refuses a spawn of a tool of Happier into a project.
+		projects, err := s.Svc.Projects()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]bool{"project": ev.Workspace != "" && slices.Contains(projects, ev.Workspace)})
 		return
 	case "registered":
 		s.Svc.NoteSession(funnel.SessionInfo{ID: ev.Session, Role: ev.Role, Project: ev.Project})

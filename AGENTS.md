@@ -18,12 +18,12 @@ on dc1 yet: `happiest setup`, `status`, `logout`, `remove`; a namespace for each
 proxy, environments (`.envrc`, a Nix builder for each user), metrics; phase 2 of plan 04: workspaces (one PVC each,
 `happiest-workspace`), the list of MCP tools, the Claude configuration, limits, `update-adapter`. Syncthing
 (`happiest-sync`). The build gate, step 1 (IDEA-0010; 02, "Build gate"): built and tested in the VM test
-`build-gate`, off by default, not on dc1. Next: deletion (questions 40 to 42), nixbuild.net for the build gate (step 2,
-the user), the test on dc1, the new default
-of the MCP tools (question 38), the spike for question 39. Planned (2026-12-05): the work funnel (plan 06, ADR-0016
-Proposed, phase 3 of plan 04): work items, roles and questions that do not block a session; the first project is
-Magrathea (plan 07); steps F1 (the core), F2 (the service in the cluster, the second instance) and F3 (the dispatcher)
-are built, tested in the VM tests and on dc1 (`happiest-next`, ADR-0019 provisioning); step F4 (the hooks,
+`build-gate`, off by default, not on dc1. The MCP tools of Happier (questions 38 and 69): a table in the proxy with
+a check for each tool, all tools by default, built and tested in the VM, not on dc1. Next: deletion (questions 40
+to 42), nixbuild.net for the build gate (step 2, the user), the test on dc1, the spike for question 39. Planned
+(2026-12-05): the work funnel (plan 06, ADR-0016 Proposed, phase 3 of plan 04): work items, roles and questions
+that do not block a session; the first project is Magrathea (plan 07); steps F1 (the core), F2 (the service in the
+cluster, the second instance) and F3 (the dispatcher) are built, tested in the VM tests and on dc1 (`happiest-next`, ADR-0019 provisioning); step F4 (the hooks,
 `happiest-funnel-hook`) is built, tested in the VM test `funnel-hooks` and deployed to dc1, not tested there with a
 project yet; step F5 (the inbox: batches of answers, the tools `inbox` and `roadmap` for the role `inbox`) is built
 and tested in Go tests, not on dc1; questions 50 to 82 are decided (ADR-0018 is the model credential, after ADR-0011 and ADR-0017). Open questions: 46 and 47.

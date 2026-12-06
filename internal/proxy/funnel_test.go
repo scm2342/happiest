@@ -292,7 +292,7 @@ func TestFunnelLeaseAfterProxyRestart(t *testing.T) {
 
 func TestRoleMCPTools(t *testing.T) {
 	reg, sock := startRegistry(t)
-	reg.MCPTools = map[string]bool{"change_title": true, "session_spawn_new": true}
+	reg.MCPTools = map[string]bool{"change_title": true, "session_list": true}
 	reg.RoleMCPTools = map[string]bool{"change_title": true}
 	var got []string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -330,11 +330,11 @@ func TestRoleMCPTools(t *testing.T) {
 	defer plain.Close()
 	role, _ := Register(sock, Registration{Key: "kr", ID: "SR", Pod: "hl-u-r", Project: "p1"})
 	defer role.Close()
-	if out := call(plain, "kp", "session_spawn_new"); strings.Contains(out, "not permitted") {
+	if out := call(plain, "kp", "session_list"); strings.Contains(out, "not permitted") {
 		t.Fatalf("a session without a role: %s", out)
 	}
-	if out := call(role, "kr", "session_spawn_new"); !strings.Contains(out, "not permitted") {
-		t.Fatalf("a session with a role called session_spawn_new: %s", out)
+	if out := call(role, "kr", "session_list"); !strings.Contains(out, "not permitted") {
+		t.Fatalf("a session with a role called session_list: %s", out)
 	}
 	if out := call(role, "kr", "change_title"); strings.Contains(out, "not permitted") {
 		t.Fatalf("a session with a role cannot change its title: %s", out)
@@ -405,6 +405,35 @@ func TestHookWithoutFunnel(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != 200 || strings.TrimSpace(string(b)) != "{}" {
 			t.Fatalf("%s: %d %q", ev, resp.StatusCode, b)
+		}
+	}
+}
+
+// Question 69: the proxy asks the service whether a session had a role, also after the session ended.
+func TestFunnelSessionRole(t *testing.T) {
+	e := newFunnelEnv(t)
+	impl := e.register("S-impl", funnel.RoleImplementer)
+	plain := e.register("S-plain", "")
+	defer plain.Close()
+	impl.Close()
+	if e.reg.SessionRole == nil {
+		t.Fatal("Attach did not set SessionRole")
+	}
+	ctx := context.Background()
+	for id, want := range map[string]string{"S-impl": funnel.RoleImplementer, "S-im": funnel.RoleImplementer, "S-plain": ""} {
+		got, err := e.reg.SessionRole(ctx, id)
+		if err != nil || got != want {
+			t.Errorf("SessionRole(%q) = %q, %v; want %q", id, got, err, want)
+		}
+	}
+	// Question 80: the proxy asks whether a workspace is a project (a spawn there is refused).
+	if e.reg.IsProject == nil {
+		t.Fatal("Attach did not set IsProject")
+	}
+	for ws, want := range map[string]bool{"p1": true, "other": false} {
+		got, err := e.reg.IsProject(ctx, ws)
+		if err != nil || got != want {
+			t.Errorf("IsProject(%q) = %v, %v; want %v", ws, got, err, want)
 		}
 	}
 }

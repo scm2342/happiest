@@ -89,15 +89,16 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
      in `buildWorkspaces`, one full check of magrathea (time and CPU hours).
   3. After one month: questions 46 and 47, and again 48 (all builds out of gVisor).
 
-- Planned 2026-12-05 (questions 38 and 69): the MCP tools of Happier (02, "MCP").
-  - The proxy gets a table of the tools of the pinned Happier, with a class and a check for each tool. It refuses a
+- Built 2026-12-06 (questions 38, 69 and 80): the MCP tools of Happier (02, "MCP"). Tested in the unit tests and
+  in the VM test `k3s`; not on dc1.
+  - The proxy has a table of the tools of the pinned Happier, with a class and a check for each tool. It refuses a
     tool that is not in the table.
   - The proxy removes the environment variables of the caller from a call that starts a session or an agent, and
-    permits only a backend on a list of the manifest.
-  - A session without a role then gets all tools of the table (`mcpAllowTools = null`).
-  - A test compares the table with `tools/list` of the pinned Happier: a new tool of Happier fails the check.
-  - Change the README and the VM test `k3s` with it. The list for sessions with a role comes with step F2 of
-    phase 3.
+    permits only a backend on a list of the manifest (`mcpSpawnBackends`). No spawn into a project of the work
+    funnel (question 80).
+  - A session without a role gets all tools of the table (`mcpAllowTools = null`, the new default).
+  - The check `mcp-tool-table` compares the table with the tools of the pinned Happier: a new tool of Happier fails
+    the check.
 - Built 2026-12-05 in the VM test `k3s`, not on dc1 (questions 77 to 79, ADR-0019): provisioning at the first portal
   login, for the instance `happiest-next` (02, "Provisioning at the first login"). The portal of `happiest-next`, the
   provisioner, the template from `mkK3sManifest`, the admission policy of the provisioner. VM test `k3s`: a forged or
@@ -147,8 +148,8 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
     makes one release task; `complete` with a result sets `released`; a new integration sets `active` again.
   - Accept: a session with the role `spec` cannot change the order of the work; its change is a proposal.
 - F2 (M2): the service in the cluster. Built 2026-12-05 and tested in the VM test `k3s` (with a stub agent), not on
-  dc1. Not built here: the full table of the tools of Happier (phase 2, question 69); with the default lists a
-  session cannot call the tools that start or control a session.
+  dc1. The table of the tools of Happier (phase 2, question 69) is built since 2026-12-06. With the default list
+  `mcpRoleTools`, a session with a role cannot call the tools that start or control a session.
   - The MCP server; the routes `/funnel/mcp` and `/funnel/hook` of the proxy; the two sockets of the service.
   - The role from the launcher. The container `funnel` and its PVC in the manifest. The `may` lists.
   - The proxy tells the service about each registration; the service gets the list again after a restart.

@@ -206,34 +206,35 @@ Happier gives its own MCP server as a stdio command: `node …/happyMcpStdioBrid
 This command is in the daemon image only. Thus the launcher replaces this server with an HTTP server with the URL of
 the proxy route. Other stdio MCP servers stay as they are and run in the session pod.
 
-The proxy permits only the MCP tools of a list (manifest option `mcpAllowTools`, default `change_title`; built on
-2026-12-03). The user decided on 2026-12-05 (questions 38 and 69), not built yet:
+The proxy permits only the MCP tools of its table, with a check for each tool (questions 38 and 69; built on
+2026-12-06, `internal/proxy/mcptools.go`; before: the list `change_title`, 2026-12-03):
 
-- The proxy has a table of the MCP tools of the pinned Happier. Each tool has a class and a check:
+- The table has each built-in MCP tool of the pinned Happier (0.2.24: 65 tools; which of them Happier shows
+  depends on the action settings of the account). Each tool has a class, and the class gives the check:
 
-  | Class | Examples | Check of the proxy |
-  |-------|----------|--------------------|
-  | Only the own session | `change_title`, `session_status_get` without a target | None |
-  | Reads another session | `session_transcript_get`, `session_list` | The target is not a session with a role |
-  | Starts a session or an agent | `session_spawn_new`, `execution_run_start`, `review_start`, `subagents_delegate_start` | Exactly one target field, and its backend is on the list `mcpSpawnBackends` of the manifest (no backend of a role); the proxy removes the environment variables, the profile and the runtime fields of the caller |
-  | Controls another session | `session_message_send`, `session_permission_respond`, `session_user_action_answer`, `session_stop`, `session_permission_mode_set` | A full session ID as the target, and the target never had a role (the proxy asks `happiest-funnel`); no prefix, no tag |
-  | Runs an action | `action_execute`, `execution_run_action` | The action has the same checks as its tool; until this is built, refused |
-  | Changes the default target | `session_target_primary_set`, `session_target_tracked_set` | Refused |
+  | Class | Tools (examples) | Check of the proxy |
+  |-------|------------------|--------------------|
+  | `none`: no other session | `change_title`, `session_list`, `memory_search`, `agents_backends_list`, `action_spec_get` | None |
+  | `read`: reads a session | `session_transcript_get`, `session_status_get`, `session_events_get`, `execution_run_get` | The target (`sessionId`; empty is the own session) is not a session with a role of the work funnel |
+  | `spawn`: starts a session or an agent | `session_spawn_new`, `execution_run_start`, `review_start`, `subagents_plan_start`, `subagents_delegate_start`, `voice_agent_start` | Each target backend is on the list `mcpSpawnBackends` (default `happiest`), as `acpBackend:<name>`, in exactly one target field: no built-in agent of Happier (it runs in the daemon pod). `session_spawn_new`: not on another machine (`machineId`, `host`), a `resume` target as for `control`. The session of a run: as for `control`. The proxy removes the fields of the caller that set the environment or the runtime: `environmentVariables`, `profileId` (a profile can have environment variables), `agentRuntimeDescriptorV1`, `terminal`, `experimentalCodexAcp`, `codexBackendMode`, the `windows…` fields. With the work funnel (question 80): no spawn into a project, no spawn without an absolute directory, and no spawn of a session that is in a project (its runs start there) |
+  | `control`: changes or sends to a session | `session_message_send`, `session_stop`, `session_permission_mode_set`, `session_permission_respond`, `session_user_action_answer`, `execution_run_send` | The target is the own session, or a session that never had a role (the registry, and the service for the sessions that ended). `session_permission_respond` and `session_user_action_answer` not for the own session |
+  | `refused` | `action_execute`, `execution_run_action` (they run any action without the check of its tool), `session_target_primary_set`, `session_target_tracked_set`, `supporter_ring_set`, `machines_localHistory_retention_set`, `…_keep`, `…_letGo` | Refused |
 
-- A tool that is not in the table is refused. A test compares the table with `tools/list` of the pinned Happier:
-  an update of Happier with a new tool fails the check until the tool has a class.
+- A target that is a prefix of the ID of a session with a role is refused too. When the service does not answer,
+  the proxy refuses the call (fail closed). The service answers on its session socket (`/sessions/role`,
+  `/sessions/project`).
+- A tool that is not in the table is refused. The check `mcp-tool-table` (`nix/checks.nix`) compares the table with
+  the built-in tools of the pinned Happier: an update of Happier with a new tool fails the check until the tool has
+  a class. Consequence: a tool of another MCP server on the loopback of the daemon is refused too.
 - Reason for the removal of the environment variables: the launcher reads values that it trusts from its
-  environment (the user, the role of the work funnel, the Claude token). A caller must not set them.
+  environment (the user, the ticket of the work funnel, the Claude token). A caller must not set them.
 - A session without a role of the work funnel (06) gets all tools of the table by default (`mcpAllowTools = null`).
-  The limit for the directory of a new session is then the account setting `sessionAgentSpawnPolicyV1` of Happier.
-- A session with a role gets a short list by default (a second option, default `change_title`).
-- Both lists are settings of the manifest.
-
-Other tools of the MCP server of Happier reach outside the session: start a session in any directory, send a
-prompt to another session, read another session, start runs on the daemon (found in Happier 0.2.24 on 2026-12-03).
-The proxy answers the call of another tool with a tool error, and removes the other tools from the answer to
-`tools/list` (JSON and SSE). A batch with a refused call gets HTTP 403. The metric
-`happiest_mcp_requests_total{result="refused_tool"}` counts the refusals.
+  The limit for the directory of a new session is then also the account setting `sessionAgentSpawnPolicyV1` of
+  Happier. A list in `mcpAllowTools` permits only these tools of the table; the checks stay.
+- A session with a role gets a short list by default (`mcpRoleTools`, default `change_title`), with the same checks.
+- The proxy answers the call of another tool with a tool error (the reason in the text), and removes the other
+  tools from the answer to `tools/list` (JSON and SSE). A batch with a refused call gets HTTP 403. The metric
+  `happiest_mcp_requests_total{result="refused_tool"}` counts the refusals.
 
 ## Storage
 

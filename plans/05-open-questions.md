@@ -506,6 +506,7 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Open: 46 and 47 (afte
     - C. Back to the short list of question 38, option A. Risk: the agent features of Happier do not work.
     Recommendation: A.
     **Decision (user, 2026-12-05):** A. Rejected: the role by a ticket (more steps), the short list.
+    Built 2026-12-06 (02, "MCP"), with the rule of question 80: the proxy refuses a spawn into a project.
 70. ~~**Which permission mode has a session that the dispatcher starts?**~~ (06, "The dispatcher")
     A session without the user waits at its first permission request (a command, a change of a file, a tool) and
     holds its task.
