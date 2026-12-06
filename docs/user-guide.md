@@ -23,6 +23,7 @@ Happier app can be slightly different from this guide.
   and the agent takes the next one. You answer questions when you have time. Section [The work
   funnel](#the-work-funnel) explains it; `research/work-funnel.pdf` in the repository explains it with pictures.
 - Normal sessions without a role work too, as one Claude Code session in a sandbox.
+- Section [How to use it](#how-to-use-it) has short stories from the daily work.
 
 ## Overview
 
@@ -270,6 +271,130 @@ happiest-funnel config set roles.implementer.max_sessions 2
    `happiest/integration`. When a release is complete (all its tasks done, the full check passed), you get one task:
    put the named commit onto `main`, make the tag, push, then complete the task with the tag. Run your own check
    before the push: the result of the check is a report of an agent.
+
+## How to use it
+
+Short stories from the daily work. Commands with `happiest-funnel` run in the terminal of your machine (Happier app:
+the machine → terminal), with `HAPPIEST_FUNNEL_PROJECT` set (section [Set up a project](#set-up-a-project-once)).
+Most of it your `inbox` session can do too: tell it in your own words. Only the terminal can change the
+configuration and pause the agents.
+
+### "I want a small change, without the work funnel"
+
+1. Start a session with the backend **happiest** in a workspace that is not a project (`happiest-workspace new
+   scratch` makes one), or in a project if you want the agent to see the tasks.
+2. Tell the agent what you want, for example "fix the typo in the README of `git@github.com:me/app.git`".
+3. The agent clones, changes, commits and pushes a branch `happiest/…`. Open the pull request in the web interface of
+   the host and merge it there.
+
+### "I want agents to build a feature"
+
+1. Start a session with the backend **happiest** in the project (`/workspaces/<project>`): your `inbox` session.
+2. Describe the feature as you would to a colleague: the goal, the limits, how you will know that it works. The
+   session asks its questions, writes the plan, and makes a release with tasks. Each task has acceptance criteria.
+3. Read the plan (the Happier app shows the files). Ask for changes until you agree.
+4. Say "make the release active", or run `happiest-funnel update R-0001 state=active`.
+5. Close the app. The dispatcher starts an `implementer` session for the first ready task, and a `verifier` session
+   when a task is in review.
+
+### "An agent has a question, and I am on the train"
+
+1. Your phone shows a notification: a question blocks a task.
+2. Open your `inbox` session in the Happier app and ask "what is open?". It shows each question with its options and
+   the recommendation of the agent.
+3. Answer in your own words, also several at once: "Q-0004: take the recommendation. Q-0005: no, keep the old API".
+4. The parked task is ready again; the dispatcher gives it back to the session that asked, or to a new one.
+
+A question that does not block does not send a notification. The agent works on with its recommendation, and the
+question waits in the inbox. If your answer is different, the verifier is told, or a new task fixes it.
+
+### "I want to see what happened"
+
+- `happiest-funnel roadmap`: each release with its tasks by state, the open questions, your own tasks.
+- `happiest-funnel list --state done` and `happiest-funnel show T-0012`: what a task was, who did it, its commit.
+- In the Happier app: each session of the dispatcher is a normal session. Read what the agent did, and see the
+  changed files.
+- Ask your `inbox` session: "summarize what was done since this morning", or "show me the commits on
+  `happiest/integration`".
+
+### "I want a different order"
+
+- **One task first:** `happiest-funnel update T-0007 priority=10` (higher is earlier), or tell your `inbox` session
+  "do T-0007 first".
+- **A task into a later release:** `happiest-funnel update T-0007 release=R-0002`.
+- **A task is not wanted any more:** `happiest-funnel cancel T-0007 "<reason>"`. This works for a task that is in
+  draft, ready, or parked on a question; not for a task that an agent works on.
+- **A new idea in between:** tell your `inbox` session; it makes a task in draft. It goes into the queue only when it
+  is marked ready.
+- A release cannot go back from active to planned. To stop its work for a time, pause the agents (below).
+
+### "There is a test that only I can do"
+
+Some tasks have the role `human`, for example "test release 0.38 on a phone". They are in your inbox and in the
+roadmap; no agent takes them. Do the test, then record the result:
+
+```sh
+happiest-funnel complete T-0012 "passed on Pixel 8, release 0.38"
+```
+
+A release is complete only when its tasks of the role `human` are done.
+
+### "I want to make a release"
+
+1. When all tasks of a release are done and the full check passed, the roadmap shows the release as `complete`, and
+   you get one task: "release 0.38", with a commit ID.
+2. On your laptop: fetch, run your own check on that commit (the check of the agent is a report, not a proof), put
+   the commit onto `main`, make the tag, push.
+3. Record the tag: `happiest-funnel complete T-0031 v0.38.0`. The release is `released`. The tasks that each release
+   needs after the tag (for example a new upgrade test) are made for the next release.
+
+You can leave the release task open for as long as you want; the agents work on the next active release in the
+meantime only if it has another branch.
+
+### "I want the agents to stop"
+
+```sh
+happiest-funnel pause             # spec, implementer and verifier; or name roles: pause implementer
+```
+
+No role gets a new task, and the dispatcher starts no new session. A session that works on a task finishes it. To
+stop at once, also stop the sessions in the Happier app; their tasks stay on their branches and go back to the queue
+after about 15 minutes. To go on: `happiest-funnel resume`.
+
+### "Nothing happens"
+
+Check in this order:
+
+1. `happiest-funnel roadmap`: is a release active, and does it have ready tasks? Tasks in draft do not count.
+2. `happiest-funnel inbox`: does a question block the tasks? Answer it.
+3. `happiest-funnel config get`: is a role paused (`"paused": true`)?
+4. A notification "a role stopped": the dispatcher could not start a session two times (often: the Claude token is
+   missing or old). It tries again after one hour. Check step 4 and step 7 of this guide.
+5. A limit of model requests for the day: the work goes on after 00:00 UTC.
+6. If all this is fine: tell the admin, who can read the log of the dispatcher.
+
+### "I want to work on my laptop at the same time"
+
+- Sync the workspace with your laptop (section [Sync a workspace with your
+  laptop](#sync-a-workspace-with-your-laptop)): you see the files of the agents in your IDE.
+- Do not edit a file that an agent works on. Make your own change on your own branch, or as a task.
+- Commits move with git: fetch the `happiest/…` branches on the laptop.
+
+### "I want a second project"
+
+```sh
+happiest-workspace new other
+happiest-funnel init other
+```
+
+Each project has its own queue, releases and configuration. Give `--project other` to the commands, or set
+`HAPPIEST_FUNNEL_PROJECT`. Start the `inbox` session of the project in `/workspaces/other`.
+
+### "The agents need more tools"
+
+Put a `.envrc` (for example with a Nix flake) into the repository (section [Project
+tools](#project-tools-envrc-and-flakenix)). Each session of the project gets the tools. Tell the agents the checks in
+the configuration of the project: `happiest-funnel config get checks`.
 
 ## Git
 
