@@ -301,6 +301,18 @@ let
     echo "this .envrc fails" >&2
     exit 3
   '';
+  # Spike F0-5 (subtest "worktrees"): the .envrc of a repository with task worktrees. Each checkout gets its name in a
+  # variable, its own tool link (a GC root) and a marker below its root, as the devshell of Magrathea makes the link
+  # third_party/nebula and its caches below PRJ_ROOT.
+  wtEnvrc = pkgs.writeText "wt-envrc" ''
+    export HAPPIEST_WT="$(basename "$PWD")"
+    # The same value in each checkout (as CGO_ENABLED=0 of Magrathea): it must stay after a change of the checkout.
+    export HAPPIEST_SAME=same
+    nix build --out-link .direnv/envtool --impure --file ./tool.nix
+    PATH_add "$PWD/.direnv/envtool/bin"
+    mkdir -p .cache
+    echo "$PWD" > .cache/loaded-by
+  '';
 
   # gVisor as a containerd runtime of k3s, as ~/nixos-config modules/nixos/gvisor.nix does it on dc1.
   runscConfig = pkgs.writeText "runsc.toml" ''
@@ -972,6 +984,56 @@ pkgs.testers.runNixOSTest {
         check(env_state(pod) == "none", "a workspace without .envrc gets nothing (question 34)")
         machine.succeed("${daemon} sh -c 'kill -TERM $(cat /tmp/env0.pid)'")
         gone("happiest.dev/session=env0", 30)
+
+    # Spike F0-5 (plan 06, "Code"; plans/spikes/worktree-env.md): one session does two tasks in sequence, each in its
+    # own git worktree. For each task it changes into the worktree and runs happiest-env-load there; each Bash command
+    # of Claude then runs the file of CLAUDE_ENV_FILE first (in_session does the same).
+    with subtest("worktrees"):
+        g = "git -c user.name=t -c user.email=t@t"
+        machine.succeed("${daemon} mkdir -p /workspaces/wt")
+        machine.succeed("${daemonIn} sh -c 'cat > /workspaces/wt/.envrc' < ${wtEnvrc}")
+        machine.succeed("${daemonIn} sh -c 'cat > /workspaces/wt/tool.nix' < ${toolNix}")
+        machine.succeed("${daemon} sh -c " + shlex.quote(
+            f"cd /workspaces/wt && git init -q -b main && printf '.direnv/\\n.cache/\\n' > .gitignore"
+            f" && git add . && {g} commit -qm init && echo .worktrees/ >> .git/info/exclude"
+            " && git worktree add -q -b happiest/T-0001 .worktrees/T-0001 main"
+            " && git worktree add -q -b happiest/T-0002 .worktrees/T-0002 main"))
+        start_held("wt", "/workspaces/wt")
+        pod = pods("happiest.dev/session=wt")[0]["metadata"]["name"]
+        check(env_state(pod) == "ready", "worktrees: the start directory (the main checkout) has its environment")
+        wt = "/workspaces/wt/.worktrees"
+        # A command of Claude has the environment of acp-bridge: the session entry exports NIX_REMOTE (the builder) before
+        # it starts acp-bridge. A shell of kubectl exec does not have it.
+        nr = "export NIX_REMOTE=unix:///tmp/nix/daemon.sock; "
+        for task in ("T-0001", "T-0002"):
+            rc, out = in_session(pod, nr + f'. "$CLAUDE_ENV_FILE"; cd {wt}/{task} && time happiest-env-load; cat /tmp/happiest-env/log')
+            print(out)
+            check(rc == 0 and env_state(pod) == "ready", f"worktrees: happiest-env-load in {task} (from the shell of the task before)")
+            rc, out = in_session(pod, nr + f'. "$CLAUDE_ENV_FILE"; cd {wt}/{task} && echo "$HAPPIEST_WT $HAPPIEST_SAME"; envtool; command -v envtool;'
+                                 ' cat .cache/loaded-by; echo "$PATH"')
+            lines = out.split("\n")
+            print(out)
+            check(rc == 0 and lines[0] == f"{task} same" and lines[1] == "tool-ok" and lines[2] == f"{wt}/{task}/.direnv/envtool/bin/envtool"
+                  and lines[3] == f"{wt}/{task}", f"worktrees: the next command of Claude has the environment of {task}")
+            if task == "T-0002":
+                check("T-0001" not in lines[4] and "/workspaces/wt/.direnv" not in lines[4],
+                      f"worktrees: the environment of the task before is unloaded: {lines[4]}")
+            rc, out = in_session(pod, f"cd {wt}/{task} && echo {task} > work.txt && git add work.txt && {g} commit -qm {task}"
+                                 " && git log --oneline -1 && git branch --show-current")
+            check(rc == 0 and out.strip().endswith(f"happiest/{task}"), f"worktrees: a commit in {task} from the session pod: {out.strip()!r}")
+        rc, out = in_session(pod, "readlink -f /workspaces/wt/.direnv/envtool /workspaces/wt/.worktrees/T-0001/.direnv/envtool"
+                             " /workspaces/wt/.worktrees/T-0002/.direnv/envtool")
+        check(rc == 0 and len([p for p in out.split() if p.startswith("/nix/store/")]) == 3,
+              f"worktrees: each checkout has its own tool link: {out.split()}")
+        roots = machine.succeed("kubectl -n ${ns} exec deploy/happiest-nix-${user} -c nix -- sh -c"
+                                " 'for r in /nix/var/nix/gcroots/auto/*; do readlink $r; done'").split()
+        print(roots)
+        check(all(any(r == f"{wt}/{t}/.direnv/envtool" for r in roots) for t in ("T-0001", "T-0002")),
+              f"worktrees: the builder has a GC root in each worktree: {roots}")
+        rc, out = in_session(pod, "cd /workspaces/wt && git worktree remove .worktrees/T-0001 && git worktree list")
+        check(rc == 0 and "T-0001" not in out, f"worktrees: the session removes the worktree of a done task: {out.strip()!r}")
+        machine.succeed("${daemon} sh -c 'kill -TERM $(cat /tmp/wt.pid)'")
+        gone("happiest.dev/session=wt", 30)
 
     # Git through happiest-proxy (plan 02, "Git"; questions 35 to 37): the token from a saved secret goes to the proxy,
     # the session pod has only git configuration, and the push filter permits only refs/heads/happiest/.

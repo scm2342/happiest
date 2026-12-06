@@ -649,7 +649,10 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
 - **Environment.** The session loads the environment once, for its start directory (02, "Environments"). A task in
   a worktree needs the environment of the worktree: the devshell of Magrathea makes links and caches below its
   project root (07, gap 7). Thus, for each task, the session changes into the worktree and runs
-  `happiest-env-load` there. Each worktree then has its own caches. To check: spike F0-5.
+  `happiest-env-load` there. Each worktree then has its own caches and GC roots. Spike F0-5 (spikes,
+  `worktree-env.md`) passed after a fix of `happiest-env-load` (an earlier load made `env.sh` incomplete). Open for
+  F6: the path `.worktrees/<task ID>` makes a socket path of a Magrathea test too long (104 bytes); the first load of
+  a new `flake.lock` can take more than the 2 minutes of the Bash tool.
 - A session pod mounts its workspace. Thus all sessions of one project see all worktrees and the one `.git`
   directory. The design does not isolate the implementer from the verifier. A session can move each branch. The
   verifier is a check of quality, not a security boundary. The user accepted this (question 52).
@@ -824,7 +827,7 @@ Each has a spike in 04 (phase 3), or a check in a step.
 | The same commands operate in the container `dispatcher` on dc1, and the push reaches the phone | Step F3, on dc1 |
 | An empty literal value is valid in a backend entry | Step F2 |
 | Happier shows a turn that the Stop hook continues in a usable way: the abort, a message of the user during the turn, the files of a worktree | F0-4 |
-| One session can change into a worktree and load its environment for each task; `go test` of Magrathea passes there | F0-5 |
+| One session can change into a worktree and load its environment for each task; `go test` of Magrathea passes there | F0-5, 2026-12-06: yes, after the fix of `happiest-env-load`; one test of Magrathea fails in a worktree (the length of a socket path) |
 | Claude Code operates with a placeholder for an API key | Step F2b |
 
 ## Risks

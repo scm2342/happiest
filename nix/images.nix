@@ -121,74 +121,8 @@
         min-free = ${toString (5 * 1024 * 1024 * 1024)}
         max-free = ${toString (20 * 1024 * 1024 * 1024)}
       '';
-      direnvConf = pkgs.runCommand "happiest-direnv" { } ''
-        mkdir -p $out/etc/happiest/direnv/lib
-        cat > $out/etc/happiest/direnv/direnv.toml <<'EOT'
-        [global]
-        warn_timeout = "0s"
-        hide_env_diff = true
-        load_dotenv = false
-        # The check of direnv protects a laptop from a foreign repository. In the sandbox the agent can run all code.
-        [whitelist]
-        prefix = [ "/workspaces" ]
-        EOT
-        echo 'source ${nixDirenv}/share/nix-direnv/direnvrc' > $out/etc/happiest/direnv/lib/nix-direnv.sh
-        cat > $out/etc/happiest/claude-env.sh <<'EOT'
-        if [ -r ${envDir}/env.sh ]; then
-          . ${envDir}/env.sh
-        elif [ -e ${envDir}/building ]; then
-          echo "happiest: the environment of .envrc is still loading (log: ${envDir}/log). Its tools are missing until then." >&2
-        elif [ -e ${envDir}/failed ]; then
-          echo "happiest: the environment of .envrc failed (log: ${envDir}/log). Fix .envrc, then run happiest-env-load." >&2
-        fi
-        EOT
-      '';
-      # No runtimeInputs: they would change PATH, and direnv would put that PATH into the environment of Claude.
-      envLoad = pkgs.writeShellApplication {
-        name = "happiest-env-load";
-        text = ''
-          out=${envDir}
-          mkdir -p "$out"
-          rm -f "$out/env.sh" "$out/env.tmp" "$out/ready" "$out/failed" "$out/none" "$out/log"
-          dir=$(pwd)
-          rc=""
-          case "$dir" in
-            /workspaces | /workspaces/*)
-              d=$dir
-              while :; do
-                if [ -f "$d/.envrc" ]; then rc=$d/.envrc; break; fi
-                if [ "$d" = /workspaces ]; then break; fi
-                d=$(dirname "$d")
-              done
-              ;;
-          esac
-          if [ -z "$rc" ]; then
-            touch "$out/none"
-            exit 0
-          fi
-          touch "$out/building"
-          echo "happiest: loading $rc" > "$out/log"
-          # The NetworkPolicy admits a new pod after some seconds (as for the proxy, refer to acp-bridge): wait until
-          # the builder answers.
-          if [ -n "''${NIX_REMOTE:-}" ]; then
-            for i in $(seq 60); do
-              if nix store info >/dev/null 2>&1; then break; fi
-              if [ "$i" = 60 ]; then echo "happiest: the Nix builder does not answer" >> "$out/log"; fi
-              sleep 1
-            done
-          fi
-          code=0
-          timeout "''${HAPPIEST_ENV_TIMEOUT:-1800}" direnv export bash > "$out/env.tmp" 2>> "$out/log" || code=$?
-          if [ "$code" = 0 ]; then
-            mv "$out/env.tmp" "$out/env.sh"
-            touch "$out/ready"
-          else
-            echo "happiest: direnv stopped with exit code $code" >> "$out/log"
-            touch "$out/failed"
-          fi
-          rm -f "$out/building"
-        '';
-      };
+      # happiest-env-load and the configuration of direnv (nix/session-env.nix; the check env-load uses it too).
+      inherit (import ./session-env.nix { inherit pkgs nixDirenv envDir; }) direnvConf envLoad;
       # The first process of a session pod: the forwarder to the builder (when the store is mounted), the environment
       # in the background, then acp-bridge with the agent command (the arguments). The ACP start does not wait for
       # the environment: Happier waits only 60 s for `initialize`.

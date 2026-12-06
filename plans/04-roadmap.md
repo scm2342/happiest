@@ -127,7 +127,7 @@ Spikes:
 | F0-2 | The same hooks from the managed settings path in the session image (VM test `k3s` or dc1) | Done 2026-12-05 in the VM test `claude-hooks` (managed settings at `/etc/claude-code`; user and project settings cannot disable them) |
 | F0-3 | In a container of the daemon pod: the ID of a backend entry; a backend entry with a fixed environment variable reaches the launcher; `happier session create --backend acpBackend:<ID> --path … --tag … --env … --permission-mode … --prompt …`, `send`, `wait`, `notify`; such a session gets the saved secrets, and runs a command without a permission request; a message to a stopped session starts a new pod with `session/load` | Done 2026-12-05 in the VM test `happier-dispatch` (`spikes/happier-dispatch.md`): all parts operate; open for the user: the ID of a backend entry, and `session stop` before `send` to a session whose backend ended |
 | F0-4 | On dc1 (the user): how the app shows a turn that the Stop hook continues; the abort; a message during the turn; the files of a worktree | Open |
-| F0-5 | One session, two worktrees of Magrathea in sequence: `happiest-env-load` in each worktree, then `go test` | Open |
+| F0-5 | One session, two worktrees of Magrathea in sequence: `happiest-env-load` in each worktree, then `go test` | Done 2026-12-06 (spikes, `worktree-env.md`): passes after a fix of `happiest-env-load`; the check `env-load` and the subtest `worktrees` of the VM test `k3s`. For F6: the length of the worktree path (a question for the user), the timeout of the first load |
 
 Steps. F1 does not depend on the spikes. F2 (the role) and F3 need F0-3. F4 needs F0-1 and F0-2. F6 needs F0-5.
 The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 checks the same commands on dc1.

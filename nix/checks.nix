@@ -127,6 +127,62 @@
           claudeManaged = import ./claude-managed.nix { inherit pkgs; };
         };
 
+        # Spike F0-5 (plan 06, "Code"; plans/spikes/worktree-env.md): one session loads the environment of a worktree
+        # for each task. As Claude Code does, each command starts from the environment of the pod and loads env.sh
+        # first; happiest-env-load runs from such a command. The environment of each checkout must be complete, also
+        # the variables that have the same value in the checkout before (CGO_ENABLED=0 of Magrathea).
+        env-load =
+          let
+            ws = "/build/ws";
+            env = "/build/env";
+            se = import ./session-env.nix {
+              inherit pkgs;
+              nixDirenv = pkgs.nix-direnv;
+              envDir = env;
+              workspaces = ws;
+            };
+          in
+          pkgs.runCommand "env-load"
+            {
+              nativeBuildInputs = [ pkgs.direnv ];
+            }
+            ''
+              set -u
+              base="HOME=/build/home PATH=${se.envLoad}/bin:${pkgs.direnv}/bin:${pkgs.coreutils}/bin:${pkgs.bash}/bin"
+              base="$base DIRENV_CONFIG=${se.direnvConf}/etc/happiest/direnv"
+              # claude DIR COMMAND: one Bash command of Claude in a session pod.
+              claude() {
+                env -i $base ${pkgs.bash}/bin/bash -c '. ${se.direnvConf}/etc/happiest/claude-env.sh; cd "$0" && eval "$1"' "$1" "$2"
+              }
+              mkdir -p /build/home ${ws}/p/.worktrees/T-0001 ${ws}/p/.worktrees/T-0002
+              for d in ${ws}/p ${ws}/p/.worktrees/T-0001 ${ws}/p/.worktrees/T-0002; do
+                mkdir -p "$d/bin"
+                printf '#!/bin/sh\necho %s\n' "tool-$(basename "$d")" > "$d/bin/tool"
+                chmod +x "$d/bin/tool"
+                printf 'export SAME=same\nexport WHERE=%s\nPATH_add bin\n' "$(basename "$d")" > "$d/.envrc"
+              done
+              fail=0
+              # The session entry: the start directory, from the environment of the pod.
+              claude ${ws}/p 'happiest-env-load'
+              for d in p p/.worktrees/T-0001 p/.worktrees/T-0002 p; do
+                n=$(basename "$d")
+                claude "${ws}/$d" 'happiest-env-load'
+                cat ${env}/log
+                got=$(claude "${ws}/$d" 'echo "$SAME $WHERE $(tool)"; echo "$PATH"')
+                echo "$d: $got"
+                if [ "$(echo "$got" | head -1)" != "same $n tool-$n" ]; then
+                  echo "FAIL $d: the environment is not complete: $(echo "$got" | head -1)"
+                  fail=1
+                fi
+                if [ "$(echo "$got" | tail -1 | tr ':' '\n' | grep '^${ws}')" != "${ws}/$d/bin" ]; then
+                  echo "FAIL $d: PATH must have the bin directory of this checkout only: $(echo "$got" | tail -1)"
+                  fail=1
+                fi
+              done
+              [ "$fail" = 0 ]
+              touch $out
+            '';
+
         # The build gate (plan 02, "Build gate"; plan 04, phase 2): k3s and a build machine outside the cluster.
         build-gate =
           let
