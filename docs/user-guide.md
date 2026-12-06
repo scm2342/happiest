@@ -35,7 +35,7 @@ Happier app can be slightly different from this guide.
 | 4 | Save the token in Happier | Happier app | the saved secret exists |
 | 5 | Log in to the portal: your daemon is made | Browser | the portal shows your daemon |
 | 6 | Approve your daemon | Portal and Happier | the portal says "Your daemon is logged in" |
-| 7 | Add the backends | Happier app | the five backends exist |
+| 7 | Check the backend `happiest` (your daemon makes it) | Happier app | the backend exists |
 | 8 | Start your first session | Happier app | |
 | 9 | Check that it works | Portal | |
 
@@ -108,10 +108,11 @@ The phone app and the web app have the same screens.
 1. In the Happier app, open **Settings** → **Features** and switch on **AI Profiles**. Without it, the app does
    not show **Secrets**.
 2. Go back to **Settings**. Under **Profile & Account**, open **Secrets**.
-3. Add a secret. Name: `Claude setup token`. Value: the token from step 3.
+3. Add a secret. Name: exactly `HAPPIEST_CLAUDE_TOKEN`. Value: the token from step 3.
 4. Save.
 
-Alternative: in step 7, when you select **Saved secret** for the variable, the picker can also add a new secret.
+The name matters: your daemon binds each saved secret whose name begins with `HAPPIEST_` to the backend `happiest`
+(step 7). Name your git tokens the same way later: `HAPPIEST_GIT_TOKEN_<HOST>` (section [Git](#git)).
 
 ## Step 5: Log in to the portal
 
@@ -145,41 +146,35 @@ Important:
 - **Do not give these links to another person.** The first account that approves gets your daemon.
 - The links are valid for about 14 minutes. If they are too old, reload the portal: it shows new links.
 
-## Step 7: Add the backends
+## Step 7: Check the backend `happiest`
 
-> **Skip:** if the five backends below exist and have your saved secret, go to step 8.
+> **Skip:** if the Happier app shows the backend **happiest** with your secret, go to step 8.
 
-A backend tells Happier how to start a session on dc1. You add five: one for normal sessions, and one for each role
-of the work funnel. They are stored in your account, thus you do this only once.
+A backend tells Happier how to start a session on dc1. You need one: **happiest**. Your daemon makes it in your
+account after step 6, and binds your saved secrets `HAPPIEST_*` to it. It checks again every five minutes, thus a
+secret that you save later is bound too. The work funnel needs no more backends: it gives each session its role
+itself.
 
-In the Happier app, open **Settings** → **AI backends** (or "ACP backends") → **Add ACP backend**, once for each
-row:
+1. In the Happier app, open **Settings** → **AI backends** (or "ACP backends"). Wait up to five minutes after step 6.
+2. The list has **happiest (Claude Code on dc1)**. Open it: the environment has `HAPPIEST_CLAUDE_TOKEN` = your saved
+   secret.
 
-| ID and name | Title | `HAPPIEST_FUNNEL_ROLE` |
-|-------------|-------|------------------------|
-| `happiest` | `happiest (Claude Code on dc1)` | (empty value; see below) |
-| `happiest-spec` | `funnel: spec` | `spec` |
-| `happiest-implementer` | `funnel: implementer` | `implementer` |
-| `happiest-verifier` | `funnel: verifier` | `verifier` |
-| `happiest-inbox` | `funnel: inbox` | `inbox` |
+Your daemon never changes a value that is there; it only adds what is missing.
 
-For each of the five:
+**If the backend does not appear** (for example after an update of Happier), add it yourself: **Add ACP backend**
+with
 
-1. **Command:** `/bin/happiest-launch`. **Arguments:** none. **Session resume:** on.
-2. **Environment variables:**
-   - `HAPPIEST_CLAUDE_TOKEN`: select **Saved secret** and the secret `Claude setup token` from step 4. Do not paste
-     the token as plain text.
-   - `HAPPIEST_FUNNEL_ROLE`: a plain value (not a saved secret), from the table.
-   - Optional, for git: `HAPPIEST_GIT_TOKEN_<HOST>` for each git host (section [Git](#git)). You can add them
-     later.
-3. Save.
+| Field | Value |
+|-------|-------|
+| ID and name | `happiest` |
+| Title | `happiest (Claude Code on dc1)` |
+| Command | `/bin/happiest-launch` |
+| Arguments | (none) |
+| Session resume | on |
+| Environment variables | `HAPPIEST_CLAUDE_TOKEN` = **Saved secret** `HAPPIEST_CLAUDE_TOKEN`; for git also `HAPPIEST_GIT_TOKEN_<HOST>` = the saved secret of the same name |
 
-Notes:
-
-- The ID must be exactly as in the table. The work funnel starts its sessions with these IDs: Happier has no command
-  that lists the backends.
-- The backend `happiest` gets `HAPPIEST_FUNNEL_ROLE` with an empty value. Then no session can give itself a role
-  through it. If the app does not accept an empty value, leave the variable out.
+Do not paste a token as plain text. Do not add a variable `HAPPIEST_FUNNEL_TICKET` or `HAPPIEST_FUNNEL_ROLE`: the
+work funnel gives these itself.
 
 ## Step 8: Start your first session
 
@@ -215,11 +210,15 @@ task. Until then, a session can stop at the end of a turn; the dispatcher sends 
 
 | Role | What it does | Who starts it |
 |------|--------------|---------------|
-| `spec` | Turns what you want into a plan, releases and tasks with acceptance criteria; asks you the design questions | You |
+| `inbox` | The session that you talk to: it turns what you want into a plan, releases and tasks, shows the open questions and your own tasks, and records your answers | You: each session that you start in a project has this role |
+| `spec` | Does planning tasks of the queue (a plan to write, a spike to document) | The dispatcher |
 | `implementer` | Takes the next ready task, writes the code and the tests, hands the task to review | The dispatcher |
 | `verifier` | Checks the work of an implementer against the acceptance criteria; approves or rejects it | The dispatcher |
-| `inbox` | Your counterpart: shows the open questions and your own tasks, and records your answers | You |
 | You | Decide, answer, set the order of the work, do the tasks that only a person can do (a test on a phone, a release) | |
+
+All sessions use the one backend **happiest**. The work funnel gives each session its role: the dispatcher gives its
+sessions a one-time ticket for their role, and a session that you start in the workspace of a project, without a
+ticket, is your `inbox` session. A session outside a project has no role.
 
 A question of an agent always has options and a recommendation. A question that blocks parks its task, and the agent
 takes the next one. A question that does not block lets the agent continue with its recommendation until you answer.
@@ -245,8 +244,8 @@ happiest-funnel config set roles.implementer.max_sessions 2
 
 ### Daily use
 
-1. **Say what you want.** Start a session with the backend `funnel: spec` on your machine, in `/workspaces/<name>`.
-   Describe the feature. The session writes the plan and makes a release and tasks.
+1. **Say what you want.** Start a session with the backend **happiest** on your machine, in `/workspaces/<name>`. It
+   is your `inbox` session. Describe the feature. The session writes the plan and makes a release and tasks.
 2. **Make the release active.** Only you set the order of the work:
 
    ```sh
@@ -254,12 +253,12 @@ happiest-funnel config set roles.implementer.max_sessions 2
    happiest-funnel update R-0001 state=active
    ```
 
-   Or tell a session with the backend `funnel: inbox` to do it.
+   Or tell your `inbox` session to do it.
 3. **Let it run.** The dispatcher starts the sessions of the roles `implementer` and `verifier` itself. You see them
    in the app and can read or stop each of them. They run without permission requests: the sandbox and the tools of
    the role are their limits.
-4. **Answer.** Your phone tells you about a new question that blocks a task. Ask a session with the backend `funnel:
-   inbox` "what is open?", or use the terminal:
+4. **Answer.** Your phone tells you about a new question that blocks a task. Ask your `inbox` session "what is open?",
+   or use the terminal:
 
    ```sh
    happiest-funnel inbox
@@ -287,10 +286,11 @@ token.
      **write_repository**.
    - **Gitea (if the admin added it):** an access token with repository read and write.
    For read-only use (clone, pull), give read permissions only; a push then fails at the host.
-2. Save it as a saved secret in Happier (as in step 4), for example `GitHub token`.
-3. In the backend **happiest** and in the four backends of the roles (step 7), add a variable: name
-   `HAPPIEST_GIT_TOKEN_<HOST>` (for example `HAPPIEST_GIT_TOKEN_GITHUB`, `HAPPIEST_GIT_TOKEN_GITLAB`; the admin tells
-   you the names), value **Saved secret** and your secret. The value is the token alone; for Gitea it is `user:token`.
+2. Save it as a saved secret in Happier (as in step 4) with the name `HAPPIEST_GIT_TOKEN_<HOST>`, for example
+   `HAPPIEST_GIT_TOKEN_GITHUB` or `HAPPIEST_GIT_TOKEN_GITLAB` (the admin tells you the host names). The value is the
+   token alone; for Gitea it is `user:token`.
+3. Your daemon binds it to the backend **happiest** within five minutes (step 7). If you made the backend yourself,
+   add the variable of the same name there, value **Saved secret**.
 4. Optional plain variables: `HAPPIEST_GIT_NAME` and `HAPPIEST_GIT_EMAIL`, the author of the commits of the agent.
    Without them the author is `<your name>` and `<your name>@happiest`.
 5. Start a **new** session. A running session keeps the variables it started with.
@@ -484,9 +484,10 @@ Notes:
 | Portal: "The daemon does not answer" or "Try again in a minute" | Wait one minute and reload. If it stays, tell the admin. |
 | The approval link does not work | The link is too old. Reload the portal and use the new link. |
 | Error page before the Keycloak login, or "not logged in" after it | A problem of the setup on dc1. Tell the admin. |
-| The dispatcher starts no session | The release is not active (`happiest-funnel roadmap`), no task is ready, or the IDs of the backends of the roles are not as in step 7. |
-| A session with a role has no tools of the work funnel | The backend has no `HAPPIEST_FUNNEL_ROLE`. |
-| git: "no token for …" | Add the variable `HAPPIEST_GIT_TOKEN_<HOST>` to the backends (step 7), then start a new session. |
+| The backend **happiest** does not appear | Wait five minutes after the approval. Then add it yourself (step 7). The admin can read why: `kubectl -n happiest-next-<your name> logs deploy/happier-daemon-<your name> -c daemon \| grep happiest-backend`. |
+| The dispatcher starts no session | The release is not active (`happiest-funnel roadmap`), no task is ready, or the backend is not named `happiest`. |
+| A session in a project has no tools of the work funnel | The workspace is not a project (`happiest-funnel init`), or the service did not answer at the start of the session: start a new session. |
+| git: "no token for …" | Save the token as `HAPPIEST_GIT_TOKEN_<HOST>` (section [Git](#git)), wait five minutes, then start a new session. |
 | git: "push refused for refs/heads/main" | The agent may push only to `happiest/…` branches. |
 | git: "Authentication failed" or "403" from the host | The token is expired or has not enough permissions or repositories (section [Git](#git)). Change the value of the saved secret, then start a new session. |
 | `nix`: a flake input cannot be fetched | Private inputs do not work yet (section [Project tools](#project-tools-envrc-and-flakenix)). Use a public input, or vendor the code. |

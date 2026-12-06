@@ -73,8 +73,8 @@ Only a fallback, when the portal does not work: `happiest setup --user <user>` c
 (the Happier login, a Claude token as the Secret `claude-oauth-<user>`, the values of the backend). The normal
 onboarding does not need it (ADR-0014).
 
-The steps for the user, also the backends of the roles: [docs/user-guide.md](docs/user-guide.md), section "The work
-funnel".
+The steps for the user: [docs/user-guide.md](docs/user-guide.md). The daemon makes the one backend entry `happiest`
+in the Happier account itself (question 81); the work funnel gives each session its role (question 80).
 
 ## Repository
 

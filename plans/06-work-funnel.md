@@ -196,14 +196,16 @@ Step F2 (04) built these parts. The values below are the defaults of the agent.
 - **The identity.** The proxy deletes each header `X-Happiest-*` of a request and sets `X-Happiest-User`,
   `X-Happiest-Session-Id`, `X-Happiest-Role` and `X-Happiest-Project` from its registry. The service refuses a request
   without a session, without a project, or with a role that is not a role of a session (`human` is never a session).
-- **The registration.** The launcher sends the role, the project (the workspace) and the credential kind
-  (`subscription`) with the registration. The proxy refuses an unknown role, the role `human`, and the kind
-  `api-key` (step F2b). A capability probe of Happier gets no role and no session ID.
+- **The registration.** The launcher sends the project (the workspace), the ticket (if there is one) and the
+  credential kind (`subscription`) with the registration. Since questions 80 and 81 the service gives the role (the
+  section "One backend entry and the role from the service"). The proxy refuses the kind `api-key` (step F2b). A
+  capability probe of Happier gets no role and no session ID.
 - **Events of the registry.** The proxy sends each registration and each removal of a session with a session ID to
   the service. It sends the full list at its start, after each failed event, and each 30 s. Thus the service gets
   the list again after a restart of the service or of the proxy.
 - **A session without a role.** `/funnel/mcp` answers 403. `/funnel/hook/<event>` answers `{}`: no context, and
-  the stop is permitted. The launcher adds the MCP server `funnel` only for a session with a role.
+  the stop is permitted. The launcher adds the MCP server `funnel` only for a session with a role (the role is in
+  the answer of the registration).
 - **The briefs.** Each role has a short default brief in the code. A project replaces it with the file
   `config/briefs/<role>.md` in its state repository.
 - **The tools of Happier for a role.** The proxy option `--mcp-role-tool` (manifest `mcpRoleTools`, default
@@ -227,8 +229,9 @@ Step F3 (04) built the dispatcher. The values below are the defaults of the agen
   sessions of the project (registered or not, the tasks that each one holds, its tool calls), the ready tasks that a
   known session had before, the open blocking questions without a notification, and the end of a daily model
   limit.
-- **The role and the project of a session.** The proxy sends them with the event "registered" and with the full
-  list. The service keeps them in memory. After a restart, the service knows a session by the tasks that it holds.
+- **The role and the project of a session.** The service gives the role at the bind and keeps it in the state of
+  the project (questions 80 and 81, below). The proxy also sends the role and the project with the event
+  "registered" and with the full list.
 - **The order of a run**, for each project:
   1. A notification for each new blocking question. The service records it in the question (`notified`): a
      restart sends no second notification.
@@ -255,6 +258,47 @@ Step F3 (04) built the dispatcher. The values below are the defaults of the agen
 - **The end of a session.** A session that the dispatcher started, that reached `tasks_per_session` and that holds
   no task, gets `stop`. This frees its pod. The dispatcher never stops a session of the user that runs.
 - **The Happier CLI** runs with a timeout of 2 minutes for each command.
+
+## One backend entry and the role from the service (defaults of questions 80 and 81)
+
+Built on 2026-12-06. The values below are the defaults of the agent.
+
+- **Tickets.** The local operation `ticket` (and the command `happiest-funnel ticket ROLE`) gives a ticket: the role
+  (`spec`, `implementer` or `verifier`), the project, 24 random bytes in hex, valid for 5 minutes, used once. Only
+  a trusted local client (the role `human`) gets one. The tickets are only in the memory of the service: a ticket
+  that a restart loses is a failed start of the dispatcher. The command on the state directory (without the
+  service) cannot give a useful ticket.
+- **The bind.** `happiest-proxy` asks the service (`POST /sessions/bind` on the session socket: the session ID, the
+  project, the ticket) before it answers the launcher. The answer has the role; the proxy keeps it in its registry
+  and gives it to the launcher in the answer of the registration. If the service does not answer in 5 s, the session
+  has no role.
+- **The rules of the bind.**
+  - A session that has a role keeps it (a resume, also after a restart of the service). A ticket is then not used.
+  - A valid ticket of the same project gives its role.
+  - A ticket that is unknown, used, expired or of another project gives no role (not `inbox`).
+  - A session in a project without a ticket gets `inbox`.
+  - A probe, a session outside a workspace, and a session in a workspace that is not a project get no role.
+- **The bound roles** are in `sessions/roles.json` of the state repository of the project (session ID to role), one
+  commit "bind" for each new binding.
+- **The bind is a part of the registration.** The service marks the session as registered at once. Else the
+  dispatcher sees, for a moment, a session with a role that is not registered, and starts a second session (found in
+  the VM test `funnel-dispatch`).
+- **`HAPPIEST_FUNNEL_ROLE`** is not read any more. The launcher logs a warning when it is set.
+- **The backend of the dispatcher** is `happiest` for each role. The key `backend_id` of a role overrides it (only
+  for a test or a special entry). The ticket gives the role.
+- **The backend entry made by the daemon** (question 81): the program `happiest-ensure-backend` (a script of Node,
+  `nix/happier/ensure-backend.mjs`, with the functions of the pinned Happier CLI). The start script of the container
+  `daemon` runs it after the Happier login, then each 5 minutes (`HAPPIEST_ENSURE_BACKEND_EVERY`). Only with
+  `HAPPIEST_ENSURE_BACKEND=1`, which the manifest sets for an instance with the work funnel: question 81 changed
+  question 20 only for this instance.
+  - A missing entry `happiest`: it makes it: the title "happiest (Claude Code on dc1)", the command
+    `/bin/happiest-launch`, no arguments, session resume on, and a binding for each saved secret whose name matches
+    `HAPPIEST_[A-Z0-9_]+`.
+  - An existing entry: it adds only the bindings of such secrets that are missing. It never changes or removes a
+    value.
+  - Another backend with the name `happiest`: it changes nothing, and logs it.
+  - Without a change, Happier writes nothing (the settings compare equal).
+  - On a failure it logs one line and the daemon starts as usual. The portal shows the values for the manual entry.
 
 ## Work items
 

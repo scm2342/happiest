@@ -501,13 +501,13 @@ option `instance`. The other parts are planned. The parts that change this docum
   ResourceQuota.
 - **Dispatcher:** it uses the Happier CLI and the Happier credential to start sessions and to send messages; a
   limit of sessions for each role; the permission mode of a role (06, "The dispatcher"; questions 55 and 70).
-- **Launcher:** it reads `HAPPIEST_FUNNEL_ROLE` from its environment, gives the role and the project (the
-  workspace) to the proxy with the registration, and adds the MCP server `funnel` to `session/new`, `session/load`
-  and `session/resume` for a session with a role. Built. Planned (question 80): the role comes from the service, not
-  from the backend entry: the launcher sends `HAPPIEST_FUNNEL_TICKET` and the project, and adds the MCP server for
-  each session in a project. Planned: the model of a role, and later the environment for the credential kind.
-- **Daemon:** after its Happier login, it makes the backend entry `happiest` in the account settings and binds the
-  saved secrets `HAPPIEST_*` (question 81). Planned.
+- **Launcher:** it gives the project (the workspace) to the proxy with the registration, and adds the MCP server
+  `funnel` to `session/new`, `session/load` and `session/resume` for a session with a role. Built. Since question 80 (built 2026-12-06): the launcher sends
+  `HAPPIEST_FUNNEL_TICKET` and the project; the proxy asks the service for the role (`/sessions/bind`) and gives it
+  to the launcher in the answer of the registration; `HAPPIEST_FUNNEL_ROLE` is ignored (06, "One backend entry and
+  the role from the service"). Planned: the model of a role, and later the environment for the credential kind.
+- **Daemon:** after its Happier login, and each 5 minutes, it makes the backend entry `happiest` in the account
+  settings and binds the saved secrets `HAPPIEST_*` (question 81; `happiest-ensure-backend`). Built 2026-12-06.
 - **Proxy:** the routes `/funnel/mcp` and `/funnel/hook/<event>` (option `--funnel-socket`); it sets the identity
   headers from the registry; it tells the service about each registration and each removal, and sends the full
   list; the list of Happier tools for a session with a role (option `--mcp-role-tool`, manifest `mcpRoleTools`).
