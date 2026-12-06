@@ -47,6 +47,9 @@ type Options struct {
 	// ClaudeToken is the setup token from a Happier saved secret (ADR-0014). It goes to the proxy with the
 	// registration, never into the sandbox.
 	ClaudeToken string
+	// NixbuildToken is the token for the build machines from a saved secret (HAPPIEST_NIXBUILD_TOKEN, question 49).
+	// As the Claude token: to the proxy (the build gate), never into the sandbox.
+	NixbuildToken string
 	// GitTokens are the git credentials from saved secrets, by host name (HAPPIEST_GIT_TOKEN_<NAME>). They go to the
 	// proxy with the registration, never into the sandbox.
 	GitTokens map[string]string
@@ -183,7 +186,7 @@ func register(o Options) (Lease, string, error) {
 		return nil, "", errors.New("launch: no registrar")
 	}
 	reg := proxy.Registration{Key: o.Session.Key(), ID: o.Session.ID, Pod: o.Session.PodName(), ClaudeToken: o.ClaudeToken,
-		GitTokens: o.GitTokens, Project: o.Project, Credential: "subscription"}
+		NixbuildToken: o.NixbuildToken, GitTokens: o.GitTokens, Project: o.Project, Credential: "subscription"}
 	if !o.Session.Probe {
 		reg.Ticket = o.Ticket
 	} else {

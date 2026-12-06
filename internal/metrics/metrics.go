@@ -66,6 +66,19 @@ func (r *Registry) Inc(name string, labels ...string) {
 	r.counters[name][r.labels(labels)]++
 }
 
+// Add adds v to a counter (for example seconds). labels as for Inc.
+func (r *Registry) Add(name string, v uint64, labels ...string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.counters[name] == nil {
+		r.counters[name] = map[string]uint64{}
+	}
+	r.counters[name][r.labels(labels)] += v
+}
+
 func (r *Registry) labels(pairs []string) string {
 	m := map[string]string{}
 	for k, v := range r.Const {

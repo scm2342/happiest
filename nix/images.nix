@@ -205,8 +205,15 @@
       };
       # The hooks of the work funnel in the managed settings of Claude Code (step F4; nix/claude-managed.nix).
       claudeManaged = import ./claude-managed.nix { inherit pkgs; };
+      # The build gate (plan 02, "Build gate"): Nix in the builder starts `ssh` for the entry of the gate; this `ssh` is
+      # happiest-nix (no key in the builder). Not in /bin: only the builder has the directory in its PATH (the manifest).
+      gateSsh = pkgs.runCommand "happiest-gate-ssh" { } ''
+        mkdir -p $out/lib/happiest-gate/bin
+        ln -s ${happiest}/bin/happiest-nix $out/lib/happiest-gate/bin/ssh
+      '';
       sessionTools = [
         happiest
+        gateSsh
         claudeManaged
         nss
         nixConf
@@ -328,6 +335,8 @@
           pkgs.gnugrep
           pkgs.procps
           pkgs.syncthing
+          # The build gate in happiest-proxy connects to the build machines with OpenSSH.
+          pkgs.openssh
         ];
         extraCommands = "mkdir -p tmp run/happiest workspaces claude-sessions home/happier";
         config = {
@@ -368,6 +377,8 @@
           pkgs.syncthing
           # The container funnel: the state repositories (plan 06).
           pkgs.git
+          # The build gate (happiest-proxy): OpenSSH to the build machines.
+          pkgs.openssh
         ];
         extraCommands = "mkdir -p tmp run/happiest workspaces claude-sessions";
         config = {

@@ -7,6 +7,7 @@
 package nixfwd
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -23,6 +24,18 @@ const MaxConns = 64
 // Serve accepts connections on l until ctx ends. For each connection it starts command with the connection as stdin
 // and stdout.
 func Serve(ctx context.Context, l net.Listener, command []string, log *slog.Logger) error {
+	return ServeWith(ctx, l, command, ServeOptions{}, log)
+}
+
+// ServeOptions are the options of ServeWith.
+type ServeOptions struct {
+	// Extra gives more arguments of the command for a connection from the IP (the build gate: the option builders
+	// for a session in a workspace on the list). nil: none.
+	Extra func(ctx context.Context, ip string) []string
+}
+
+// ServeWith is Serve with options. A connection without data (the readiness probe) starts no command.
+func ServeWith(ctx context.Context, l net.Listener, command []string, opts ServeOptions, log *slog.Logger) error {
 	if len(command) == 0 {
 		return errors.New("nixfwd: no command")
 	}
@@ -50,8 +63,20 @@ func Serve(ctx context.Context, l net.Listener, command []string, log *slog.Logg
 			defer wg.Done()
 			defer func() { <-slots }()
 			defer c.Close()
-			cmd := exec.CommandContext(ctx, command[0], command[1:]...)
-			in := &countingReader{r: c}
+			br := bufio.NewReader(c)
+			if _, err := br.Peek(1); err != nil {
+				return
+			}
+			args := command[1:]
+			if opts.Extra != nil {
+				ip := ""
+				if a, ok := c.RemoteAddr().(*net.TCPAddr); ok {
+					ip = a.IP.String()
+				}
+				args = append(append([]string{}, args...), opts.Extra(ctx, ip)...)
+			}
+			cmd := exec.CommandContext(ctx, command[0], args...)
+			in := &countingReader{r: br}
 			cmd.Stdin = in
 			cmd.Stdout = c
 			var stderr limitedBuffer

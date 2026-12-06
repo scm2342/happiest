@@ -169,6 +169,26 @@ func TestNoProxyNoStart(t *testing.T) {
 	}
 }
 
+// Question 49: the token for the build machines (HAPPIEST_NIXBUILD_TOKEN) goes to the proxy, not to the session pod.
+func TestNixbuildTokenGoesToTheProxy(t *testing.T) {
+	var reg proxy.Registration
+	register := func(r proxy.Registration) (Lease, error) {
+		reg = r
+		return nil, errors.New("stop here")
+	}
+	o := opts(&fakeRuntime{}, register)
+	o.NixbuildToken = "nbt-saved"
+	_, _ = Run(context.Background(), o, strings.NewReader(""), io.Discard)
+	if reg.NixbuildToken != "nbt-saved" {
+		t.Fatalf("registration: %+v", reg)
+	}
+	for k, v := range o.Env {
+		if strings.Contains(v, "nbt-saved") {
+			t.Fatalf("the token is in the env of the session pod: %s", k)
+		}
+	}
+}
+
 // ADR-0014: the launcher gives the Claude token (a Happier saved secret in its environment) to the proxy with the
 // registration, not to the session pod.
 func TestClaudeTokenGoesToTheProxy(t *testing.T) {

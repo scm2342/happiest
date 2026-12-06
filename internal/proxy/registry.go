@@ -33,6 +33,9 @@ type Registration struct {
 	// GitTokens are the git credentials from saved secrets (HAPPIEST_GIT_TOKEN_<NAME>), by host name. As the Claude
 	// token: for the proxy only.
 	GitTokens map[string]string `json:"gitTokens,omitempty"`
+	// NixbuildToken is the token of the user for the build machines (HAPPIEST_NIXBUILD_TOKEN, question 49). As the
+	// Claude token: for the gate only, the registry does not keep it.
+	NixbuildToken string `json:"nixbuildToken,omitempty"`
 	// Role is the role of the work funnel (plan 06, question 80). The service gives it (Bind); a role that a
 	// launcher sends is ignored. Empty: a session without a role. A probe (no ID) gets no role.
 	Role string `json:"role,omitempty"`
@@ -63,6 +66,8 @@ type Registry struct {
 	Metrics       *metrics.Registry
 	// OnGitTokens gets the git tokens of a registration (Git.SetGitTokens).
 	OnGitTokens func(tokens map[string]string)
+	// OnNixbuildToken gets the token for the build machines of a registration (Gate.SetToken).
+	OnNixbuildToken func(token string)
 	// MCPTools are the MCP tools that a session can call (mcpfilter.go). nil: all tools (tests only).
 	MCPTools map[string]bool
 	// RoleMCPTools are the MCP tools of Happier that a session with a role of the work funnel can call (question 38).
@@ -151,6 +156,17 @@ func (r *Registry) HasPod(pod string) bool {
 	return ok
 }
 
+// ProjectOfPod gives the workspace of the session of a registered pod (the build gate).
+func (r *Registry) ProjectOfPod(pod string) (string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.byPod[pod]
+	if !ok {
+		return "", false
+	}
+	return e.Project, true
+}
+
 func (r *Registry) add(reg Registration) (*Entry, error) {
 	tok := make([]byte, 32)
 	if _, err := rand.Read(tok); err != nil {
@@ -229,6 +245,10 @@ func (r *Registry) handle(c net.Conn) {
 		r.OnGitTokens(reg.GitTokens)
 	}
 	reg.GitTokens = nil
+	if tok := reg.NixbuildToken; tok != "" && r.OnNixbuildToken != nil {
+		r.OnNixbuildToken(tok)
+	}
+	reg.NixbuildToken = ""
 	// The role never comes from the launcher (question 80): an environment variable of the launcher can come from a
 	// caller. The service gives it, from a ticket or from the project.
 	ticket := reg.Ticket

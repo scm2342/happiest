@@ -150,6 +150,9 @@ func run(log *slog.Logger) (int, error) {
 	// environment at once; it goes only to the proxy.
 	claudeToken := os.Getenv("HAPPIEST_CLAUDE_TOKEN")
 	_ = os.Unsetenv("HAPPIEST_CLAUDE_TOKEN")
+	// The token for the build machines (question 49): as the Claude token.
+	nixbuildToken := os.Getenv("HAPPIEST_NIXBUILD_TOKEN")
+	_ = os.Unsetenv("HAPPIEST_NIXBUILD_TOKEN")
 	gitTokens := launch.GitTokensFromEnv(os.Environ(), os.Unsetenv)
 	gitHosts, err := proxy.ParseGitHosts(os.Getenv("HAPPIEST_GIT_HOSTS"))
 	if err != nil {
@@ -168,18 +171,19 @@ func run(log *slog.Logger) (int, error) {
 		project = ws.Name
 	}
 	return launch.Run(ctx, launch.Options{
-		Ticket:      ticket,
-		Project:     project,
-		ClaudeToken: claudeToken,
-		GitTokens:   gitTokens,
-		GitHosts:    gitHosts,
-		GitName:     env("HAPPIEST_GIT_NAME", s.User),
-		GitEmail:    env("HAPPIEST_GIT_EMAIL", s.User+"@happiest"),
-		Runtime:     rt,
-		Register:    func(r proxy.Registration) (launch.Lease, error) { return proxy.Register(socket, r) },
-		Session:     s,
-		Cwd:         cwd,
-		ProxyURL:    proxyURL,
-		Log:         log,
+		Ticket:        ticket,
+		Project:       project,
+		ClaudeToken:   claudeToken,
+		NixbuildToken: nixbuildToken,
+		GitTokens:     gitTokens,
+		GitHosts:      gitHosts,
+		GitName:       env("HAPPIEST_GIT_NAME", s.User),
+		GitEmail:      env("HAPPIEST_GIT_EMAIL", s.User+"@happiest"),
+		Runtime:       rt,
+		Register:      func(r proxy.Registration) (launch.Lease, error) { return proxy.Register(socket, r) },
+		Session:       s,
+		Cwd:           cwd,
+		ProxyURL:      proxyURL,
+		Log:           log,
 	}, os.Stdin, os.Stdout)
 }

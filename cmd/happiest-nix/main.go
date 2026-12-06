@@ -3,6 +3,11 @@
 //
 //	happiest-nix serve --listen :7004 -- nix-daemon --stdio --force-untrusted   (the builder pod)
 //	happiest-nix connect --socket /tmp/nix/daemon.sock --to happiest-nix:7004   (a session pod)
+//	happiest-nix ssh [ssh options] happiest-gate-<workspace> …                  (the builder: Nix to the build gate)
+//
+// serve --gate host:7006: for a connection of a session in a workspace on the list buildWorkspaces, the build gate in
+// happiest-proxy gives the option builders (plan 02, "Build gate"). The builder image calls `happiest-nix ssh` as
+// `ssh` (a wrapper in the PATH of the builder only).
 package main
 
 import (
@@ -20,8 +25,15 @@ import (
 )
 
 func main() {
+	// The builder image links `ssh` to this program (the PATH of the builder only).
+	if filepath.Base(os.Args[0]) == "ssh" {
+		os.Exit(nixfwd.GateSSH(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv("HAPPIEST_GATE_ADDR")))
+	}
 	if len(os.Args) < 2 {
 		usage()
+	}
+	if os.Args[1] == "ssh" {
+		os.Exit(nixfwd.GateSSH(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv("HAPPIEST_GATE_ADDR")))
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil)).With("component", "happiest-nix")
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -31,14 +43,30 @@ func main() {
 	case "serve":
 		fs := flag.NewFlagSet("serve", flag.ExitOnError)
 		listen := fs.String("listen", ":7004", "TCP address")
+		gate := fs.String("gate", "", "the address of the build gate (happiest-proxy, port 7006); empty: off")
 		_ = fs.Parse(os.Args[2:])
 		if fs.NArg() == 0 {
 			usage()
 		}
+		var opts nixfwd.ServeOptions
+		if *gate != "" {
+			opts.Extra = func(ctx context.Context, ip string) []string {
+				b, err := nixfwd.GateBuilders(ctx, *gate, ip)
+				if err != nil {
+					// The build continues without the gate: a derivation that needs kvm fails with the message of Nix.
+					log.Warn("build gate: lookup", "ip", ip, "err", err)
+					return nil
+				}
+				if b != "" {
+					log.Info("build gate: builders for the connection", "ip", ip, "builders", b)
+				}
+				return nixfwd.BuilderArgs(b)
+			}
+		}
 		var l net.Listener
 		if l, err = net.Listen("tcp", *listen); err == nil {
-			log.Info("listening", "addr", *listen)
-			err = nixfwd.Serve(ctx, l, fs.Args(), log)
+			log.Info("listening", "addr", *listen, "gate", *gate)
+			err = nixfwd.ServeWith(ctx, l, fs.Args(), opts, log)
 		}
 	case "connect":
 		fs := flag.NewFlagSet("connect", flag.ExitOnError)
@@ -66,6 +94,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: happiest-nix serve [--listen :7004] -- command…\n"+
-		"       happiest-nix connect [--socket path] --to host:port")
+		"       happiest-nix connect [--socket path] --to host:port\n"+
+		"       happiest-nix ssh [ssh options] happiest-gate-<workspace> [command…]")
 	os.Exit(2)
 }

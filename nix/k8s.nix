@@ -81,6 +81,20 @@ let
       # The environments (plan 02, "Environments"): a Nix builder for each user owns the /nix store of the user (a
       # PVC); the session pods mount it read-only and load the .envrc of the workspace.
       nix ? { },
+      # The build gate (plan 02, "Build gate"; IDEA-0010; questions 43 to 45, 48, 49): builds that need kvm go from
+      # the Nix builder of a user to build machines outside the cluster, through happiest-proxy (port 7006), which
+      # holds the credential. Off while buildMachines is empty (the default), thus the instances on dc1 do not change.
+      # buildMachines: [ { host; hostKey ("ssh-ed25519 AAAA…"); port ? 22; user ? "root" (the key of the admin);
+      # tokenUser ? "authtoken" (the token of the user); maxJobs ? 4; features ? [ "kvm" "nixos-test" ]; } ].
+      # Credentials: the Happier saved secret HAPPIEST_NIXBUILD_TOKEN of the user first, else the SSH key of the admin
+      # in the Secret happiest-build-<user> (key ssh-key, out of band).
+      buildMachines ? [ ],
+      # user -> the workspaces whose builds go to the machines (question 44); "*" for all other users (also the users of
+      # the provisioner). Empty by default: no source code leaves the cluster.
+      buildWorkspaces ? { },
+      # The limits of the gate for each user (07, gap 4: the sessions of a user share them): maxParallel,
+      # maxConnections, queueTimeout.
+      buildLimits ? { },
       # Images: the daemon (Happier, happiest) and the session (Claude Code, claude-agent-acp).
       system ? pkgs.stdenv.hostPlatform.system,
       daemonImage ? self.packages.${system}.image-daemon,
@@ -235,6 +249,16 @@ let
       }
       // nix;
       nixPort = 7004;
+      gatePort = 7006;
+      gateOn = buildMachines != [ ] && nixCfg.enable;
+      buildLimitsCfg = {
+        # Parallel builds of the user on one machine (the maxJobs of the entries; Nix counts them for all sessions).
+        maxParallel = 2;
+        # Open connections of the user at the gate (one build uses more than one); 0: 4 × maxParallel.
+        maxConnections = 0;
+        queueTimeout = "30m";
+      }
+      // buildLimits;
       metricsPort = 7005;
       metricsOn = metricsNamespace != null;
       nixSelector = user: {
@@ -358,6 +382,8 @@ let
           home = "happier-home-${user}";
           nixClaim = "happiest-nix-${user}";
           funnelClaim = "happiest-funnel-${user}";
+          userBuildWorkspaces = buildWorkspaces.${user} or buildWorkspaces."*" or [ ];
+          gateAddr = "happier-daemon.${namespace}.svc.cluster.local:${toString gatePort}";
           allSessionEnv =
             lib.optionalAttrs nixCfg.enable {
               HAPPIEST_NIX_ADDR = "happiest-nix.${namespace}.svc.cluster.local:${toString nixPort}";
@@ -436,12 +462,27 @@ let
                           "serve"
                           "--listen"
                           ":${toString nixPort}"
+                        ]
+                        # The build gate gives the option builders for a session in a workspace on the list.
+                        ++ lib.optionals gateOn [
+                          "--gate"
+                          gateAddr
+                        ]
+                        ++ [
                           "--"
                           "/bin/nix-daemon"
                           "--stdio"
                           "--force-untrusted"
                         ];
-                        env = [ (env "TMPDIR" "/tmp") ];
+                        env = [
+                          (env "TMPDIR" "/tmp")
+                        ]
+                        # `ssh` of Nix is `happiest-nix ssh` (no key here: the gate holds the credential). Only in the
+                        # PATH of the builder, not of the session pods.
+                        ++ lib.optionals gateOn [
+                          (env "PATH" "/lib/happiest-gate/bin:/bin")
+                          (env "HAPPIEST_GATE_ADDR" gateAddr)
+                        ];
                         ports = [
                           {
                             name = "nix";
@@ -866,6 +907,20 @@ let
                           "--portal-listen"
                           ":${toString portalPort}"
                         ]
+                        ++ lib.optionals gateOn [
+                          "--build-listen"
+                          ":${toString gatePort}"
+                          "--build-machines"
+                          (builtins.toJSON buildMachines)
+                          "--build-workspaces"
+                          (builtins.toJSON userBuildWorkspaces)
+                          "--build-max-parallel"
+                          (toString buildLimitsCfg.maxParallel)
+                          "--build-max-connections"
+                          (toString buildLimitsCfg.maxConnections)
+                          "--build-queue-timeout"
+                          buildLimitsCfg.queueTimeout
+                        ]
                         ++ proxyArgs;
                         env = common;
                         ports = [
@@ -881,6 +936,10 @@ let
                         ++ lib.optional metricsOn {
                           name = "metrics";
                           containerPort = metricsPort;
+                        }
+                        ++ lib.optional gateOn {
+                          name = "gate";
+                          containerPort = gatePort;
                         };
                         resources = proxyResources;
                         securityContext = restricted;
@@ -892,6 +951,18 @@ let
                             name = "claude-token";
                             mountPath = "/var/run/happiest/claude";
                             readOnly = true;
+                          }
+                        ]
+                        # The build gate: the key of the admin (only this container), and a private directory for ssh.
+                        ++ lib.optionals gateOn [
+                          {
+                            name = "build-key";
+                            mountPath = "/var/run/happiest/build";
+                            readOnly = true;
+                          }
+                          {
+                            name = "gate";
+                            mountPath = "/var/lib/happiest-gate";
                           }
                         ];
                       }
@@ -938,6 +1009,20 @@ let
                         # 0440: the files belong to root and to the group fsGroup (1000), the user of the proxy.
                         defaultMode = 288;
                       };
+                    }
+                  ]
+                  ++ lib.optionals gateOn [
+                    {
+                      name = "build-key";
+                      secret = {
+                        secretName = "happiest-build-${user}";
+                        optional = true;
+                        defaultMode = 288;
+                      };
+                    }
+                    {
+                      name = "gate";
+                      emptyDir.medium = "Memory";
                     }
                   ];
                 };
@@ -1018,6 +1103,16 @@ let
                   }
                 ];
               }
+              # The build gate: only the Nix builder of the user (plan 02, "Build gate").
+              ++ lib.optional gateOn {
+                from = [ { podSelector.matchLabels = nixSelector user; } ];
+                ports = [
+                  {
+                    protocol = "TCP";
+                    port = gatePort;
+                  }
+                ];
+              }
               # The pairing port: only the portal (plan 02, "Portal").
               ++ lib.optional portalCfg.enable {
                 from = [
@@ -1038,7 +1133,7 @@ let
         ]
         ++ lib.optionals nixCfg.enable nixDocs
         ++ lib.optional (userClaudeConfig != null) (claudeConfigMap user namespace userClaudeConfig)
-        ++ lib.optional (portalCfg.enable || metricsOn) {
+        ++ lib.optional (portalCfg.enable || metricsOn || gateOn) {
           apiVersion = "v1";
           kind = "Service";
           metadata = meta "happier-daemon" "daemon" userLabel;
@@ -1054,6 +1149,11 @@ let
                 name = "metrics";
                 port = metricsPort;
                 targetPort = metricsPort;
+              }
+              ++ lib.optional gateOn {
+                name = "gate";
+                port = gatePort;
+                targetPort = gatePort;
               };
           };
         };

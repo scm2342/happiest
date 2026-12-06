@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -46,6 +47,14 @@ func main() {
 	var roleTools pathList
 	flag.Var(&roleTools, "mcp-role-tool", "an MCP tool of Happier that a session with a role of the work funnel may call (repeat; default: change_title)")
 	flag.StringVar(&funnelSocket, "funnel-socket", "", "the session socket of happiest-funnel (plan 06); empty: no routes /funnel/")
+	flag.StringVar(&buildListen, "build-listen", "", "address of the build gate for the Nix builder (plan 02, \"Build gate\"), for example :7006; empty: off")
+	flag.StringVar(&buildMachines, "build-machines", "[]", "JSON list of the build machines (host, port, user, tokenUser, hostKey, maxJobs, features)")
+	flag.StringVar(&buildWorkspaces, "build-workspaces", "[]", "JSON list of the workspaces whose builds that need kvm go to the build machines")
+	flag.IntVar(&buildMaxParallel, "build-max-parallel", 2, "parallel builds of the user on one build machine (maxJobs of the entries)")
+	flag.IntVar(&buildMaxConnections, "build-max-connections", 0, "open connections of the user at the gate; 0: 4 × --build-max-parallel")
+	flag.DurationVar(&buildQueueTimeout, "build-queue-timeout", 30*time.Minute, "the maximum time of a build in the queue of the gate")
+	flag.StringVar(&buildKeyFile, "build-key-file", "/var/run/happiest/build/ssh-key", "the SSH key of the admin for the build machines (Secret happiest-build-<user>, optional)")
+	flag.StringVar(&buildDir, "build-dir", "/var/lib/happiest-gate", "a private directory of the gate (files of ssh)")
 	status := flag.Bool("status", false, "print GET /status of the running proxy (for `happiest login`) and exit")
 	flag.Parse()
 	if *status {
@@ -102,6 +111,13 @@ func main() {
 
 // mcpTools are the MCP tools of --mcp-allow-tool; nil with --mcp-all-tools.
 var mcpTools map[string]bool
+
+// The flags of the build gate (--build-*).
+var (
+	buildListen, buildMachines, buildWorkspaces, buildKeyFile, buildDir string
+	buildMaxParallel, buildMaxConnections                               int
+	buildQueueTimeout                                                   time.Duration
+)
 
 // roleMCPTools are the tools of --mcp-role-tool; funnelSocket is --funnel-socket.
 var (
@@ -168,17 +184,47 @@ func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pa
 		}
 	}()
 
-	if reapEvery > 0 {
-		api, err := kube.InCluster()
-		if err != nil {
+	var api *kube.Client
+	ns := os.Getenv("HAPPIEST_NAMESPACE")
+	if reapEvery > 0 || buildListen != "" {
+		if api, err = kube.InCluster(); err != nil {
 			return err
 		}
-		ns := os.Getenv("HAPPIEST_NAMESPACE")
 		if ns == "" {
 			if ns, err = kube.Namespace(); err != nil {
 				return err
 			}
 		}
+	}
+	if buildListen != "" {
+		machines, err := proxy.ParseBuildMachines(buildMachines)
+		if err != nil {
+			return fmt.Errorf("--build-machines: %w", err)
+		}
+		var workspaces []string
+		if err := json.Unmarshal([]byte(buildWorkspaces), &workspaces); err != nil {
+			return fmt.Errorf("--build-workspaces: %w", err)
+		}
+		gate := &proxy.Gate{Machines: machines, Workspaces: workspaces, MaxParallel: buildMaxParallel, MaxConnections: buildMaxConnections,
+			QueueTimeout: buildQueueTimeout, KeyFile: buildKeyFile, Dir: buildDir, Registry: reg, Pods: api,
+			Namespace: ns, User: os.Getenv("HAPPIEST_USER"), Log: log, Metrics: mx}
+		reg.OnNixbuildToken = gate.SetToken
+		mx.Counter("happiest_builds_total", "Connections of the Nix builder at the build gate (one build can use more than one), by machine, result and credential source.")
+		mx.Counter("happiest_build_seconds_total", "Seconds of the connections at the build gate, by machine.")
+		mx.Gauge("happiest_build_running", "Open connections at the build gate now.", func() float64 { return float64(gate.Running()) })
+		mx.Gauge("happiest_build_waiting", "Connections in the queue of the build gate now.", func() float64 { return float64(gate.Waiting()) })
+		bl, err := net.Listen("tcp", buildListen)
+		if err != nil {
+			return err
+		}
+		log.Info("build gate", "addr", buildListen, "machines", len(machines), "workspaces", workspaces)
+		go func() {
+			if err := gate.Serve(ctx, bl); err != nil {
+				log.Error("build gate", "err", err)
+			}
+		}()
+	}
+	if reapEvery > 0 {
 		rp := &proxy.Reaper{API: api, Registry: reg, Namespace: ns, User: os.Getenv("HAPPIEST_USER"),
 			DaemonUID: os.Getenv("HAPPIEST_POD_UID"), Grace: reapGrace, Interval: reapEvery, Log: log}
 		if rp.User == "" || rp.DaemonUID == "" {
