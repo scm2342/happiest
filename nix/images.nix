@@ -17,6 +17,16 @@
         cp ${pkgs.dockerTools.fakeNss}/etc/nsswitch.conf $out/etc/
       '';
       happier = inputs'.mypackages.packages.happier;
+      # The backend entry `happiest` in the account settings of Happier (question 81): made by the daemon after its
+      # login, with the saved secrets HAPPIEST_* bound. A script of Node, because it uses the functions of the
+      # Happier CLI (the encryption of the account settings); pinned to the Happier version of the flake.
+      ensureBackend = pkgs.writeShellApplication {
+        name = "happiest-ensure-backend";
+        runtimeInputs = [ pkgs.nodejs_22 ];
+        text = ''
+          DIST=${happier}/lib/node_modules/@happier-dev/cli/dist exec node ${./happier/ensure-backend.mjs}
+        '';
+      };
       # The first process of the container `daemon`. Without a login on the PVC, `happier daemon start-sync` stops.
       # Thus: wait for the login, then start. While it waits, the script makes a Happier login request and publishes
       # only its links in /run/happiest/pairing.json; happiest-proxy gives them to the portal (ADR-0014, plan 02
@@ -26,6 +36,7 @@
         name = "happiest-daemon-entry";
         runtimeInputs = [
           happier
+          ensureBackend
           pkgs.coreutils
           pkgs.gnugrep
           pkgs.gnused
@@ -64,6 +75,15 @@
             fi
           done
           publish '{"state":"loggedIn"}'
+          # The backend entry `happiest` (question 81): now, and every 5 minutes, for saved secrets that the user adds
+          # later. A failure only logs one line: the user can make the entry manually. Without a change nothing is
+          # written. Only with HAPPIEST_ENSURE_BACKEND=1: the manifest sets it in an instance with the work funnel.
+          if [ "''${HAPPIEST_ENSURE_BACKEND:-0}" = 1 ]; then
+            happiest-ensure-backend || true
+            ( while sleep "''${HAPPIEST_ENSURE_BACKEND_EVERY:-300}"; do
+                happiest-ensure-backend | grep -v 'nothing to do$' || true
+              done ) &
+          fi
           # The daemon writes its PID into daemon.state.json on the PVC. A new container has a new PID namespace, and
           # the new daemon often gets the same PID (32 on dc1, 2026-12-01). Happier then sees "PID 32 is alive",
           # cannot verify it, and stops with DaemonStopIncompleteError (process_identity_unverified). A daemon of an
@@ -285,6 +305,8 @@
     {
       # The start script alone, for the VM test happier-secrets (the pairing with a real Happier server).
       packages.happiest-daemon-entry = daemonEntry;
+      # The backend entry `happiest` (question 81), for the VM test happier-secrets.
+      packages.happiest-ensure-backend = ensureBackend;
 
       # The daemon pod (plan 02, "Happier daemon"; K0-1): Happier from nixpackages (input mypackages) and the
       # binaries of happiest. Container `daemon` runs Happier, container `proxy` runs happiest-proxy (same image).

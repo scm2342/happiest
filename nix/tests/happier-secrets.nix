@@ -2,12 +2,16 @@
 # ADR-0014). A self-hosted Happier server (light flavor) runs in the VM. setup.mjs makes the account and writes the
 # settings (as the app would); the Happier daemon starts the session with `happier session create`. The backend
 # command writes only a hash of the variable, then runs the stub agent.
+#
+# Question 81: the start script of a daemon makes the backend entry `happiest` after its login and binds the saved
+# secrets HAPPIEST_* (happiest-ensure-backend). The saved secret has the name HAPPIEST_CLAUDE_TOKEN.
 {
   pkgs,
   happier,
   happierServer,
   happiest,
   daemonEntry,
+  ensureBackend,
 }:
 let
   secretValue = "happiest-test-secret-0815";
@@ -18,6 +22,16 @@ let
       printf %s "$HAPPIEST_TEST" | ${pkgs.coreutils}/bin/sha256sum | ${pkgs.coreutils}/bin/cut -d' ' -f1 > /tmp/got
     else
       echo unset > /tmp/got
+    fi
+    exec ${happiest}/bin/stub-agent "$@"
+  '';
+  # The command of the entry `happiest` that the daemon makes (question 81): as `backend`, for the variable
+  # HAPPIEST_CLAUDE_TOKEN.
+  autoBackend = pkgs.writeShellScript "auto-backend" ''
+    if [ -n "''${HAPPIEST_CLAUDE_TOKEN:-}" ]; then
+      printf %s "$HAPPIEST_CLAUDE_TOKEN" | ${pkgs.coreutils}/bin/sha256sum | ${pkgs.coreutils}/bin/cut -d' ' -f1 > /tmp/got-auto
+    else
+      echo unset > /tmp/got-auto
     fi
     exec ${happiest}/bin/stub-agent "$@"
   '';
@@ -85,7 +99,7 @@ pkgs.testers.runNixOSTest {
     print(machine.succeed("curl -s http://127.0.0.1:3005/ready"))
 
     with subtest("account and settings without the app"):
-        print(alice("DIST=${dist} SECRET_VALUE=${secretValue} BACKEND_COMMAND=${backend} node ${./happier-secrets/setup.mjs}"))
+        print(alice("DIST=${dist} SECRET_VALUE=${secretValue} SECRET_NAME=HAPPIEST_CLAUDE_TOKEN BACKEND_COMMAND=${backend} node ${./happier-secrets/setup.mjs}"))
         print(alice("happier auth status --json"))
 
     with subtest("daemon"):
@@ -106,7 +120,8 @@ pkgs.testers.runNixOSTest {
         assert got == "${expected}", f"the backend did not get the saved secret (got {got})"
 
     with subtest("the start script of a new daemon publishes only the pairing links, and starts after the approval"):
-        bob = "HAPPIER_SERVER_URL=http://127.0.0.1:3005 HAPPIER_HOME_DIR=/home/bob/.happier HAPPIER_FEATURE_BUG_REPORTS__ENABLED=0 HAPPIEST_USER=bob HAPPIEST_PAIRING_FILE=/home/bob/run/pairing.json"
+        bob = ("HAPPIER_SERVER_URL=http://127.0.0.1:3005 HAPPIER_HOME_DIR=/home/bob/.happier HAPPIER_FEATURE_BUG_REPORTS__ENABLED=0 HAPPIEST_USER=bob HAPPIEST_PAIRING_FILE=/home/bob/run/pairing.json"
+               " HAPPIEST_BACKEND_COMMAND=${autoBackend} HAPPIEST_ENSURE_BACKEND=1 HAPPIEST_ENSURE_BACKEND_EVERY=5")
         machine.succeed(f"su - bob -c '{bob} nohup ${daemonEntry}/bin/happiest-daemon-entry > /tmp/bob-entry.log 2>&1 &'")
         machine.wait_until_succeeds("grep -q waiting /home/bob/run/pairing.json", timeout=120)
         pairing = json.loads(machine.succeed("cat /home/bob/run/pairing.json"))
@@ -118,6 +133,45 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("grep -q loggedIn /home/bob/run/pairing.json", timeout=90)
         machine.wait_until_succeeds("su - bob -c '" + bob + " happier auth status --json' | grep -q '\"daemonRunning\": *true'", timeout=120)
         print(machine.succeed("cat /tmp/bob-entry.log"))
+
+    with subtest("the daemon makes the backend entry happiest and binds the saved secrets HAPPIEST_*"):
+        settings = "DIST=${dist} node ${./happier-secrets/settings.mjs}"
+        def read():
+            return json.loads(alice(f"{settings} read").strip().splitlines()[-1])
+        machine.wait_until_succeeds("grep -q 'happiest-backend: made the backend' /tmp/bob-entry.log", timeout=60)
+        print(machine.succeed("grep happiest-backend /tmp/bob-entry.log"))
+        s = read()
+        print(f"RESULT Q81 settings after the start of the daemon: {json.dumps(s)}")
+        entry = [b for b in s["backends"] if b["id"] == "happiest"]
+        assert len(entry) == 1, s
+        e = entry[0]
+        assert e["command"] == "${autoBackend}" and e["resume"] is True, e
+        assert e["env"] == {"HAPPIEST_CLAUDE_TOKEN": {"t": "savedSecret", "secretId": "s1"}}, e
+        assert [b["id"] for b in s["backends"]] == ["secrettest", "happiest"], "the entry secrettest stays"
+
+        # A session with the entry that the daemon made gets the saved secret.
+        out = machine.execute("su - alice -c '${exports} timeout 120 happier session create --backend acpBackend:happiest --path /tmp/w --title auto --prompt hello --json'")
+        print(out)
+        machine.wait_for_file("/tmp/got-auto", timeout=90)
+        got = machine.succeed("cat /tmp/got-auto").strip()
+        print(f"RESULT Q81 hash in the backend of the entry happiest: {got}")
+        assert got == "${expected}", f"the session of the entry happiest did not get the secret (got {got})"
+
+        # A second run changes nothing: no write, the same version.
+        v1 = read()["version"]
+        out = machine.succeed(f"su - bob -c '{bob} ${ensureBackend}/bin/happiest-ensure-backend'")
+        print(out)
+        assert "nothing to do" in out, out
+        assert read()["version"] == v1, "a second run wrote the settings"
+
+        # A value that the user set stays; a secret HAPPIEST_* that the user adds later gets bound (the loop, 5 s).
+        print(alice(f"{settings} set-literal happiest HAPPIEST_CLAUDE_TOKEN custom"))
+        print(alice(f"SECRET_VALUE=git-test-token {settings} add-secret HAPPIEST_GIT_TOKEN_TEST"))
+        machine.wait_until_succeeds("grep -q 'happiest-backend: bound in the backend \"happiest\": HAPPIEST_GIT_TOKEN_TEST' /tmp/bob-entry.log", timeout=60)
+        e = [b for b in read()["backends"] if b["id"] == "happiest"][0]
+        print(f"RESULT Q81 entry after a custom value and a new secret: {json.dumps(e)}")
+        assert e["env"]["HAPPIEST_CLAUDE_TOKEN"] == {"t": "literal", "v": "custom"}, "the custom value changed"
+        assert e["env"]["HAPPIEST_GIT_TOKEN_TEST"] == {"t": "savedSecret", "secretId": "s-happiest_git_token_test"}, e
 
     with subtest("the secret is not in plain text in the logs, the Happier home or the data of the server"):
         machine.fail("grep -r -a -l '${secretValue}' /tmp/daemon.log /home/alice/.happier /var/lib/happier-server")

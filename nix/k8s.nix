@@ -672,6 +672,9 @@ let
                           (env "HAPPIEST_WORKSPACE_SIZE" workspaceSize)
                         ]
                         ++ lib.optional syncCfg.enable (env "HAPPIEST_SYNC" "1")
+                        # The daemon makes the backend entry `happiest` (question 81): only in an instance with the
+                        # work funnel; the start script does nothing without this variable.
+                        ++ lib.optional funnelCfg.enable (env "HAPPIEST_ENSURE_BACKEND" "1")
                         ++ lib.optionals nixCfg.enable [
                           (env "HAPPIEST_NIX_DEPLOYMENT" "happiest-nix-${user}")
                           (env "HAPPIEST_NIX_CLAIM" nixClaim)

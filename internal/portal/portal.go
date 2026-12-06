@@ -227,8 +227,10 @@ td,th{padding:.2rem .8rem;text-align:left}</style></head><body>
 <p class="ok">Your daemon is logged in to Happier.</p>
 {{if .Pairing.ClaudeToken}}<p class="ok">The proxy has a Claude token.</p>
 {{else}}<p class="missing">The proxy has no Claude token yet.</p>{{end}}
-<p>In the Happier app: save your Claude setup token (from <code>claude setup-token</code>) as a saved secret, and add the custom ACP backend
-<b>happiest</b> (command <code>/bin/happiest-launch</code>, session resume on) with the environment variable <code>HAPPIEST_CLAUDE_TOKEN</code> = that saved secret.
+<p>In the Happier app, save your Claude setup token (from <code>claude setup-token</code>) as a saved secret with the name <code>HAPPIEST_CLAUDE_TOKEN</code>,
+and your git tokens with the names <code>HAPPIEST_GIT_TOKEN_&lt;HOST&gt;</code>. Your daemon then makes the backend <b>happiest</b> and binds these secrets
+(within five minutes). If the backend does not appear, add it yourself: the custom ACP backend <b>happiest</b>, command <code>/bin/happiest-launch</code>,
+session resume on, and each of these variables = the saved secret of the same name.
 The proxy gets the token at the first message of a session.</p>
 {{if .Pairing.SyncDeviceID}}<p>Sync of a workspace with your laptop (optional): in Syncthing on the laptop, add the device <code>{{.Pairing.SyncDeviceID}}</code>.
 Then, in the terminal of the daemon: <code>happiest-sync pair LAPTOP-DEVICE-ID</code> and <code>happiest-sync share WORKSPACE laptop</code>.</p>{{end}}

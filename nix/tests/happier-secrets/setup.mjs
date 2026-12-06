@@ -2,7 +2,7 @@
 // custom ACP backend that binds the secret to an environment variable (plan 04, ADR-0014). The app does this in
 // real use; the test has no app. It uses the functions of the Happier CLI itself (dist of 0.2.24; the export names
 // are pinned to this version). Environment: HAPPIER_SERVER_URL, HAPPIER_HOME_DIR, DIST, SECRET_VALUE,
-// BACKEND_COMMAND. Optional BACKENDS_JSON: a JSON list of backend entries (id, name, title, command, args, env) in
+// BACKEND_COMMAND. Optional SECRET_NAME: the name of the saved secret (default "test"). Optional BACKENDS_JSON: a JSON list of backend entries (id, name, title, command, args, env) in
 // place of the one entry `secrettest` (VM test happier-dispatch). The script never prints the secret.
 import { randomBytes } from "node:crypto";
 
@@ -61,7 +61,7 @@ await updateAccountSettings({
   credentials: creds,
   mutate: (raw) => ({
     ...raw,
-    secrets: [{ id: "s1", name: "test", encryptedValue: { _isSecretValue: true, encryptedValue: encrypted } }],
+    secrets: [{ id: "s1", name: process.env.SECRET_NAME || "test", encryptedValue: { _isSecretValue: true, encryptedValue: encrypted } }],
     acpCatalogSettingsV1: {
       v: 2,
       backends,

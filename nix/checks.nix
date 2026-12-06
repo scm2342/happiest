@@ -51,6 +51,7 @@
           happierServer = config.packages.happier-server;
           happiest = config.packages.happiest;
           daemonEntry = config.packages.happiest-daemon-entry;
+          ensureBackend = config.packages.happiest-ensure-backend;
         };
 
         # Spike F0-3 (plan 04, phase 3): what the dispatcher of the work funnel can do with the Happier CLI.
