@@ -3,6 +3,7 @@ package funnel
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -76,18 +77,26 @@ func (s *Service) GetItem(c Caller, id string) (any, error) {
 
 // Inbox is what the user must look at (plan 06, "The inbox").
 type Inbox struct {
-	Questions  []Question `json:"questions,omitempty"`
+	// Questions are the open questions: the blocking questions first, then by age. A limit cuts this list.
+	Questions []Question `json:"questions,omitempty"`
+	// Open is the number of all open questions (without the proposals); More is the number that the limit cut.
+	Open       int        `json:"open"`
+	More       int        `json:"more,omitempty"`
 	Proposals  []Question `json:"proposals,omitempty"`
 	Amendments []Task     `json:"amendments,omitempty"`
 	HumanTasks []Task     `json:"human_tasks,omitempty"`
 	// Flagged are tasks in progress or in review whose answer is against the guess of the agent.
 	Flagged []Task `json:"flagged,omitempty"`
+	// Titles are the titles of the items of the questions and proposals, so that a question stands alone.
+	Titles map[string]string `json:"titles,omitempty"`
 }
 
-// Inbox shows the open questions, the proposals, the proposed amendments and the tasks of the role human.
-func (s *Service) Inbox(c Caller) (Inbox, error) {
+// Inbox shows the open questions, the proposals, the proposed amendments and the tasks of the role human. limit (0
+// is no limit) is the size of a batch of questions.
+func (s *Service) Inbox(c Caller, limit int) (Inbox, error) {
 	var out Inbox
-	err := s.do(c, OpListItems, func(t *tx) error {
+	err := s.do(c, OpInbox, func(t *tx) error {
+		var questions []Question
 		for _, id := range sortedKeys(t.st.questions) {
 			q := t.st.questions[id]
 			if q.State != QOpen {
@@ -96,9 +105,21 @@ func (s *Service) Inbox(c Caller) (Inbox, error) {
 			if q.Proposal != nil {
 				out.Proposals = append(out.Proposals, *q)
 			} else {
-				out.Questions = append(out.Questions, *q)
+				questions = append(questions, *q)
 			}
 		}
+		sort.SliceStable(questions, func(i, j int) bool {
+			if questions[i].Blocking != questions[j].Blocking {
+				return questions[i].Blocking
+			}
+			return questions[i].Created.Before(questions[j].Created)
+		})
+		out.Open = len(questions)
+		if limit > 0 && len(questions) > limit {
+			out.More = len(questions) - limit
+			questions = questions[:limit]
+		}
+		out.Questions = questions
 		for _, id := range sortedKeys(t.st.tasks) {
 			task := t.st.tasks[id]
 			switch {
@@ -109,6 +130,19 @@ func (s *Service) Inbox(c Caller) (Inbox, error) {
 			}
 			if len(task.GuessContradict) > 0 && task.State != StateDone && task.State != StateCancelled {
 				out.Flagged = append(out.Flagged, *task)
+			}
+		}
+		for _, q := range append(slices.Clone(out.Questions), out.Proposals...) {
+			if q.Item == "" {
+				continue
+			}
+			if out.Titles == nil {
+				out.Titles = map[string]string{}
+			}
+			if task, ok := t.st.tasks[q.Item]; ok {
+				out.Titles[q.Item] = task.Title
+			} else if r, ok := t.st.releases[q.Item]; ok {
+				out.Titles[q.Item] = r.Name
 			}
 		}
 		return nil
@@ -129,7 +163,7 @@ type ReleaseView struct {
 // Roadmap shows each release in order, then the backlog.
 func (s *Service) Roadmap(c Caller) ([]ReleaseView, error) {
 	var out []ReleaseView
-	err := s.do(c, OpListItems, func(t *tx) error {
+	err := s.do(c, OpRoadmap, func(t *tx) error {
 		views := map[string]*ReleaseView{"": {Release: Release{Name: "backlog", Order: math.MaxInt}, Tasks: map[string]int{}}}
 		for _, r := range t.st.releases {
 			v := &ReleaseView{Release: *r, Tasks: map[string]int{}, ReleaseTaskID: r.ReleaseTask}

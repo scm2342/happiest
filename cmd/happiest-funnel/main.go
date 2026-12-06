@@ -34,6 +34,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,8 +79,10 @@ const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket 
   list [--type T] [--state S] [--release R] [--role R] [--kind K]
   show ID                              show one item
   mark-ready ID [--adr ADR-N=STATUS]…  draft -> ready, if the Definition of Ready passes
-  inbox                                the open questions, proposals, amendments, tasks of the role human
-  answer ID TEXT                       answer a question (accept or reject for a proposal)
+  inbox [--limit N]                    the open questions (blocking first; N of them), proposals, amendments, tasks
+                                       of the role human
+  answer ID TEXT [ID TEXT]…            answer questions: TEXT #N is option N, # is the recommendation (* in the
+                                       inbox); accept or reject (#1 or #2) for a proposal
   complete ID RESULT                   complete a task of the role human (a release task: RESULT is the tag)
   cancel ID REASON                     cancel a task in draft, ready or blocked
   roadmap                              the releases in order, then the backlog
@@ -286,19 +289,32 @@ func run(args []string, out io.Writer) error {
 		fmt.Fprintln(out, f.Arg(0), "is ready")
 		return nil
 	case "inbox":
+		f := flag.NewFlagSet("inbox", flag.ContinueOnError)
+		limit := f.Int("limit", 0, "")
+		if err := parse(f, rest, 0); err != nil {
+			return err
+		}
 		var in funnel.Inbox
-		if err := be.call(funnel.OpInbox, funnel.Args{}, &in); err != nil {
+		if err := be.call(funnel.OpInbox, funnel.Args{Limit: *limit}, &in); err != nil {
 			return err
 		}
 		return p.inbox(in)
-	case "answer", "complete", "cancel":
+	case "answer":
+		answers, err := answerPairs(rest)
+		if err != nil {
+			return err
+		}
+		var res funnel.Answered
+		if err := be.call(funnel.OpAnswer, funnel.Args{Answers: answers}, &res); err != nil {
+			return err
+		}
+		return p.answered(res)
+	case "complete", "cancel":
 		if len(rest) != 2 {
 			return errUsage
 		}
 		var err error
 		switch cmd {
-		case "answer":
-			err = be.call(funnel.OpAnswer, funnel.Args{ID: rest[0], Text: rest[1]}, nil)
 		case "complete":
 			err = be.call(funnel.OpComplete, funnel.Args{ID: rest[0], Result: rest[1]}, nil)
 		case "cancel":
@@ -516,6 +532,65 @@ func (p printer) items(items funnel.Items) error {
 	return w.Flush()
 }
 
+// answerPairs reads ID TEXT pairs: #N is option N, # is the recommendation, other text is the answer.
+func answerPairs(rest []string) ([]funnel.AnswerSpec, error) {
+	if len(rest) == 0 || len(rest)%2 != 0 {
+		return nil, fmt.Errorf("%w: answer needs ID TEXT pairs", errUsage)
+	}
+	var out []funnel.AnswerSpec
+	for i := 0; i < len(rest); i += 2 {
+		a := funnel.AnswerSpec{ID: rest[i]}
+		text := strings.TrimSpace(rest[i+1])
+		switch {
+		case text == "#":
+			a.Recommended = true
+		case strings.HasPrefix(text, "#"):
+			n, err := strconv.Atoi(text[1:])
+			if err != nil || n < 1 {
+				return nil, fmt.Errorf("%w: %q is not #N (an option) or # (the recommendation)", errUsage, text)
+			}
+			a.Option = n
+		default:
+			a.Text = text
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+func (p printer) answered(res funnel.Answered) error {
+	if p.json {
+		return p.raw(res)
+	}
+	var failed int
+	for _, r := range res.Results {
+		if !r.OK {
+			failed++
+			fmt.Fprintf(p.out, "%s: not recorded: %s\n", r.ID, r.Error)
+			continue
+		}
+		var effect []string
+		if r.Ready != "" {
+			effect = append(effect, r.Ready+" is ready")
+		}
+		if r.Flagged != "" {
+			effect = append(effect, r.Flagged+" is flagged for the verifier (against the guess)")
+		}
+		if r.Finding != "" {
+			effect = append(effect, "finding "+r.Finding)
+		}
+		line := fmt.Sprintf("%s: %s", r.ID, r.Answer)
+		if len(effect) > 0 {
+			line += " (" + strings.Join(effect, "; ") + ")"
+		}
+		fmt.Fprintln(p.out, line)
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d answers not recorded", failed, len(res.Results))
+	}
+	return nil
+}
+
 func (p printer) inbox(in funnel.Inbox) error {
 	if p.json {
 		return p.raw(in)
@@ -525,14 +600,37 @@ func (p printer) inbox(in funnel.Inbox) error {
 			fmt.Fprintf(p.out, "\n%s (%d)\n", title, n)
 		}
 	}
-	section("Questions", len(in.Questions))
+	section("Questions", in.Open)
 	for _, q := range in.Questions {
 		block := ""
 		if q.Blocking {
 			block = " [blocking]"
 		}
-		fmt.Fprintf(p.out, "  %s%s (%s, %s): %s\n    options: %s\n    recommendation: %s\n", q.ID, block, q.Item,
-			q.AskedRole, q.Text, strings.Join(q.Options, " | "), q.Guess)
+		about := q.AskedRole
+		if q.Item != "" {
+			about = q.Item
+			if title := in.Titles[q.Item]; title != "" {
+				about += " " + title
+			}
+		}
+		fmt.Fprintf(p.out, "  %s%s (%s): %s\n", q.ID, block, about, q.Text)
+		for i, o := range q.Options {
+			mark := ""
+			if strings.EqualFold(strings.TrimSpace(o), strings.TrimSpace(q.Guess)) {
+				mark = " *"
+			}
+			fmt.Fprintf(p.out, "    %d) %s%s\n", i+1, o, mark)
+		}
+		if !slices.ContainsFunc(q.Options, func(o string) bool { return strings.EqualFold(strings.TrimSpace(o), strings.TrimSpace(q.Guess)) }) {
+			fmt.Fprintf(p.out, "    recommendation: %s\n", q.Guess)
+		}
+	}
+	if in.More > 0 {
+		word := "questions"
+		if in.More == 1 {
+			word = "question"
+		}
+		fmt.Fprintf(p.out, "  … %d more %s\n", in.More, word)
 	}
 	section("Proposals", len(in.Proposals))
 	for _, q := range in.Proposals {
@@ -550,7 +648,7 @@ func (p printer) inbox(in funnel.Inbox) error {
 	for _, t := range in.Flagged {
 		fmt.Fprintf(p.out, "  %s [%s]: %s (%s)\n", t.ID, t.State, t.Title, strings.Join(t.GuessContradict, ", "))
 	}
-	if len(in.Questions)+len(in.Proposals)+len(in.Amendments)+len(in.HumanTasks)+len(in.Flagged) == 0 {
+	if in.Open+len(in.Proposals)+len(in.Amendments)+len(in.HumanTasks)+len(in.Flagged) == 0 {
 		fmt.Fprintln(p.out, "nothing for you")
 	}
 	return nil

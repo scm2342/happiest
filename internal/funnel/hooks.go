@@ -35,10 +35,15 @@ var DefaultBriefs = map[string]string{
 		"criteria (create_item), and you mark tasks ready (mark_ready). You cannot change the order of the work: " +
 		"such a change is a proposal for the user. Take tasks of your role with next_item. Never ask in the text: " +
 		"use the tool ask.",
-	RoleInbox: "You are the inbox of the user in the work funnel of happiest. Show the open questions, the proposals, " +
-		"the amendments and the tasks of the user (list_items, get_item) in small batches, with the options and the " +
-		"recommendation of each question. Record only what the user says: answer, complete, cancel. Do not answer a " +
-		"question yourself.",
+	RoleInbox: "You are the inbox of the user in the work funnel of happiest. You talk to the user. When the user " +
+		"wants to answer, call the tool inbox with limit 5 and show that batch, short: for each question its ID, the " +
+		"task, the question, the options as a numbered list, and the recommendation (mark it). The user answers " +
+		"briefly, for example \"1: 2, 2: ok, 3: use the old name\" or \"all ok\". Record the whole batch with one " +
+		"call of answer: option for a number, recommended for ok, text for the words of the user. Then say in one " +
+		"line which tasks are ready, and show the next batch. A proposal: option 1 is accept, 2 is reject. An " +
+		"amendment: mark_ready or cancel, as the user says. A task of the user: complete with the result that the " +
+		"user gives. Record only what the user says: never answer a question yourself, and ask again when an answer " +
+		"is not clear. You can also make releases and tasks, change the order of the work, and show the roadmap.",
 }
 
 // HookStart is the hook SessionStart: the brief of the role, the tasks that the session holds, and the answers that
@@ -68,6 +73,9 @@ func (s *Service) HookStart(c Caller) (string, error) {
 		}
 	} else if slices.Contains(WorkerRoles, c.Role) {
 		b.WriteString("\nYou hold no task. Call next_item.\n")
+	}
+	if c.Role == RoleInbox {
+		writeInboxSummary(&b, st)
 	}
 	writeAnswers(&b, s.undelivered(st, c.Session))
 	out := b.String()
@@ -146,6 +154,45 @@ func (s *Service) HookStop(c Caller, in StopInput) (block bool, reason string, e
 	writeAnswers(&b, s.undelivered(st, c.Session))
 	s.blocks[c.Session]++
 	return true, strings.TrimSpace(b.String()), nil
+}
+
+// writeInboxSummary gives the session of the role inbox the numbers of its inbox, so that the first turn can start
+// with them (step F5).
+func writeInboxSummary(b *strings.Builder, st *store) {
+	var open, blocking, proposals, amendments, human int
+	for _, q := range st.questions {
+		switch {
+		case q.State != QOpen:
+		case q.Proposal != nil:
+			proposals++
+		default:
+			open++
+			if q.Blocking {
+				blocking++
+			}
+		}
+	}
+	for _, t := range st.tasks {
+		switch {
+		case t.Amendment != "" && t.State == StateDraft:
+			amendments++
+		case t.Role == RoleHuman && (t.State == StateReady || t.State == StateDraft):
+			human++
+		}
+	}
+	if open+proposals+amendments+human == 0 {
+		b.WriteString("\nThe inbox: nothing open.\n")
+		return
+	}
+	plural := func(n int, word string) string {
+		if n == 1 {
+			return fmt.Sprintf("%d %s", n, word)
+		}
+		return fmt.Sprintf("%d %ss", n, word)
+	}
+	fmt.Fprintf(b, "\nThe inbox: %s (%d blocking), %s, %s, %s. When the user wants to answer, call inbox with "+
+		"limit 5.\n", plural(open, "open question"), blocking, plural(proposals, "proposal"),
+		plural(amendments, "amendment"), plural(human, "task of the user"))
 }
 
 func hookRole(role string) bool { return slices.Contains(WorkerRoles, role) || role == RoleInbox }

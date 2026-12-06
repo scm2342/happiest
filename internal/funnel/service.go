@@ -57,10 +57,11 @@ var May = map[string][]string{
 	RoleImplementer: workerTools,
 	RoleVerifier: {OpNextItem, OpHeartbeat, OpAsk, OpApprove, OpReject, OpIntegrated, OpIntegrationFailed, OpReportCheck,
 		OpGetItem, OpListItems},
-	RoleSpec:  append(slices.Clone(workerTools), OpCreateItem, OpUpdateItem, OpMarkReady),
-	RoleInbox: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel},
+	RoleSpec: append(slices.Clone(workerTools), OpCreateItem, OpUpdateItem, OpMarkReady),
+	RoleInbox: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpInbox,
+		OpRoadmap},
 	RoleHuman: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpConfig,
-		OpSweep, OpNotified},
+		OpSweep, OpNotified, OpInbox, OpRoadmap},
 }
 
 // ErrRefused is the error of an operation that the role of the caller may not do, or that the state refuses.

@@ -3,6 +3,7 @@ package funnel
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -125,22 +126,82 @@ func (t *tx) propose(item string, fields map[string]string) (string, error) {
 	return q.ID, t.save(q)
 }
 
-// Answer records the answer of the user to a question. The answer to the last open blocking question of a task puts
-// the task back to ready. The answer "accept" to a proposal applies its change.
+// AnswerSpec is one answer of a batch (step F5). Option (from 1) takes the text of that option; Recommended takes
+// the guess of the agent. With an option or the recommendation, Text is a note to the answer. Else Text is the answer.
+type AnswerSpec struct {
+	ID          string `json:"id"`
+	Text        string `json:"text,omitempty"`
+	Option      int    `json:"option,omitempty"`
+	Recommended bool   `json:"recommended,omitempty"`
+}
+
+// AnswerResult is the effect of one answer: Ready is the task that the answer put back to ready, Flagged the task
+// that the answer flags for the verifier, Finding the task of the kind finding that the answer made.
+type AnswerResult struct {
+	ID      string `json:"id"`
+	OK      bool   `json:"ok"`
+	Error   string `json:"error,omitempty"`
+	Answer  string `json:"answer,omitempty"`
+	Ready   string `json:"ready,omitempty"`
+	Flagged string `json:"flagged,omitempty"`
+	Finding string `json:"finding,omitempty"`
+}
+
+// AnswerBatch records a batch of answers, each in its own operation: a refused answer does not stop the others. The
+// error is only for a call that the role may not make, or for an empty batch.
+func (s *Service) AnswerBatch(c Caller, answers []AnswerSpec) ([]AnswerResult, error) {
+	if !slices.Contains(May[c.Role], OpAnswer) {
+		return nil, refused("the role %q may not call %s", c.Role, OpAnswer)
+	}
+	if len(answers) == 0 {
+		return nil, refused("answer needs an id, or a list of answers")
+	}
+	out := make([]AnswerResult, 0, len(answers))
+	for _, a := range answers {
+		r, err := s.answer(c, a)
+		if err != nil {
+			r = AnswerResult{ID: a.ID, Error: err.Error()}
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// Answer records the answer of the user to a question (the text of the answer).
 func (s *Service) Answer(c Caller, id, text string) error {
-	return s.do(c, OpAnswer, func(t *tx) error {
-		q, ok := t.st.questions[id]
+	_, err := s.answer(c, AnswerSpec{ID: id, Text: text})
+	return err
+}
+
+// answer records one answer. The answer to the last open blocking question of a task puts the task back to ready.
+// The answer "accept" to a proposal applies its change.
+func (s *Service) answer(c Caller, a AnswerSpec) (AnswerResult, error) {
+	res := AnswerResult{ID: a.ID}
+	err := s.do(c, OpAnswer, func(t *tx) error {
+		q, ok := t.st.questions[a.ID]
 		if !ok {
-			return fmt.Errorf("no question %s", id)
+			return fmt.Errorf("no question %s", a.ID)
 		}
 		if q.State != QOpen {
-			return refused("%s is %s", id, q.State)
+			return refused("%s is %s", a.ID, q.State)
 		}
-		text = strings.TrimSpace(text)
+		text, note := strings.TrimSpace(a.Text), ""
+		switch {
+		case a.Option != 0 && a.Recommended:
+			return refused("%s: give option or recommended, not both", a.ID)
+		case a.Option != 0:
+			if a.Option < 1 || a.Option > len(q.Options) {
+				return refused("%s has no option %d (it has %d)", a.ID, a.Option, len(q.Options))
+			}
+			text, note = q.Options[a.Option-1], text
+		case a.Recommended:
+			text, note = strings.TrimSpace(q.Guess), text
+		}
 		if text == "" {
-			return refused("an answer needs a text")
+			return refused("an answer needs a text, an option or recommended")
 		}
-		q.State, q.Answer, q.AnsweredBy, q.AnsweredAt = QAnswered, text, c.Session, t.now
+		q.State, q.Answer, q.Note, q.AnsweredBy, q.AnsweredAt = QAnswered, text, note, c.Session, t.now
+		res.Answer = text
 		if err := t.save(q); err != nil {
 			return err
 		}
@@ -161,6 +222,7 @@ func (s *Service) Answer(c Caller, id, text string) error {
 		if q.Blocking {
 			if task.State == StateBlocked && len(t.openBlocking(task.ID)) == 0 {
 				task.State, task.ReadyAt = StateReady, t.now
+				res.Ready = task.ID
 				return t.save(task)
 			}
 			return nil
@@ -170,16 +232,25 @@ func (s *Service) Answer(c Caller, id, text string) error {
 		}
 		// The answer is against the guess on which the agent worked (plan 06, "Questions").
 		if task.State == StateDone {
-			_, err := t.newTask(TaskSpec{Title: fmt.Sprintf("%s: the answer to %s is against the guess", task.ID, q.ID),
+			f, err := t.newTask(TaskSpec{Title: fmt.Sprintf("%s: the answer to %s is against the guess", task.ID, q.ID),
 				Kind: KindFinding, Role: RoleImplementer, Release: task.Release, Parent: task.ID, Base: task.Base,
 				Target: task.Target, Acceptance: []string{
 					fmt.Sprintf("The work of %s follows the answer to %s: %s (guess was: %s)", task.ID, q.ID, text, q.Guess)},
 			}, StateReady)
+			if f != nil {
+				res.Finding = f.ID
+			}
 			return err
 		}
 		task.GuessContradict = append(task.GuessContradict, q.ID)
+		res.Flagged = task.ID
 		return t.save(task)
 	})
+	if err != nil {
+		return AnswerResult{}, err
+	}
+	res.OK = true
+	return res, nil
 }
 
 // apply applies the change of an accepted proposal, as the user.

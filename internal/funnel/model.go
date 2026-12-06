@@ -146,20 +146,22 @@ type Change struct {
 
 // Question is a work item of the type question. A proposal is a question with a Change.
 type Question struct {
-	ID         string    `json:"id"`
-	Type       string    `json:"type"`
-	Item       string    `json:"item,omitempty"`
-	Text       string    `json:"question"`
-	Options    []string  `json:"options"`
-	Guess      string    `json:"guess"`
-	Blocking   bool      `json:"blocking"`
-	Forced     bool      `json:"forced_blocking,omitempty"`
-	Refs       []string  `json:"refs,omitempty"`
-	State      string    `json:"state"`
-	Owner      string    `json:"owner"`
-	AskedBy    string    `json:"asked_by"`
-	AskedRole  string    `json:"asked_role"`
-	Answer     string    `json:"answer,omitempty"`
+	ID        string   `json:"id"`
+	Type      string   `json:"type"`
+	Item      string   `json:"item,omitempty"`
+	Text      string   `json:"question"`
+	Options   []string `json:"options"`
+	Guess     string   `json:"guess"`
+	Blocking  bool     `json:"blocking"`
+	Forced    bool     `json:"forced_blocking,omitempty"`
+	Refs      []string `json:"refs,omitempty"`
+	State     string   `json:"state"`
+	Owner     string   `json:"owner"`
+	AskedBy   string   `json:"asked_by"`
+	AskedRole string   `json:"asked_role"`
+	Answer    string   `json:"answer,omitempty"`
+	// Note is a note of the user to an answer that is an option or the recommendation (step F5).
+	Note       string    `json:"note,omitempty"`
 	AnsweredBy string    `json:"answered_by,omitempty"`
 	AnsweredAt time.Time `json:"answered_at,omitzero"`
 	Proposal   *Change   `json:"proposal,omitempty"`

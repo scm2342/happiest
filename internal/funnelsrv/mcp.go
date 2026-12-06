@@ -141,7 +141,7 @@ func (s *Server) call(c funnel.Caller, tool string, args json.RawMessage) map[st
 	return map[string]any{"content": []any{map[string]any{"type": "text", "text": string(data)}}}
 }
 
-// toolNames are the MCP tools; the local operations (init, config, inbox, roadmap, sweep) are not reachable from a
+// toolNames are the MCP tools; the local operations (init, config, sweep) are not reachable from a
 // session, also not for a role whose `may` list would permit them.
 var toolNames = func() map[string]bool {
 	m := map[string]bool{}

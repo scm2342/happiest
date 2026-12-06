@@ -121,3 +121,73 @@ func TestHookStopInput(t *testing.T) {
 		t.Fatalf("input that is not JSON: %s", out)
 	}
 }
+
+// Step F5: a session of the role inbox sees inbox and roadmap in tools/list and answers a batch in one tools/call; a
+// worker session gets a tool error for inbox.
+func TestInboxThroughMCP(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	svc := funnel.New(filepath.Join(dir, "state"), nil)
+	srv := &Server{Svc: svc, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sess, local := filepath.Join(dir, "s.sock"), filepath.Join(dir, "l.sock")
+	go func() { _ = srv.Run(ctx, sess, local) }()
+	cl := Client{Socket: local}
+	var err error
+	for i := 0; i < 1000; i++ {
+		if err = cl.Call("p", "scm", funnel.OpInit, funnel.Args{Project: "p", Owner: "scm"}, nil); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	impl := funnel.Caller{User: "scm", Session: "I1", Role: funnel.RoleImplementer, Project: "p"}
+	var ids []string
+	for _, text := range []string{"a?", "b?"} {
+		q, _, err := svc.Ask(impl, funnel.AskSpec{Text: text, Options: []string{"x", "y"}, Guess: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, q.ID)
+	}
+	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", sess)
+	}}}
+	rpc := func(session, role, body string) string {
+		req, _ := http.NewRequest(http.MethodPost, "http://funnel/mcp", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(funnel.HeaderUser, "scm")
+		req.Header.Set(funnel.HeaderSession, session)
+		req.Header.Set(funnel.HeaderRole, role)
+		req.Header.Set(funnel.HeaderProject, "p")
+		resp, err := hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	list := rpc("U1", funnel.RoleInbox, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	if !strings.Contains(list, `"name":"inbox"`) || !strings.Contains(list, `"name":"roadmap"`) {
+		t.Fatalf("tools/list of the inbox: %s", list)
+	}
+	in := rpc("U1", funnel.RoleInbox, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"inbox","arguments":{"limit":1}}}`)
+	if strings.Contains(in, `"isError":true`) || !strings.Contains(in, `\"more\":1`) {
+		t.Fatalf("inbox: %s", in)
+	}
+	ans := rpc("U1", funnel.RoleInbox, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"answer",
+		"arguments":{"answers":[{"id":"`+ids[0]+`","option":2},{"id":"`+ids[1]+`","recommended":true}]}}}`)
+	if strings.Contains(ans, `"isError":true`) || strings.Count(ans, `\"ok\":true`) != 2 {
+		t.Fatalf("answer: %s", ans)
+	}
+	worker := rpc("I1", funnel.RoleImplementer, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"inbox","arguments":{}}}`)
+	if !strings.Contains(worker, `"isError":true`) {
+		t.Fatalf("inbox of an implementer: %s", worker)
+	}
+}

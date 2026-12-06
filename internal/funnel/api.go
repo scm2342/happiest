@@ -37,7 +37,7 @@ var (
 )
 
 // Tools are the operations that a session can see in tools/list (filtered by its `may` list). The operations only
-// for the role human (init, config, inbox, roadmap, sweep) are not MCP tools.
+// for the role human (init, config, sweep) are not MCP tools; inbox and roadmap are for the role inbox too (F5).
 var Tools = []Tool{
 	{OpNextItem, "Take the next task for your role. The answer has the task, the branch, the base and the path of the " +
 		"worktree; null when no task is ready. Call heartbeat with the task ID after you made the worktree.",
@@ -78,15 +78,26 @@ var Tools = []Tool{
 		"proposal for the user.", obj([]string{"id", "fields"}, map[string]any{"id": str, "fields": strMap})},
 	{OpMarkReady, "Move a task from draft to ready, if the Definition of Ready passes. Give the status of each linked " +
 		"ADR as you read it on the integration branch.", obj([]string{"id"}, map[string]any{"id": str, "adrs": strMap})},
-	{OpAnswer, "Record the answer of the user to a question (accept or reject for a proposal).",
-		obj([]string{"id", "text"}, map[string]any{"id": str, "text": str})},
+	{OpAnswer, "Record answers of the user, a batch in one call: answers is a list of {id, option, recommended, text}. " +
+		"option (from 1) takes the text of that option, recommended takes the recommendation of the agent; text is " +
+		"then a note of the user, else text is the answer. For a proposal, option 1 is accept and 2 is reject. Each " +
+		"answer is recorded alone: the result has ok or the error, and the task that became ready. Record only what " +
+		"the user said.", obj(nil, map[string]any{"answers": map[string]any{"type": "array", "items": obj([]string{"id"},
+		map[string]any{"id": str, "option": integer, "recommended": boolean, "text": str})}, "id": str, "option": integer,
+		"recommended": boolean, "text": str})},
 	{OpComplete, "Complete a task of the role human with the result that the user gives (a release task: the tag).",
 		obj([]string{"id", "result"}, map[string]any{"id": str, "result": str})},
 	{OpCancel, "Cancel a task in draft, ready or blocked, with the reason of the user.",
 		obj([]string{"id", "reason"}, map[string]any{"id": str, "reason": str})},
+	{OpInbox, "Show what the user must look at: the open questions (blocking first, with the options and the " +
+		"recommendation), the proposals, the amendments, the tasks of the user, and the answers against a guess. limit " +
+		"is the size of a batch of questions (for example 5); open is the number of all open questions.",
+		obj(nil, map[string]any{"limit": integer})},
+	{OpRoadmap, "Show the releases in order, with the tasks by state, the open blocking questions and the tasks of " +
+		"the user; then the backlog.", obj(nil, map[string]any{})},
 }
 
-// Local operations: only for the role human (the terminal, the dispatcher).
+// Local operations: only for the role human (the terminal, the dispatcher). inbox and roadmap: also the role inbox.
 const (
 	OpInit      = "init"
 	OpConfigGet = "config_get"
@@ -131,6 +142,11 @@ type Args struct {
 	Text      string   `json:"text"`
 	Result    string   `json:"result"`
 
+	Answers     []AnswerSpec `json:"answers"`
+	Option      int          `json:"option"`
+	Recommended bool         `json:"recommended"`
+	Limit       int          `json:"limit"`
+
 	Type     string            `json:"type"`
 	State    string            `json:"state"`
 	Release  string            `json:"release"`
@@ -173,6 +189,11 @@ type Next struct {
 type Asked struct {
 	Question Question    `json:"question"`
 	Next     *Assignment `json:"next,omitempty"`
+}
+
+// Answered is the answer of answer: one result for each answer, in order.
+type Answered struct {
+	Results []AnswerResult `json:"results"`
 }
 
 // Done is the answer of a tool without a result.
@@ -253,7 +274,13 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 	case OpMarkReady:
 		return Done{true}, s.MarkReady(c, a.ID, a.ADRs)
 	case OpAnswer:
-		return Done{true}, s.Answer(c, a.ID, a.Text)
+		answers := a.Answers
+		if a.ID != "" {
+			answers = append([]AnswerSpec{{ID: a.ID, Text: a.Text, Option: a.Option, Recommended: a.Recommended}},
+				answers...)
+		}
+		results, err := s.AnswerBatch(c, answers)
+		return Answered{results}, err
 	case OpComplete:
 		return Done{true}, s.Complete(c, a.ID, a.Result)
 	case OpCancel:
@@ -266,7 +293,7 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 	case OpConfigSet:
 		return Done{true}, s.ConfigSet(c, a.Key, a.Value)
 	case OpInbox:
-		return s.Inbox(c)
+		return s.Inbox(c, a.Limit)
 	case OpRoadmap:
 		return s.Roadmap(c)
 	case OpSweep:

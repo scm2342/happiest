@@ -687,7 +687,7 @@ func TestQuestions(t *testing.T) {
 		if tk := e.task(id); len(tk.GuessContradict) != 1 {
 			t.Fatalf("not flagged: %+v", tk)
 		}
-		in, err := e.s.Inbox(e.human)
+		in, err := e.s.Inbox(e.human, 0)
 		e.ok(err)
 		if len(in.Flagged) != 1 {
 			t.Fatal("the inbox does not show the flag")
@@ -789,7 +789,7 @@ func TestSpecCannotChangeTheOrder(t *testing.T) {
 	if e.release(r.ID).State != RelPlanned {
 		t.Fatal("spec activated a release")
 	}
-	in, err := e.s.Inbox(e.human)
+	in, err := e.s.Inbox(e.human, 0)
 	e.ok(err)
 	if len(in.Proposals) != 2 {
 		t.Fatalf("proposals %+v", in.Proposals)
@@ -951,7 +951,7 @@ func TestAmendmentAndInbox(t *testing.T) {
 		t.Fatalf("%+v", task)
 	}
 	e.ready(TaskSpec{Title: "phone", Role: RoleHuman})
-	in, err := e.s.Inbox(e.caller(RoleInbox, "in1"))
+	in, err := e.s.Inbox(e.caller(RoleInbox, "in1"), 0)
 	e.ok(err)
 	if len(in.Amendments) != 1 || len(in.HumanTasks) != 1 {
 		t.Fatalf("%+v", in)
