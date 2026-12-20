@@ -2,7 +2,9 @@
 
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
 6 and 9 to 17 on 2026-12-01. Questions 50 to 72 are for the work funnel (06, ADR-0016; 2026-12-05). The user
-answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Open: 46 and 47 (after one month with the build gate).
+answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 are from the practice of Magrathea on
+2026-12-19 (07). Questions 89 to 93 are the decisions of 2026-12-20 (08, 09). Open: 46 and 47 (after one month with
+the build gate), and 84 to 88.
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -658,3 +660,78 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Open: 46 and 47 (afte
     Recommendation: C.
     **Decision (user, 2026-12-06):** C. The worktrees are in `/workspaces/<project>/.w/<task ID>`, and Magrathea
     makes the sockets of its tests in a short directory (step F7).
+
+84. **When does the `integration` check of a project run?** (06, "Checks"; 07, "The practice on 2026-12-19")
+    06 runs it after a number of integrations, once each day, and for a release. The rule of the user for Magrathea
+    and Hotblack is: the full check runs only before a release. One full check of Magrathea is 1517 builds.
+    - A. A key of the project configuration with a list of triggers (`count`, `daily`, `release`). The default is
+      `release` only. Risk: a defect stays hidden until the release, and the release goes back to `active`.
+    - B. Keep the three triggers for each project. Risk: the cost of the build machines; it is against the rule of
+      the user.
+    Recommendation: A.
+85. **What does a `check` task do with a test that fails under load?** (06, "Checks"; 07, "The practice on
+    2026-12-19")
+    The full check of Magrathea sometimes fails because of the load, not because of a defect.
+    - A. The session of the `check` task runs each failed check again, alone, one time. If it passes, the result is
+      "passed", the report names the check, and the service makes a finding "flaky test" with a low priority. If it
+      fails again, the result is "failed". Risk: a real race passes at the second run.
+    - B. A failed check is "failed". Risk: a release waits for a new full check (84 minutes) for no defect.
+    - C. The agent decides between "load" and "bug" without a rule. Risk: no two sessions decide the same.
+    Recommendation: A.
+86. **Does the funnel get an auto mode for questions?** (06, "Questions" and "Risks"; 07, "The practice on
+    2026-12-19")
+    In 06, a small decision of an agent is a question that does not block, with a guess. The work continues, but
+    the question stays in the inbox until the user answers. Magrathea went the other way: in auto mode the agent
+    decides by written rules and records the decision.
+    - A. A key of the project configuration: the subjects that an agent decides itself, each with its rule (a file
+      of the project). The agent records the decision as an answered question with the mark "decided by the agent".
+      The inbox lists these questions apart, and the user can open one again; this flags the task for the verifier,
+      as an answer against a guess. Risk: a wrong rule makes many wrong decisions before the user reads the list.
+    - B. No auto mode. Risk: the inbox grows; the user answers many questions whose guess was correct.
+    - C. Auto mode as a setting of a session. Risk: the dispatcher starts the sessions, not the user.
+    Recommendation: A.
+87. **Does the integration keep the commits of a task branch?** (06, "Code"; 07, "The practice on 2026-12-19" and
+    gap 8)
+    06 says "rebase, one commit for each task" for Magrathea, and `happiest-task` makes a squash. The rule of
+    Magrathea and Hotblack is one commit for each finding or logical change, and a patch release needs these
+    commits for a cherry-pick.
+    - A. Three methods: `rebase` keeps each commit of the branch on the target, `squash` makes one commit (the
+      behaviour of today), `merge` makes a merge commit. A project selects one. With `rebase`, the verifier also
+      checks the message of each commit. Magrathea and Hotblack use `rebase`. Risk: a branch with "fix the fix"
+      commits reaches the target; the brief must tell the implementer to clean the branch before `submit`.
+    - B. Only the squash, and one task for each finding. Risk: a review round with 30 findings makes 30 tasks, 30
+      reviews and 30 integrations.
+    Recommendation: A.
+88. **Which model do the sub-agents of a session with a role use?** (06, "One backend entry and the role from the
+    service"; 07, gap 9)
+    The review skills of Magrathea start sub-agents with a named model. A role has one model in the configuration.
+    - A. A role has a list of permitted models; the first is the model of the session. A sub-agent can use each
+      model of the list. The limits of the model requests (02, "Limits") count all of them. Risk: a session uses the
+      most expensive model of the list for all sub-agents.
+    - B. One model for each role; a skill that names another model changes. Risk: a change in each project.
+    Recommendation: A.
+89. ~~**How does happiest become open source?**~~ (01; ADR-0005)
+    The first development used a cluster and a configuration repository of a company. The company agreed: the user
+    takes happiest private and makes it open source.
+    **Decision (user, 2026-12-20):** rewrite the git history before the publication (the author address, the names
+    of the company in the commit messages). happiest stays usable for the company: the parts for a cluster with
+    many users stay as options (the portal, Keycloak, the provisioning at the first login, a second instance). The
+    names of the company and of its hosts go out of the tree. The steps are in 04, "Publication".
+90. ~~**Which project is the first project of the work funnel?**~~ (07; 08)
+    **Decision (user, 2026-12-20):** Hotblack (`~/plang/go/hotblack`), from its Phase 1 (08). Magrathea is more
+    complex; it comes later (07; 04, step F7).
+91. ~~**Where do the builds of the home instance run?**~~ (09; 02, "Build gate"; nixda)
+    **Decision (user, 2026-12-20):** on the host of the instance first, with an overflow to EC2 through nixda (the
+    hybrid mode of nixda with a new rule "local first"). The machine is a desktop computer, approximately as the
+    laptop `laptop1`; the user gives the exact data later.
+92. ~~**Which builds of a session go through the build gate on the home instance?**~~ (09; questions 39 and 48)
+    Question 48 sends only the derivations that need `kvm`. nixda refuses an input that the client built itself,
+    and the Nix builder of a user builds without the sandbox of Nix (question 39).
+    - A. All builds go through the gate to the Nix daemon of the host; the builder of the user builds nothing.
+    - B. Only `kvm` builds; nixda trusts the key of the builder. Risk: it trusts builds without a sandbox.
+    Recommendation: A.
+    **Decision (user, 2026-12-20):** A, as an option of the manifest. Question 48 stays the default for other
+    instances.
+93. ~~**Which license has happiest?**~~
+    **Decision (user, 2026-12-20):** MIT or Apache-2.0, at the choice of the user of the software, as Hotblack
+    (`LICENSE-MIT`, `LICENSE-APACHE`).

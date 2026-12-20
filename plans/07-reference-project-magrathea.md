@@ -1,12 +1,17 @@
 # 07 – Reference project: Magrathea
 
-Status: **draft** (2026-12-05). Magrathea (`~/temp/magrathea`, a management system for Nebula networks) is the first
-project that the user wants to develop with happiest and the work funnel (06). This document lists what Magrathea
-needs, what happiest gives, and the gaps.
+Status: **draft** (2026-12-05; updated 2026-12-20). Magrathea (`~/plang/go/magrathea`, a management system for
+Nebula networks) was the first project that the user wanted to develop with happiest and the work funnel (06). The
+user decided on 2026-12-20 (question 90): Hotblack is the first project (08), and Magrathea is the second
+(04, step F7). This document lists what Magrathea needs, what happiest gives, and the gaps.
 
 The facts are from a read of both repositories on 2026-12-05. The agent did not build or run a part of Magrathea. The
 numbers are from `origin/main` of Magrathea, commit `461cb731` (2026-12-05; `VERSION` 0.37.0, not released; the last
 tag is `v0.36.0`). The numbers change each day: the VM tests grew from 39 to 50 in three days.
+
+An agent of the Magrathea repository gave new facts on 2026-12-19 (`main` at commit `d25a2603`; `VERSION` 0.51.0,
+not tagged; the last tag is `v0.50.0`). The text with the date 2026-12-19 uses these facts. The agent of happiest
+did not check them. The repository of Magrathea is now on GitHub (`github.com/scm2342/magrathea`, public).
 
 ## Scope
 
@@ -21,6 +26,12 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
 - **Checks.** `check` runs `nix flake check` with a maximum of 6 builds: 68 checks; 17 without KVM, and 51 with KVM
   (50 NixOS VM tests and the Android emulator). The largest VM needs 4 GB of memory. Some tests start a second
   QEMU with images of Debian, Ubuntu, Fedora and Alpine.
+  On 2026-12-19: 62 VM tests. One full `check` makes 1517 builds and takes 84 minutes on the laptop. Each change of
+  `README.md`, `doc/` or `mobile/` changes the source of all VM tests: the check then builds all of them again.
+- **Checks outside `check`** (2026-12-19). The slow checks `k8s-https` and `chaos`. The platform checks: `check-bsd`
+  (OpenBSD and FreeBSD in VMs with KVM), `check-windows` (the Go tests in a Windows VM; the ISO is from the owner
+  and is not in git), `check-darwin` and `darwin-level-b` (the Mac of the owner, over SSH). A release runs the
+  platform checks.
 - **Android.** The SDK, the NDK, gomobile and Gradle come from Nix (unfree packages, accepted in the flake of
   Magrathea).
 - **The network.** The Go module proxy, vuln.go.dev, github.com, cache.nixos.org, Google Maven, Maven Central, the
@@ -39,7 +50,7 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
 | The 50 NixOS VM tests, `vm-test <name>` | Works with the build gate | The entry of the gate has `kvm` and `nixos-test` |
 | The check `android-emulator` | Works with the build gate, not tested | Magrathea did not test it at nixbuild.net; the SDK is approximately 2 GB to upload |
 | `check-remote` of Magrathea | Not necessary | It needs the SSH key of the user; the gate replaces it |
-| The flake input `git+ssh://gitea@…` | Gap 1 | |
+| The flake input `git+ssh://gitea@…` | No such input now (2026-12-19) | Gap 1 stays for a project on a Gitea host (08) |
 | The memory and the disk of a session, the builder, the store | Gap 2 | |
 | Sync with the laptop | Gap 3 | |
 | The branches of the tasks | Solved in 06: `happiest/<task ID>` | The push filter stays |
@@ -49,9 +60,10 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
 | `fuzz-long` (11 hours), `vm-test chaos` | The user, by the rule of Magrathea | A task of the role `human` (06) |
 | Signatures, tags, the push to `main`, phones | Only the user | Tasks of the role `human`, with a result |
 | The check `tested-records` (each "tested on a phone" needs a row in plan 14) | Works with a follow-up task | The result of the `human` task goes into the file on a task branch |
-| The presentation (`docs/presentation/build.sh`) | Not available | It needs LibreOffice of the host |
-| Release 0.38: the hosting on GitHub, a check of each change there | Gap 11 | |
-| Release 0.39: a Mac as a Nix builder and as a test host | Gap 12 | |
+| The presentation (`docs/presentation/build.sh`) | A Nix build (2026-12-19), not tested in the builder | `legacyPackages.<system>.presentation` has python-pptx, LibreOffice and the fonts; each release changes the slides |
+| The platform checks `check-bsd`, `check-windows`, `check-darwin`, `darwin-level-b` | `check-bsd`: the build gate, not tested. The others: only the user | The Windows ISO and the Mac are of the owner; a part of the release task |
+| The hosting on GitHub, a check of each change there (from release 0.38) | Gap 11 | In use on 2026-12-19 |
+| A Mac as a Nix builder and as a test host (from release 0.39) | Gap 12 | In use on 2026-12-19 |
 
 ## Gaps in happiest
 
@@ -60,6 +72,8 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
    in the store and does not fetch. A new store of happiest has no such path: the evaluation of this check fails.
    Fix: an SSH user for each host in `gitHosts`. To check: the git fetcher of Nix reads the `GIT_CONFIG_*`
    variables.
+   Update 2026-12-19: Magrathea has no Gitea input now, and its repository is on GitHub. The gap stays for a
+   project on a Gitea host: the remote of Hotblack is `gitea@git.example.org:owner/hotblack.git` (08).
 2. **Sizes for one workspace.** The defaults are 2 CPU and 4 GiB for a session, 4 GiB for the builder, 50 GiB for
    the store, 10 GiB for a workspace, and a quota of 4 CPU and 12 GiB for the namespace. Magrathea evaluates 68
    checks, runs Gradle and 6 builds at the same time. With the funnel, 2 to 4 sessions run at the same time, each
@@ -95,9 +109,14 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
 11. **GitHub (release 0.38 of Magrathea).** The repository moves to GitHub; the Gitea goes away. Gap 1 then changes.
     GitHub runs the fast checks; the full `check` stays "on the machine of the owner before a push". In happiest
     this is the `integration` check of 06.
+    In use on 2026-12-19: GitHub Actions runs the fast checks, and a pre-push hook runs the full `check` on the
+    machine of the owner.
 12. **A Mac (release 0.39 of Magrathea).** The plan of Magrathea uses a Mac of the user as a Nix builder
     (`aarch64-darwin`) and as a test host over SSH. The build gate has only machines for `kvm`, and a session has
     no SSH. happiest has no place for this now. The user decided: not now (question 64).
+    In use on 2026-12-19: the Mac is a remote Nix builder and a test host (`check-darwin`, `darwin-level-b`), and
+    macOS is a supported device from release 0.39. Question 64 stays. The Mac checks are a part of the release task
+    of the user ("The practice on 2026-12-19", "Releases").
 
 Gap 7 and the entry `.w` of gap 3 go to step F6 of 04. Gaps 1, 2, the other parts of 3, and 8 to 10 go to
 step F7. Gaps 4 and 5 go to the build gate (04, phase 2). Gap 6 needs no work. Gap 11 changes gap 1 when Magrathea
@@ -105,15 +124,18 @@ moves to GitHub. Gap 12 has no step (question 64).
 
 ## The process of Magrathea today
 
-| Artefact | Where | Count | ID |
-|----------|-------|-------|----|
-| Plans | `plans/NN-….md` | 48 | Two digits |
-| Questions | `plans/06-open-questions.md` (1355 lines) | 390, one open | A number, never used again |
-| ADRs | `adr/` | 77 | `ADR-NNNN` |
-| Ideas | `ideas/` | 39 | `IDEA-NNNN` |
-| Findings of reviews | `plans/30-security-fixes.md` | 195 | `F…`, `M-…`, `E-…`, `S-…`; reviewers use `A-…` to `E-…` in a round |
-| Security rounds | A section of plan 30; the report is not in git | 6 | `SR-YYYY-MM-DD` |
-| Releases | `VERSION`, tags, release branches | 49 tags in 14 days | Semver |
+| Artefact | Where | 2026-12-05 | 2026-12-19 | ID |
+|----------|-------|------------|------------|----|
+| Plans | `plans/NN-….md` | 48 | 60 | Two digits |
+| Questions | `plans/06-open-questions.md` | 390, one open; 1355 lines | 521; 2003 lines | A number, never used again |
+| ADRs | `adr/` | 77 | 93 | `ADR-NNNN` |
+| Ideas | `ideas/` | 39 | 55 | `IDEA-NNNN` |
+| Findings of reviews | `plans/30-security-fixes.md` | 195 | Approximately 474; the last ID is `S-462` | `F…`, `M-…`, `E-…`, `S-…`; reviewers use `A-…` to `E-…` in a round |
+| Security rounds | A section of plan 30; the report is not in git | 6 | 22 | `SR-YYYY-MM-DD` |
+| Releases | `VERSION`, tags, release branches | 49 tags in 14 days | 67 tags in 26 days; 26 release branches | Semver |
+| VM tests | `nix/tests/*.nix` | 50 | 62 | |
+| Commits | | Approximately 67 each day | Approximately 61 each day (859 in 14 days) | |
+| Questions that the agent decided | | 9 | 24 or more | |
 
 - The flow starts with an idea or a request. The agent writes a plan and questions with options and a
   recommendation. The user answers in batches. Then the agent implements step by step: a test first, the code and
@@ -124,7 +146,70 @@ moves to GitHub. Gap 12 has no step (question 64).
   The last security round made 14 findings and 14 fix commits in 25 minutes, without the user.
 - Some sessions work on `main` at the same time, in one tree. Of the last 74 commits, 53 change the findings list
   or the questions file.
-- The repository has no Stop hook and no "continue" mechanism.
+- On 2026-12-05 the repository had no Stop hook and no "continue" mechanism. This changed: refer to the next
+  section.
+
+## The practice on 2026-12-19, and the funnel
+
+The practice of Magrathea changed in two weeks. Each item gives the practice, and the consequence for the funnel.
+Hotblack uses the same work setup (08): the items also apply there.
+
+- **A Stop hook.** Magrathea has a local Stop hook (`.claude/hooks/stop-gate.local.py`, not in git). The last line
+  of each final message is `[hold]` (a real stop) or `[ready]` (the next step has a name). After `[ready]`, the user
+  has 30 seconds to type; then the hook tells Claude to continue. After 3 stops without a marker, the stop goes
+  through. Sessions also use `ScheduleWakeup` and `/loop` to wait for a check. Consequence: the hooks of 06 replace
+  this hook. The AGENTS.md of the project must not ask for the markers in a session with a role.
+- **Parallel work.** One main session works on `main`. It starts sub-agents with the Agent tool, each in its own
+  worktree (`isolation: worktree`). It reads their commits, runs the tests, and puts each commit onto `main` with a
+  cherry-pick. Each finding or logical change is one commit, and the integration keeps these commits.
+  Consequence: the integration of `happiest-task` makes one commit for each task (a squash). A task with more than
+  one finding loses the rule "one commit for each finding". Question 87.
+- **Who verifies.** The session that implements also verifies. An independent read comes only from the skills:
+  `security-round` (5 reviewer sub-agents; the main session then checks each finding against the code) and
+  `gui-review`. Consequence: the verifier of the funnel is a new cost for each task. It is also a gain: the check
+  of a security round rejects a part of the findings of the reviewers.
+- **Auto mode.** The user sets "auto mode" for a session. The agent then decides more: the release of each finding
+  of a security round (by the rules of the skill), the order of small work, small technical defaults. It records
+  each one as "decision by the agent (auto mode)". Consequence: 06 goes the other way (a question that does not
+  block, thus more items in the inbox). Question 86.
+- **Rules outside the repository.** The user gave many rules in the conversation. The agent keeps them in the
+  memory files of Claude Code on the laptop (36 files), not in git. A session in a pod has none of them. Refer to
+  "Changes in the Magrathea repository".
+- **Checks.** The `submit` level of today: `go test` of the changed packages; the parity test of `internal/mcp`;
+  golangci-lint for Linux, for `GOOS=windows` and with the build tag `magrathea_agent`; `go vet` for darwin,
+  openbsd and freebsd; the VM tests that the change touches, one at a time. The full `check` runs only before a
+  release (a rule of the user). 06 runs the `integration` check also after a number of integrations and once each
+  day. Question 84.
+- **Tests that fail under load.** The full check sometimes fails because of the load: `TestStopDuringLongPoll` (a
+  time limit), an ANR of the Android emulator. The agent then runs the test alone and decides between "load" and
+  "bug". Consequence: a `check` task needs this judgment or a rule. Question 85.
+- **A bug that the check finds.** The check of 2026-12-19 found a race (`S-462`). The practice: a new finding, a
+  failing test first, a fix commit, then a new full check. In the funnel this is a new task of the release, and the
+  release goes back to `active` (06 has this).
+- **Releases.** Approximately one release each day (0.38 to 0.51 in 14 days), and patch releases on branches. The
+  release commit changes more files than this document said: `README.md` (the status), `CHANGELOG.md`, the status
+  paragraph of `AGENTS.md`, plan 05 (the roadmap), plan 14 (the record of the VM tests), and the slides (`build.py`,
+  the `.odp` and the `.pdf`, checked page by page). Before the release: `update-vulndb`. After the tag: the
+  `VERSION` of the next release, and the upgrade test from the new tag. The user does `release sign` (the signed
+  release, the APK, the apt and dnf repositories), the tag, the push, and the platform checks on the release commit.
+  `release sign` and the check `tested-records` read the tables of plan 14: a template task must not change their
+  format.
+- **No tests by hand.** The user decided on 2026-12-19: no tests by hand for a release, only in exceptional cases.
+  Automate the test, or mark the part "not tested". Consequence: fewer tasks of the role `human`. A session with
+  the role `spec` does not make a "test by hand" task for each release. There is no such template task.
+- **Registers.** A security round is larger now (`S-431` to `S-461` in one round). It writes a section into plan 30,
+  one question for each release decision, one fix commit for each finding, then one commit that marks the findings.
+  Consequence: as before (question 63); the skill `security-round` must change (gap 9).
+- **Skills.** `security-round` has an auto mode that does not use `AskUserQuestion`: gap 9 is smaller there. The
+  rest of gap 9 stays. The skills ask for the model `fable` for the reviewer sub-agents. Question 88.
+- **Socket paths.** Not done: `internal/agent/connlimit_test.go` still makes its sockets in `t.TempDir()`
+  (question 83). It stays a task of step F7.
+- **The build gate.** `check-remote` of Magrathea is not measured. The first run on a remote store stopped at a
+  limit of 32 vCPUs. Gaps 4 and 5 stay.
+- **No change:** ASD-STE100 and 120 characters; Conventional Commits; a failing test first; `Tested: …`; the
+  documentation in the same commit; no push, tag or signature by an agent; `nix develop -c <command>`; `git add`
+  before a Nix build; the decision rules. The `doc/` directory has no history and no references to plans, ADRs or
+  questions; the publish step respects this.
 
 ## What the funnel does for Magrathea
 
@@ -177,6 +262,18 @@ agree. Thus the first use needs changes in Magrathea, as tasks of step F7:
 - AGENTS.md: the sections "Open questions", "Flow of the work" and "Git".
 - The two skills (gap 9), and `release/README.md` (gap 8).
 - The registers: the questions file and plan 30 stop at their last number.
+- The rules of the user that are only in the memory files of Claude Code on the laptop (2026-12-19). They go into
+  the AGENTS.md of Magrathea before the first use:
+  - Never run `fuzz-long` or `vm-test chaos`, and do not recommend them before release 1.0.
+  - Heavy VM tests run one at a time.
+  - The full check runs only before a release, not after each step.
+  - Before the full check: `go test` of the changed packages and the parity test of `internal/mcp`.
+  - Tests are hermetic: no test uses the Magrathea agent of the host.
+  - No tests by hand for a release, only in exceptional cases.
+  - Examine the suggestions of a report on their merits; decline or defer with a reason.
+  - Update the slides in each release.
+- Two rules of the laptop are not necessary in the funnel: "commit with explicit paths" (each task has its own
+  worktree) and "ignore the false messages of the nono hook" (a pod uses gVisor).
 
 This changes the process of another project. The user agreed (question 63, 2026-12-05).
 
@@ -184,12 +281,13 @@ This changes the process of another project. The user agreed (question 63, 2026-
 
 1. A workspace `magrathea` with the sizes of gap 2, on the list `buildWorkspaces`.
 2. The backend entries of the roles in Happier, and the configuration of the project (06, "Configuration"): the
-   roles with their backend IDs and limits, the ID formats, the checks of 06, the integration method (rebase), the
+   roles with their backend IDs and limits, the ID formats, the checks of 06, the integration method (question 87), the
    subjects that make a question blocking, the template tasks of a release, the directory for the publish step.
 3. The limits of the model requests in the manifest (02, "Limits"). The credential kind stays `subscription`
    (ADR-0018).
 4. The changes in the Magrathea repository (above).
-5. No import of the old registers at first. The 390 questions and the 195 findings stay in their files as history.
+5. No import of the old registers at first. The questions and the findings (521 and approximately 474 on
+   2026-12-19) stay in their files as history.
    Exception: the open question and the open findings become items, with the old ID as an alias.
 6. A session with the role `spec` makes the next release and the open work (the next plan steps) as tasks of this
    release. The user makes the release active.
