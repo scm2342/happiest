@@ -11,9 +11,20 @@
     { pkgs, ... }:
     let
       nodejs = pkgs.nodejs_22;
-      claudeRuntime = pkgs.claude-code.override {
-        manifest = lib.importJSON ./adapter/claude-runtime-manifest.json;
-      };
+      platformKey = "${pkgs.stdenv.hostPlatform.node.platform}-${pkgs.stdenv.hostPlatform.node.arch}";
+      runtimeManifest = lib.importJSON ./adapter/claude-runtime-manifest.json;
+      # nixpkgs installs claude-code from a zstd download (`claude.zst`) since 26.11. The manifest of the SDK names
+      # the plain binary. Thus the source is compressed here, and the install phase of nixpkgs stays as it is.
+      claudeRuntime =
+        (pkgs.claude-code.override { manifest = runtimeManifest; }).overrideAttrs
+          (
+            old:
+            lib.optionalAttrs (!lib.hasSuffix ".zst" runtimeManifest.platforms.${platformKey}.binary) {
+              src = pkgs.runCommand "claude-${runtimeManifest.version}.zst" {
+                nativeBuildInputs = [ pkgs.zstd ];
+              } "zstd -q -1 -T0 ${old.src} -o $out";
+            }
+          );
     in
     {
       packages.claude-runtime = claudeRuntime;
