@@ -225,6 +225,7 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
   - happiest: the option `allBuilds` of a build machine (question 92). Built 2026-12-20, tested in the Go tests
     and in the VM test `build-gate-all`.
   - nixda: the host as a worker of a pool `local`, and an order of the pools (question 91; plan 12 of nixda).
+    Done 2026-12-20 in the nixda repository.
   - The configuration of the host (not in this repository): k3s, happiest and nixda. The user: the machine, the
     AWS actions, the deploy.
   - Accept: a session from the phone operates on the host.

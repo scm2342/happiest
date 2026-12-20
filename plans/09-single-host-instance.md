@@ -127,7 +127,12 @@ The new rule is work in the nixda repository (its plan 12 and question 25):
 - The number of slots of the pool `local` is the point of the overflow. The cost limits of nixda (workers, vCPUs,
   instance hours for each day) stay the guard for the cost.
 - `buildLimits.maxParallel` of the gate must be more than the slots of the pool `local`. Else Nix in the builder
-  never sends sufficient builds for an overflow.
+  never sends sufficient builds for an overflow. This is also the switch of the operator: with a limit that is not
+  more than the local slots, each build of happiest stays on the host and costs nothing.
+- The gate connects as a client of nixda: the Unix user of the nixda clients, with the key of the gate. happiest
+  needs no Unix user of its own on the host.
+- Not counted against the local slots (nixda): a build with `preferLocalBuild`, a build while the nixda daemon does
+  not run, and a build of another client of the Nix daemon.
 
 Steps e and f of plan 10 of nixda (the configuration of the host, the first build on AWS) then use this host.
 The actions of the user for AWS stay as in that plan: the CA for IAM Roles Anywhere, the change of the
@@ -148,7 +153,7 @@ SCP, `tofu apply`, the upload of the worker image.
 |------|-------|---------|------|
 | a | happiest | The NixOS module; the VM test `k3s` uses it | the VM test `k3s` |
 | b | happiest | `allBuilds` for a machine of the gate; the builder with `max-jobs` 0 | the VM test `build-gate` |
-| c | nixda | The host as a worker of a pool `local`; the order of the pools (plan 12 of nixda) | VM tests of nixda |
+| c | nixda | The host as a worker of a pool `local`; the order of the pools (plan 12 of nixda). Done 2026-12-20 in nixda | VM tests of nixda |
 | d | the user | Push happiest and nixda to a git host; add both as inputs of the configuration of the host | |
 | e | the configuration of the host | The host: k3s, the module of happiest, `services.nixda`, the user `nixda` and the key of the gate, the sops secrets (prepared by the agent) | the evaluation, offline |
 | f | the user | The install of the machine; the AWS actions; the deploy; `happiest setup`; the login of Happier and of Claude | |
