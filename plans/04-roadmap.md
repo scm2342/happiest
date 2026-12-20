@@ -220,8 +220,9 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
 
 - F9: the home instance (09). Planned 2026-12-20. The steps a to g of 09:
   - happiest: a NixOS module for one host (k3s, gVisor, the manifest, the images); the VM test `k3s` uses it.
-  - happiest: the option `allBuilds` of a build machine (question 92); the VM test `build-gate`.
-  - nixda: the rule "local first" for a hybrid coordinator (question 91), in the nixda repository.
+  - happiest: the option `allBuilds` of a build machine (question 92). Built 2026-12-20, tested in the Go tests
+    and in the VM test `build-gate-all`.
+  - nixda: the host as a worker of a pool `local`, and an order of the pools (question 91; plan 12 of nixda).
   - `~/nixos`: the new host with k3s, happiest and nixda. The user: the machine, the AWS actions, the deploy.
   - Accept: a session from the phone operates on the host.
   - Accept: one VM test of Hotblack builds through the gate on the host; a forced overflow builds on EC2.

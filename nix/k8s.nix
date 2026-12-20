@@ -85,7 +85,9 @@ let
       # the Nix builder of a user to build machines outside the cluster, through happiest-proxy (port 7006), which
       # holds the credential. Off while buildMachines is empty (the default), thus the instances on dc1 do not change.
       # buildMachines: [ { host; hostKey ("ssh-ed25519 AAAA…"); port ? 22; user ? "root" (the key of the admin);
-      # tokenUser ? "authtoken" (the token of the user); maxJobs ? 4; features ? [ "kvm" "nixos-test" ]; } ].
+      # tokenUser ? "authtoken" (the token of the user); maxJobs ? 4; features ? [ "kvm" "nixos-test" ];
+      # allBuilds ? false (plan 09, question 92: each build of a workspace on the list goes to this machine, and the
+      # Nix builder of the user builds nothing; for a machine of the admin that builds with the sandbox of Nix) } ].
       # Credentials: the Happier saved secret HAPPIEST_NIXBUILD_TOKEN of the user first, else the SSH key of the admin
       # in the Secret happiest-build-<user> (key ssh-key, out of band).
       buildMachines ? [ ],

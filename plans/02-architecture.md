@@ -501,6 +501,12 @@ Manifest options (all off by default): `buildMachines` (the machines: `host`, `h
 for all other users, also the users of the provisioner; empty by default), `buildLimits` (`maxParallel`, default 2;
 `maxConnections`, default 4 × `maxParallel`; `queueTimeout`, default `30m`).
 
+A machine with `allBuilds` (question 92; 09; built 2026-12-20, the VM test `build-gate-all`): its entry has no
+mandatory feature, and the daemon of the builder cannot build for a workspace on the list. Thus each build of the
+workspace goes to the machine. This is for a machine of the admin that builds with the sandbox of Nix, for example
+the host of the home instance. The user of the machine needs no trust at its Nix daemon; the machine must sign its
+builds and trust its own key.
+
 - The gate does not write to a cache. The results go only into the store of the user. Thus this step does not
   decide question 46. The list of machines is an option; nixbuild.net is one entry. Thus it does not decide
   question 47.

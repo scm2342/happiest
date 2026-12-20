@@ -184,49 +184,75 @@
             '';
 
         # The build gate (plan 02, "Build gate"; plan 04, phase 2): k3s and a build machine outside the cluster.
-        build-gate =
-          let
-            # Test keys only (in the store): the host key of the build machine and the key of the admin.
-            keys = pkgs.runCommand "build-gate-keys" { nativeBuildInputs = [ pkgs.openssh ]; } ''
-              mkdir $out
-              ssh-keygen -q -t ed25519 -N "" -C host -f $out/host
-              ssh-keygen -q -t ed25519 -N "" -C admin -f $out/admin
-            '';
-            manifest = self.lib.mkK3sManifest {
-              inherit pkgs;
-              daemonImage = config.packages.image-test-daemon;
-              sessionImage = config.packages.image-test-session;
-              users = [ "sven" ];
-              portal.enable = false;
-              sync.enable = false;
-              gitHosts = [ ];
-              daemonCommand = [
-                "/bin/sh"
-                "-c"
-                "exec sleep 2147483647"
-              ];
-              # The node `remote` of the test (the second node: 192.168.1.2).
-              buildMachines = [
-                {
-                  host = "192.168.1.2";
-                  user = "builder";
-                  hostKey = builtins.readFile "${keys}/host.pub";
-                  maxJobs = 2;
-                }
-              ];
-              buildWorkspaces.sven = [ "w1" ];
-              # One build at a time (maxJobs 1), 4 connections at the gate, 10 s in its queue.
-              buildLimits = {
-                maxParallel = 1;
-                queueTimeout = "10s";
-              };
-            };
-          in
-          import ./tests/build-gate.nix {
-            inherit pkgs lib manifest keys;
-            inherit (manifest) images;
-            happiest = config.packages.happiest;
-          };
+        # build-gate-all: the same with a machine that takes all builds (plan 09, question 92).
+        inherit
+          (
+            let
+              buildGate =
+                allBuilds:
+                let
+                  # Test keys only (in the store): the host key of the build machine, the key of the admin, and the
+                  # key with which the build machine signs its builds.
+                  keys = pkgs.runCommand "build-gate-keys" { nativeBuildInputs = [ pkgs.openssh pkgs.nix ]; } ''
+                    mkdir $out
+                    ssh-keygen -q -t ed25519 -N "" -C host -f $out/host
+                    ssh-keygen -q -t ed25519 -N "" -C admin -f $out/admin
+                    export HOME=$TMPDIR NIX_STATE_DIR=$TMPDIR/state NIX_CONFIG="experimental-features = nix-command"
+                    nix key generate-secret --key-name build-gate-test-1 > $out/sign
+                    nix key convert-secret-to-public < $out/sign > $out/sign.pub
+                  '';
+                  manifest = self.lib.mkK3sManifest {
+                    inherit pkgs;
+                    daemonImage = config.packages.image-test-daemon;
+                    sessionImage = config.packages.image-test-session;
+                    users = [ "sven" ];
+                    portal.enable = false;
+                    sync.enable = false;
+                    gitHosts = [ ];
+                    daemonCommand = [
+                      "/bin/sh"
+                      "-c"
+                      "exec sleep 2147483647"
+                    ];
+                    # The node `remote` of the test (the second node: 192.168.1.2). With allBuilds: a user without
+                    # trust at the Nix daemon of the machine (as the user of a nixda coordinator).
+                    buildMachines = [
+                      {
+                        host = "192.168.1.2";
+                        user = if allBuilds then "hostuser" else "builder";
+                        hostKey = builtins.readFile "${keys}/host.pub";
+                        maxJobs = 2;
+                        inherit allBuilds;
+                      }
+                    ];
+                    buildWorkspaces.sven = [ "w1" ];
+                    # One build at a time (maxJobs 1), 4 connections at the gate, 10 s in its queue.
+                    buildLimits = {
+                      maxParallel = 1;
+                      queueTimeout = "10s";
+                    };
+                  };
+                in
+                import ./tests/build-gate.nix {
+                  inherit
+                    pkgs
+                    lib
+                    manifest
+                    keys
+                    allBuilds
+                    ;
+                  inherit (manifest) images;
+                  happiest = config.packages.happiest;
+                };
+            in
+            {
+              build-gate = buildGate false;
+              build-gate-all = buildGate true;
+            }
+          )
+          build-gate
+          build-gate-all
+          ;
 
         # What the auto-deploy of k3s does with objects that go away from a manifest (happiest remove, plan 02).
         k3s-prune = import ./tests/k3s-prune.nix { inherit pkgs; };

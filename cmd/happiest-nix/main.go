@@ -51,16 +51,16 @@ func main() {
 		var opts nixfwd.ServeOptions
 		if *gate != "" {
 			opts.Extra = func(ctx context.Context, ip string) []string {
-				b, err := nixfwd.GateBuilders(ctx, *gate, ip)
+				b, noLocal, err := nixfwd.GateBuilders(ctx, *gate, ip)
 				if err != nil {
 					// The build continues without the gate: a derivation that needs kvm fails with the message of Nix.
 					log.Warn("build gate: lookup", "ip", ip, "err", err)
 					return nil
 				}
 				if b != "" {
-					log.Info("build gate: builders for the connection", "ip", ip, "builders", b)
+					log.Info("build gate: builders for the connection", "ip", ip, "builders", b, "noLocal", noLocal)
 				}
-				return nixfwd.BuilderArgs(b)
+				return nixfwd.BuilderArgs(b, noLocal)
 			}
 		}
 		var l net.Listener

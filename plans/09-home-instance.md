@@ -51,7 +51,7 @@ network (02, "Onboarding"). The portal and the provisioning at the first login s
 The user decided (question 92): on this instance all builds of a session go to the Nix daemon of the host.
 
 1. A session runs a Nix command. It reaches the Nix builder of the user, as today (02, "Environments").
-2. The builder evaluates. It builds nothing: its `max-jobs` is 0. Each build goes to the entry of the gate.
+2. The builder evaluates. It builds nothing: each build goes to the entry of the gate (the mechanism is below).
 3. The gate (port 7006 of `happiest-proxy`) connects with OpenSSH to the host: the Unix user `nixda`, whose forced
    command is `nix-daemon --stdio`. The key is in the Secret `happiest-build-<user>` (02, "Build gate", the second
    credential). The host key is in `buildMachines`.
@@ -62,7 +62,12 @@ The user decided (question 92): on this instance all builds of a session go to t
 Changes in happiest (step F9 of 04):
 
 - A machine of `buildMachines` gets the option `allBuilds` (default off). With it, the entry of the gate has no
-  mandatory feature, and the builder starts its daemon with `max-jobs` 0. Question 48 stays the default.
+  mandatory feature, and the daemon of the builder cannot build. Question 48 stays the default.
+- "Cannot build": the daemon of the builder gets a `system` that no derivation has. `max-jobs` 0 is not sufficient:
+  the Nix client sends its own `max-jobs`, and a derivation with `preferLocalBuild` (for example `writeText`) then
+  builds in the builder. The machine refuses such a result as an input, because it has no signature. Found by the
+  VM test `build-gate-all`. The builtin derivations (`fetchurl`) stay in the builder; their results are
+  content-addressed.
 - `buildWorkspaces` and `buildLimits` do not change. A workspace that is not on the list builds in the builder, as
   today.
 - The NetworkPolicy of the proxy and the firewall of the host permit the connection from the container `proxy` to
@@ -78,11 +83,17 @@ Consequences:
   is a source path.
 - The store of the user has a copy of each result. The disk of the host holds both stores.
 
-To check in a VM test (the test `build-gate` with a host daemon that has a user without trust):
+Checked in the VM test `build-gate-all` (2026-12-20; the machine has a user without trust and signs its builds):
 
-- A source path of a flake that the builder copies to the host needs no signature.
-- A build with import-from-derivation operates when the builder has `max-jobs` 0.
-- `nix develop` and `direnv` in a session operate when the builder builds nothing.
+- A source path that the builder copies to the machine needs no signature.
+- A derivation that needs `kvm`, a derivation with `preferLocalBuild`, and a build with such an input build on the
+  machine.
+- Import-from-derivation operates.
+- The machine loses a result (a garbage collection). The builder gives it back for the next build, and the machine
+  accepts it because of its own signature. Thus the host must sign its builds and trust its key; nixda does this.
+- A workspace that is not on the list builds in the builder, as before.
+
+Not checked: `nix develop` and `direnv` in a session when the builder builds nothing; a real flake.
 
 ### Risk: code of an agent builds on the host
 
@@ -102,16 +113,19 @@ The hybrid mode of nixda (its plan 10) selects by feature: a pool with `requireA
 needs one of the features, and the host builds the rest. On a slow host this is correct. On a desktop computer
 with KVM it sends each VM test to EC2, also when the host has no load.
 
-The new rule, as work in the nixda repository (a new question and plan there):
+The new rule is work in the nixda repository (its plan 12 and question 25):
 
-- A pool gets an option for "overflow only". The Nix daemon tells the hook for each derivation if the daemon can
-  build it locally now (the field `amWilling` of the hook protocol; spike S-4 of nixda). With the option, the hook
-  declines while this field is 1. The daemon then builds on the host. When the field is 0 (no free slot, or a
-  feature that the host does not have), the hook uses the pool as today.
-- `services.nixda.localBuilds.maxJobs` is the number of builds on the host. It sets the point of the overflow.
-- The cost limits of nixda (workers, vCPUs, instance hours for each day) stay the guard for the cost.
-- To check in the VM test `hybrid` of nixda: the value of `amWilling` when the slots are full and when a feature
-  is missing; a build that waits for a worker must not block a free local slot.
+- A first design used the hook protocol: the Nix daemon tells the hook if a local build slot is free, and the hook
+  declines while it is free. A VM test of nixda showed on 2026-12-20 that this is wrong: `max-jobs` is a limit of
+  one connection to the Nix daemon, not of the host. The gate of happiest makes one connection for each build.
+  Thus no build went to EC2, and the host had no limit.
+- The design now: the host is a worker of its own pool `local` in nixda. nixda counts the builds of this pool for
+  all connections, as for an EC2 worker. The pools have an order: a build goes to the pool `local` while it has a
+  free slot, else to the EC2 pool.
+- The number of slots of the pool `local` is the point of the overflow. The cost limits of nixda (workers, vCPUs,
+  instance hours for each day) stay the guard for the cost.
+- `buildLimits.maxParallel` of the gate must be more than the slots of the pool `local`. Else Nix in the builder
+  never sends sufficient builds for an overflow.
 
 Steps e and f of plan 10 of nixda (the configuration of the host, the first build on AWS) then use the new host,
 not `host1`. The actions of the user for AWS stay as in that plan: the CA for IAM Roles Anywhere, the change of the
@@ -132,7 +146,7 @@ SCP, `tofu apply`, the upload of the worker image.
 |------|-------|---------|------|
 | a | happiest | The NixOS module; the VM test `k3s` uses it | the VM test `k3s` |
 | b | happiest | `allBuilds` for a machine of the gate; the builder with `max-jobs` 0 | the VM test `build-gate` |
-| c | nixda | The rule "local first" | the VM test `hybrid` of nixda |
+| c | nixda | The host as a worker of a pool `local`; the order of the pools (plan 12 of nixda) | VM tests of nixda |
 | d | the user | Push happiest and nixda to the Gitea of the user; the inputs in `~/nixos` (the lock needs the network) | |
 | e | `~/nixos` | The new host: k3s, the module of happiest, `services.nixda`, the user `nixda` and the key of the gate, the sops secrets (prepared by the agent) | the evaluation, offline |
 | f | the user | The install of the machine; the AWS actions; the deploy; `happiest setup`; the login of Happier and of Claude | |

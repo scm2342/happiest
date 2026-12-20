@@ -147,6 +147,24 @@ func TestGateLookup(t *testing.T) {
 	}
 }
 
+// A machine with allBuilds (plan 09, question 92): its entry has no mandatory feature, and the reply tells the
+// builder to build nothing itself. A workspace that is not on the list gets nothing of it.
+func TestGateLookupAllBuilds(t *testing.T) {
+	g := &Gate{MaxParallel: 3, Machines: []BuildMachine{
+		{Host: "host", HostKey: "ssh-ed25519 AAAA", MaxJobs: 8, Features: []string{"nixos-test", "kvm"}, AllBuilds: true},
+	}}
+	addr, _, _ := gateSetup(t, g)
+	out, _, _ := gateCall(t, addr, map[string]string{"op": "lookup", "ip": "10.42.0.11"})
+	if b, _ := out["builders"].(string); b != "ssh-ng://happiest-gate-w1-m0 x86_64-linux - 3 1 kvm,nixos-test -" ||
+		out["noLocal"] != true {
+		t.Errorf("a workspace on the list: %v", out)
+	}
+	out, _, _ = gateCall(t, addr, map[string]string{"op": "lookup", "ip": "10.42.0.12"})
+	if out["builders"] != nil || out["noLocal"] != nil {
+		t.Errorf("a workspace not on the list: %v", out)
+	}
+}
+
 // A build: the gate checks the list again, takes the credential (the token of the user first, else the key of the
 // admin) and copies the bytes in both directions.
 func TestGateBuild(t *testing.T) {
@@ -275,6 +293,10 @@ func TestParseBuildMachines(t *testing.T) {
 	if err != nil || len(ms) != 1 || ms[0].Port != 22 || ms[0].MaxJobs != 4 || ms[0].User != "root" ||
 		ms[0].TokenUser != "authtoken" || strings.Join(ms[0].Features, ",") != "kvm,nixos-test" {
 		t.Fatalf("defaults: %+v %v", ms, err)
+	}
+	ms, err = ParseBuildMachines(`[{"host":"h","hostKey":"k","features":["big-parallel"],"allBuilds":true}]`)
+	if err != nil || !ms[0].AllBuilds || strings.Join(ms[0].Features, ",") != "big-parallel" {
+		t.Fatalf("allBuilds without kvm: %+v %v", ms, err)
 	}
 	for _, bad := range []string{`[{"hostKey":"k"}]`, `[{"host":"h"}]`, `[{"host":"h","hostKey":"k","features":["big-parallel"]}]`, `{`} {
 		if _, err := ParseBuildMachines(bad); err == nil {

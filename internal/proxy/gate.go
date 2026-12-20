@@ -59,8 +59,12 @@ type BuildMachine struct {
 	// HostKey is the public host key ("ssh-ed25519 AAAA…"). Required: the gate checks the host strictly.
 	HostKey string `json:"hostKey"`
 	MaxJobs int    `json:"maxJobs"`
-	// Features are the system features of the machine. kvm is required (question 48).
+	// Features are the system features of the machine. kvm is required (question 48), but not with AllBuilds.
 	Features []string `json:"features"`
+	// AllBuilds: each build of a workspace on the list goes to the machine, not only a build that needs kvm, and the
+	// Nix builder of the user builds nothing (plan 09, question 92). For a machine in the trust domain of the admin
+	// that builds with the sandbox of Nix (the host of a single-host instance, a nixda coordinator).
+	AllBuilds bool `json:"allBuilds"`
 }
 
 // ParseBuildMachines reads the JSON list of the manifest and sets the defaults.
@@ -92,7 +96,7 @@ func ParseBuildMachines(s string) ([]BuildMachine, error) {
 		if len(m.Features) == 0 {
 			m.Features = []string{"kvm", "nixos-test"}
 		}
-		if !slices.Contains(m.Features, "kvm") {
+		if !m.AllBuilds && !slices.Contains(m.Features, "kvm") {
 			return nil, fmt.Errorf("machine %s: the features have no kvm", m.Host)
 		}
 	}
@@ -159,16 +163,26 @@ func (g *Gate) Waiting() int {
 }
 
 // Entry is the value of the option `builders` of the Nix builder for a workspace: one entry for each machine, kvm
-// mandatory (question 48), maxJobs the smaller of the limit of the user and of the machine.
+// mandatory (question 48; no mandatory feature for a machine with AllBuilds), maxJobs the smaller of the limit of
+// the user and of the machine.
 func (g *Gate) Entry(workspace string) string {
 	var lines []string
 	for i, m := range g.Machines {
 		features := slices.Clone(m.Features)
 		sort.Strings(features)
-		lines = append(lines, fmt.Sprintf("ssh-ng://%s%s-m%d x86_64-linux - %d 1 %s kvm", GateEntryPrefix, workspace, i,
-			min(max(g.MaxParallel, 1), m.MaxJobs), strings.Join(slices.Compact(features), ",")))
+		mandatory := "kvm"
+		if m.AllBuilds {
+			mandatory = "-"
+		}
+		lines = append(lines, fmt.Sprintf("ssh-ng://%s%s-m%d x86_64-linux - %d 1 %s %s", GateEntryPrefix, workspace, i,
+			min(max(g.MaxParallel, 1), m.MaxJobs), strings.Join(slices.Compact(features), ","), mandatory))
 	}
 	return strings.Join(lines, " ; ")
+}
+
+// NoLocal says that the Nix builder builds nothing itself for a workspace on the list: a machine takes all builds.
+func (g *Gate) NoLocal() bool {
+	return slices.ContainsFunc(g.Machines, func(m BuildMachine) bool { return m.AllBuilds })
 }
 
 // parseTarget splits "<workspace>-m<index>" (the host name of an entry without the prefix).
@@ -194,6 +208,7 @@ type gateReply struct {
 	OK        bool   `json:"ok,omitempty"`
 	Workspace string `json:"workspace,omitempty"`
 	Builders  string `json:"builders,omitempty"`
+	NoLocal   bool   `json:"noLocal,omitempty"`
 	Error     string `json:"error,omitempty"`
 }
 
@@ -241,6 +256,7 @@ func (g *Gate) handle(ctx context.Context, c net.Conn) {
 		rep := gateReply{Workspace: ws}
 		if ws != "" && slices.Contains(g.Workspaces, ws) {
 			rep.Builders = g.Entry(ws)
+			rep.NoLocal = g.NoLocal()
 		}
 		_ = enc.Encode(rep)
 	case "build":

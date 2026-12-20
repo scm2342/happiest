@@ -22,6 +22,7 @@ const GatePrefix = "happiest-gate-"
 type gateReply struct {
 	OK       bool   `json:"ok"`
 	Builders string `json:"builders"`
+	NoLocal  bool   `json:"noLocal"`
 	Error    string `json:"error"`
 }
 
@@ -50,29 +51,41 @@ func gateRequest(ctx context.Context, addr string, req map[string]string) (net.C
 	return c, in, rep, nil
 }
 
-// GateBuilders asks the gate for the entry of the option builders for a connection from ip ("" for none).
-func GateBuilders(ctx context.Context, addr, ip string) (string, error) {
+// GateBuilders asks the gate for the entry of the option builders for a connection from ip ("" for none). noLocal:
+// a machine of the entry takes all builds, and the builder builds nothing (plan 09).
+func GateBuilders(ctx context.Context, addr, ip string) (builders string, noLocal bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	c, _, rep, err := gateRequest(ctx, addr, map[string]string{"op": "lookup", "ip": ip})
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	c.Close()
 	if rep.Error != "" {
-		return "", errors.New(rep.Error)
+		return "", false, errors.New(rep.Error)
 	}
-	return rep.Builders, nil
+	return rep.Builders, rep.NoLocal && rep.Builders != "", nil
 }
 
 // BuilderArgs are the arguments of nix-daemon for an entry of the gate (nil for none). builders-use-substitutes: the
-// machine takes the inputs from the caches, not from an upload of the builder (07, gap 5).
-func BuilderArgs(builders string) []string {
+// machine takes the inputs from the caches, not from an upload of the builder (07, gap 5). noLocal: the builder builds
+// nothing, each build goes to the entry. The daemon of the builder gets a system that no derivation has, thus it
+// cannot build locally (also not a derivation with preferLocalBuild); it waits for the entry. max-jobs 0 does not do
+// this: the Nix client sends its own max-jobs to the daemon. The builtin derivations (fetchurl) stay in the builder;
+// their results are content-addressed.
+func BuilderArgs(builders string, noLocal bool) []string {
 	if builders == "" {
 		return nil
 	}
-	return []string{"--option", "builders", builders, "--option", "builders-use-substitutes", "true"}
+	args := []string{"--option", "builders", builders, "--option", "builders-use-substitutes", "true"}
+	if noLocal {
+		args = append(args, "--option", "system", NoLocalSystem, "--option", "extra-platforms", "")
+	}
+	return args
 }
+
+// NoLocalSystem is the system of the daemon of a builder that builds nothing itself.
+const NoLocalSystem = "happiest-no-local-builds"
 
 // sshArgOptions are the options of OpenSSH with an argument.
 const sshArgOptions = "BbcDEeFIiJLlmOopQRSWw"

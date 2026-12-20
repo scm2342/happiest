@@ -92,19 +92,38 @@ func fakeGate(t *testing.T, rep string, got chan<- map[string]string) string {
 func TestGateBuilders(t *testing.T) {
 	got := make(chan map[string]string, 1)
 	addr := fakeGate(t, `{"workspace":"w1","builders":"ssh-ng://happiest-gate-w1 x86_64-linux - 2 1 kvm kvm"}`, got)
-	b, err := GateBuilders(context.Background(), addr, "10.0.0.5")
-	if err != nil || b != "ssh-ng://happiest-gate-w1 x86_64-linux - 2 1 kvm kvm" {
-		t.Fatalf("%q %v", b, err)
+	b, noLocal, err := GateBuilders(context.Background(), addr, "10.0.0.5")
+	if err != nil || noLocal || b != "ssh-ng://happiest-gate-w1 x86_64-linux - 2 1 kvm kvm" {
+		t.Fatalf("%q %v %v", b, noLocal, err)
 	}
 	if req := <-got; req["op"] != "lookup" || req["ip"] != "10.0.0.5" {
 		t.Fatalf("request: %v", req)
 	}
-	args := BuilderArgs(b)
+	args := BuilderArgs(b, false)
 	if strings.Join(args, "|") != "--option|builders|"+b+"|--option|builders-use-substitutes|true" {
 		t.Fatalf("args: %q", args)
 	}
-	if BuilderArgs("") != nil {
+	if BuilderArgs("", true) != nil {
 		t.Fatal("args without builders")
+	}
+}
+
+// A machine that takes all builds (plan 09): the builder gets a system without local builds with the entry, and
+// never without one.
+func TestGateBuildersNoLocal(t *testing.T) {
+	entry := "ssh-ng://happiest-gate-w1-m0 x86_64-linux - 2 1 kvm -"
+	addr := fakeGate(t, `{"workspace":"w1","builders":"`+entry+`","noLocal":true}`, make(chan map[string]string, 1))
+	b, noLocal, err := GateBuilders(context.Background(), addr, "10.0.0.5")
+	if err != nil || !noLocal || b != entry {
+		t.Fatalf("%q %v %v", b, noLocal, err)
+	}
+	args := strings.Join(BuilderArgs(b, noLocal), "|")
+	if !strings.HasSuffix(args, "|--option|system|"+NoLocalSystem+"|--option|extra-platforms|") {
+		t.Fatalf("args: %q", args)
+	}
+	addr = fakeGate(t, `{"workspace":"w2","noLocal":true}`, make(chan map[string]string, 1))
+	if b, noLocal, err := GateBuilders(context.Background(), addr, "10.0.0.6"); err != nil || b != "" || noLocal {
+		t.Fatalf("no entry: %q %v %v", b, noLocal, err)
 	}
 }
 
