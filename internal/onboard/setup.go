@@ -86,7 +86,7 @@ func (t *Tool) PrintBackend() {
   in the settings of the app, add a custom ACP backend:
     ID:       happiest
     Name:     happiest
-    Title:    happiest (Claude Code on dc1)
+    Title:    happiest (Claude Code in a sandbox)
     Command:  /bin/happiest-launch
     Session resume: on
     Environment (optional, instead of the Secret of "happiest login claude"): HAPPIEST_CLAUDE_TOKEN = a saved

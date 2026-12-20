@@ -157,8 +157,8 @@ secret that you save later is bound too. The work funnel needs no more backends:
 itself.
 
 1. In the Happier app, open **Settings** → **AI backends** (or "ACP backends"). Wait up to five minutes after step 6.
-2. The list has **happiest (Claude Code on dc1)**. Open it: the environment has `HAPPIEST_CLAUDE_TOKEN` = your saved
-   secret.
+2. The list has **happiest (Claude Code in a sandbox)**. Open it: the environment has `HAPPIEST_CLAUDE_TOKEN` = your
+   saved secret.
 
 Your daemon never changes a value that is there; it only adds what is missing.
 
@@ -172,7 +172,7 @@ with
 | Field | Value |
 |-------|-------|
 | ID and name | `happiest` |
-| Title | `happiest (Claude Code on dc1)` |
+| Title | `happiest (Claude Code in a sandbox)` |
 | Command | `/bin/happiest-launch` |
 | Arguments | (none) |
 | Session resume | on |

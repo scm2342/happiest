@@ -70,7 +70,7 @@ function mutate(raw) {
     const entry = {
       id: ENTRY,
       name: ENTRY,
-      title: "happiest (Claude Code on dc1)",
+      title: "happiest (Claude Code in a sandbox)",
       command,
       args: [],
       env,

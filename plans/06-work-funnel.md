@@ -293,7 +293,7 @@ Built on 2026-12-06. The values below are the defaults of the agent.
   `daemon` runs it after the Happier login, then each 5 minutes (`HAPPIEST_ENSURE_BACKEND_EVERY`). Only with
   `HAPPIEST_ENSURE_BACKEND=1`, which the manifest sets for an instance with the work funnel: question 81 changed
   question 20 only for this instance.
-  - A missing entry `happiest`: it makes it: the title "happiest (Claude Code on dc1)", the command
+  - A missing entry `happiest`: it makes it: the title "happiest (Claude Code in a sandbox)", the command
     `/bin/happiest-launch`, no arguments, session resume on, and a binding for each saved secret whose name matches
     `HAPPIEST_[A-Z0-9_]+`.
   - An existing entry: it adds only the bindings of such secrets that are missing. It never changes or removes a
