@@ -157,11 +157,13 @@ func parseAuthStatus(out []byte) (authStatus, error) {
 }
 
 func (t *Tool) happierState(ctx context.Context) HappierState {
-	out, err := t.podExec(ctx, "daemon", "happier", "auth", "status", "--json")
-	if err != nil {
-		return HappierState{Err: err}
-	}
+	// Happier gives the exit status 1 with the JSON when there is no login (seen with 0.2.28). Thus the JSON
+	// decides, and the exit status is an error only without an answer in the JSON.
+	out, execErr := t.podExec(ctx, "daemon", "happier", "auth", "status", "--json")
 	a, err := parseAuthStatus(out)
+	if execErr != nil && (err != nil || a.OK || a.Error.Code != "not_authenticated") {
+		return HappierState{Err: execErr}
+	}
 	if err != nil {
 		return HappierState{Err: fmt.Errorf("happier auth status: %w", err)}
 	}
@@ -220,7 +222,7 @@ func (t *Tool) Print(s Status) {
 	}
 	switch {
 	case s.Pod.Name == "":
-		t.printf("%s daemon pod: none for user %s in namespace %s (deploy dc1 with this user)\n", mark(false), t.User, t.Namespace)
+		t.printf("%s daemon pod: none for user %s in namespace %s (add this user to the deployment of happiest)\n", mark(false), t.User, t.Namespace)
 	default:
 		t.printf("%s daemon pod: %s %s, ready %v, restarts %d\n", mark(s.Pod.Ready), s.Pod.Name, s.Pod.Phase, s.Pod.Ready, s.Pod.Restarts)
 	}

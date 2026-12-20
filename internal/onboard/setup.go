@@ -27,7 +27,7 @@ func (t *Tool) Setup(ctx context.Context) error {
 	}
 	if st.Pod.Name == "" || st.Pod.Phase != "Running" {
 		t.Print(st)
-		return fmt.Errorf("the daemon pod of user %s does not run; deploy dc1 with this user first", t.User)
+		return fmt.Errorf("the daemon pod of user %s does not run; add this user to the deployment of happiest first", t.User)
 	}
 
 	t.printf("== 1/4 Happier login of the daemon pod\n")

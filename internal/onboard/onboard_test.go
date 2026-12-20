@@ -194,7 +194,9 @@ func (f *fake) run(_ context.Context, name string, args ...string) ([]byte, erro
 		return []byte("pod/hl-u-a\npod/hl-u-b\n"), nil
 	case strings.Contains(line, "-c daemon -- happier auth status --json"):
 		if !f.loggedIn {
-			return []byte(`{"ok":false,"error":{"code":"not_authenticated"}}`), nil
+			// As Happier 0.2.28: the JSON, and the exit status 1.
+			return []byte(`{"v":1,"ok":false,"kind":"auth_status","error":{"code":"not_authenticated","serverId":"cloud"}}`),
+				errors.New("command terminated with exit code 1")
 		}
 		running := f.daemonAfter <= 0
 		f.daemonAfter--
