@@ -1,6 +1,6 @@
 # 07 – Reference project: Magrathea
 
-Status: **draft** (2026-12-05; updated 2026-12-20). Magrathea (`~/plang/go/magrathea`, a management system for
+Status: **draft** (2026-12-05; updated 2026-12-20). Magrathea (a management system for
 Nebula networks) was the first project that the user wanted to develop with happiest and the work funnel (06). The
 user decided on 2026-12-20 (question 90): Hotblack is the first project (08), and Magrathea is the second
 (04, step F7). This document lists what Magrathea needs, what happiest gives, and the gaps.
@@ -73,7 +73,7 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
    Fix: an SSH user for each host in `gitHosts`. To check: the git fetcher of Nix reads the `GIT_CONFIG_*`
    variables.
    Update 2026-12-19: Magrathea has no Gitea input now, and its repository is on GitHub. The gap stays for a
-   project on a Gitea host: the remote of Hotblack is `gitea@git.example.org:owner/hotblack.git` (08).
+   project on a Gitea host: the remote of Hotblack has the form `gitea@<host>:<owner>/hotblack.git` (08).
 2. **Sizes for one workspace.** The defaults are 2 CPU and 4 GiB for a session, 4 GiB for the builder, 50 GiB for
    the store, 10 GiB for a workspace, and a quota of 4 CPU and 12 GiB for the namespace. Magrathea evaluates 68
    checks, runs Gradle and 6 builds at the same time. With the funnel, 2 to 4 sessions run at the same time, each

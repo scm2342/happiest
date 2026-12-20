@@ -14,7 +14,7 @@ ADR-0009.
 used dc1, a cluster of a company, and its configuration repository `~/nixos-config`. Both are not available any
 more: do not plan work there, and do not search for that repository. The user takes happiest private and makes it
 open source (plan 04, "Publication"); happiest stays usable on a cluster with many users. The new target is one
-NixOS host at the home of the user, with nixda for the builds (plan 09; the configuration is `~/nixos`). The first
+NixOS host of the user, with nixda for the builds (plan 09). The first
 project of the work funnel is Hotblack (plan 08); Magrathea (plan 07) is the second. Text below about dc1 is
 history until step P1 of the publication.
 
@@ -37,10 +37,13 @@ test `funnel-hooks` and deployed to dc1, not tested there with a project yet; st
 answers, the tools `inbox` and `roadmap` for the role `inbox`) is built, tested in Go tests and deployed to dc1;
 step F6 (a worktree for each task, the integration by the verifier: `happiest-task`) is built and tested in Go
 tests and in the VM test `k3s`, not on dc1; questions 50 to 83 are decided (ADR-0018 is the model credential, after
-ADR-0011 and ADR-0017). Open questions: 46 and 47. Next (2026-12-20): step F9 (the home instance,
+ADR-0011 and ADR-0017). Open questions: 46 and 47. Next (2026-12-20): step F9 (the single-host instance,
 plan 09), then step F10 (Hotblack, plan 08).
-- `~/nixos` has its own rules (`~/nixos/CLAUDE.md`): evaluate offline, tell the user before a Nix command that needs
-  the network, and never connect to a host of the user. A deploy is an action of the user.
+- The configuration of the host is not in this repository, and it has its own rules. A deploy is an action of the
+  user. Never connect to a host of the user.
+- This repository becomes public. Keep the documents, the code comments and the commit messages general: no names
+  or addresses of the hosts of the user, no paths of a home directory, no private git hosts, no hardware of the
+  user, no network plans. Such data belong into the configuration of the operator.
 
 ## Layout
 
@@ -49,7 +52,7 @@ plan 09), then step F10 (Hotblack, plan 08).
 | `plans/` | The current design. `plans/README.md` lists the documents. |
 | `plans/05-open-questions.md` | Questions without a decision. Decided questions are struck through, with the decision. |
 | `plans/06-work-funnel.md`, `plans/08-first-project-hotblack.md`, `plans/07-reference-project-magrathea.md` | The work funnel (ADR-0016), its first project (Hotblack) and its second (Magrathea). Steps F1 to F6 built (VM tests, Go tests), the rest planned. |
-| `plans/09-home-instance.md` | The home instance: one NixOS host with k3s, happiest and nixda (step F9). |
+| `plans/09-single-host-instance.md` | The single-host instance: one NixOS host with k3s, happiest and nixda (step F9). |
 | `plans/spikes/` | The results of the spikes (template: `plans/spikes/template.md`). |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time (ADR-0006). |
@@ -76,7 +79,7 @@ Claude Code are `nix/claude-managed.nix`), `funnelsrv` (its sockets and its MCP 
   into `plans/05-open-questions.md` with the options, the risks and a recommendation, and ask the user.
 - Use Happier as it is. Prefer its public extension points (custom ACP backends) to a fork or a patch.
 - Keep these patterns: no secret in a sandbox, the gateway as the only way out, images from Nix,
-  `lib.mkK3sManifest`, Secrets out of band. A change to `~/nixos` (a host, a module) or to nixda is a separate
+  `lib.mkK3sManifest`, Secrets out of band. A change to the configuration of a host or to nixda is a separate
   commit there; tell the user.
 - Only the launcher knows the runtime (ADR-0009). When a step adds a dependency that kagent cannot give, add it to
   the table "kagent fit" in 02.
@@ -147,8 +150,8 @@ Claude Code are `nix/claude-managed.nix`), `funnelsrv` (its sockets and its MCP 
 
 - Go for the software of happiest (ADR-0010): one module, static binaries without cgo. New test tools in Go too.
 - Upstream programs keep their language: `claude-agent-acp` and the Happier CLI (TypeScript, Node in the images).
-- Happier comes from `nixpackages` (flake input `mypackages`, the same as `~/nixos`). The input is fetched
-  over SSH; the lock uses the revision of `~/nixos`, which is in the local store.
+- Happier comes from the flake input `mypackages`, a private repository of the maintainer, fetched over SSH. The
+  package moves into this flake before the publication (question 95; plan 04, step P3).
 - Nix flake with flake-parts and devshell (ADR-0003). Linux only.
 - The adapter version is pinned in `nix/adapter/package-lock.json` (the session image) and `nix/devshells.nix`
   (`adapterVersion`, for `smoke-host`). To change it: `update-adapter VERSION` (devshell; it changes all three

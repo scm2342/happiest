@@ -1,12 +1,12 @@
 # 08 – The first project: Hotblack
 
-Status: **draft** (2026-12-20). Hotblack (`~/plang/go/hotblack`) coordinates disruptions in a fleet of hosts, for
+Status: **draft** (2026-12-20). Hotblack coordinates disruptions in a fleet of hosts, for
 example the reboot after an unattended update. The user decided on 2026-12-20 (question 90): Hotblack is the first
 project that the user develops with happiest and the work funnel (06), from its Phase 1. Magrathea (07) is the
 second project.
 
 The facts are from a read of the Hotblack repository on 2026-12-20 (`main` at commit `d4a9d71`, 38 commits). The
-agent did not build or run a part of Hotblack. The instance is the home instance (09).
+agent did not build or run a part of Hotblack. The instance is the single-host instance (09).
 
 ## Why Hotblack is first
 
@@ -25,7 +25,7 @@ agent did not build or run a part of Hotblack. The instance is the home instance
   govulncheck with a pinned database, and the VM tests. Phase 1 adds VM tests with a real reboot, for each system
   family that has a VM image (NixOS; Debian and Ubuntu; one RPM family). `vm-test <name>` runs one VM test.
 - **The network.** The Go module proxy, github.com, cache.nixos.org, the image hosts of the other distributions,
-  the Gitea of the user (`git.example.org`).
+  the private Gitea instance of the user.
 - **The presentation.** A Nix build (`legacyPackages.<system>.presentation`). Each release changes the slides.
 - **Only the user:** a push to `main`, tags, `release sign`, the release keys, the move of the repository to GitHub.
 
@@ -40,7 +40,7 @@ agent did not build or run a part of Hotblack. The instance is the home instance
 | A VM test with an image of another distribution | Through the build gate | The image is a fixed-output derivation; the host or the worker fetches it |
 | `check-remote` of Hotblack | Not necessary | The gate replaces it |
 | The presentation | Through the build gate | A Nix build; not tested |
-| The remote `gitea@git.example.org:owner/hotblack.git` | Gap 1 | |
+| The remote on a Gitea instance (`gitea@<host>:<owner>/hotblack.git`) | Gap 1 | |
 | The stop gate (`[hold]`, `[ready]`) | Gap 2 | The hooks of 06 replace it |
 | The workflow scripts (`.claude/workflows/`) | Not examined | Phase 1 does not need them |
 | The release: the tag, `release sign`, the push | Only the user | The release task (06) |
@@ -48,7 +48,7 @@ agent did not build or run a part of Hotblack. The instance is the home instance
 ## Gaps in happiest
 
 1. **The SSH user of a git host** (07, gap 1). The launcher changes `git@<host>:` and `ssh://git@<host>/` to the
-   route of the proxy. The Gitea of the user has the SSH user `gitea`. Fix: an SSH user for each host in `gitHosts`.
+   route of the proxy. A Gitea instance has the SSH user `gitea`. Fix: an SSH user for each host in `gitHosts`.
    Until then the workspace uses the HTTPS address. A session pushes `happiest/…` branches with a token of Gitea
    (a saved secret, 02, "Git").
 2. **The stop gate of the project.** The AGENTS.md of Hotblack tells each session to end its last message with
@@ -123,8 +123,8 @@ late.
 
 ## The first use (04, step F10)
 
-1. The home instance operates (09): a session from the phone, and a build through the gate.
-2. A workspace `hotblack` with a clone from the Gitea of the user; the Gitea token as a saved secret.
+1. The single-host instance operates (09): a session from the phone, and a build through the gate.
+2. A workspace `hotblack` with a clone from the git host of the project; the Gitea token as a saved secret.
 3. `happiest-funnel init hotblack`, and the configuration above. The limits of the model requests (02, "Limits").
 4. The changes in the Hotblack repository (above), made on the laptop before the first task.
 5. A session with the role `spec` makes the first slice of Phase 1 and its tasks. The user makes it active.

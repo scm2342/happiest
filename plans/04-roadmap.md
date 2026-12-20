@@ -3,9 +3,9 @@
 The target changed on 2026-12-01 from podman on one host (ADR-0007) to k3s on dc1 (ADR-0008).
 
 The target changed again on 2026-12-20 (questions 89 to 92). dc1 was a cluster of a company, and it is not
-available for the next steps. The new target is one NixOS host at the home of the user (09), with nixda for the
+available for the next steps. The new target is one NixOS host of the user (09), with nixda for the
 builds. The first project of the work funnel is Hotblack (08); Magrathea (07) is the second. In the text below, each
-open item "on dc1" is now an item for the home instance. The steps that were done on dc1 stay as history.
+open item "on dc1" is now an item for the single-host instance. The steps that were done on dc1 stay as history.
 
 ## Phase 0 – Spikes
 
@@ -116,9 +116,9 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
 ## Phase 3 – Work funnel (06, ADR-0016)
 
 Planned 2026-12-05 with Magrathea (07) as the first project. Since 2026-12-20 the first project is Hotblack (08),
-on the home instance (09). "M1" to "M7" are the milestones of the funnel specification (06).
+on the single-host instance (09). "M1" to "M7" are the milestones of the funnel specification (06).
 
-The order of the open steps: F9 (the home instance), F10 (Hotblack), then F7 (Magrathea) and F8 (the publish
+The order of the open steps: F9 (the single-host instance), F10 (Hotblack), then F7 (Magrathea) and F8 (the publish
 step). The numbers of the steps do not change.
 
 - This plan does not take M0 (one ADR for each decision): ADR-0016 is the one ADR (06).
@@ -218,14 +218,15 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
   - Accept: a branch `happiest/publish-<tag>` with the items, the IDs not changed, no configuration, no private
     item.
 
-- F9: the home instance (09). Planned 2026-12-20. The steps a to g of 09:
+- F9: the single-host instance (09). Planned 2026-12-20. The steps a to g of 09:
   - happiest: a NixOS module for one host (gVisor, the RuntimeClass, the manifest, the images). Built 2026-12-20
     (`nixosModules.default`), tested in the VM tests `build-gate` and `build-gate-all`. To do: the VM test `k3s`
     uses it too.
   - happiest: the option `allBuilds` of a build machine (question 92). Built 2026-12-20, tested in the Go tests
     and in the VM test `build-gate-all`.
   - nixda: the host as a worker of a pool `local`, and an order of the pools (question 91; plan 12 of nixda).
-  - `~/nixos`: the new host with k3s, happiest and nixda. The user: the machine, the AWS actions, the deploy.
+  - The configuration of the host (not in this repository): k3s, happiest and nixda. The user: the machine, the
+    AWS actions, the deploy.
   - Accept: a session from the phone operates on the host.
   - Accept: one VM test of Hotblack builds through the gate on the host; a forced overflow builds on EC2.
 - F10: Hotblack (08), the first project: the gaps 1 and 2 of 08, the workspace, the configuration of the project,
@@ -236,7 +237,7 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
     of models for each role (question 88).
   - Accept: the exit test of 08. It includes spike F0-4.
 
-Exit: the spikes F0-1 to F0-5 pass, and the exit test of 08 passes on the home instance. A run of two hours needs
+Exit: the spikes F0-1 to F0-5 pass, and the exit test of 08 passes on the single-host instance. A run of two hours needs
 no "continue" and no start of a session by the user. ADR-0016 can then become Accepted. The exit test of 07 is the
 exit of step F7, not of this phase.
 
@@ -245,7 +246,10 @@ exit of step F7, not of this phase.
 Planned 2026-12-20. happiest becomes open source. These steps do not block F9 and F10. The user does P4 and P5.
 
 - P1: the names of the company, of its hosts and of its repositories go out of the tree: the plans, the ADRs, the
-  comments in the code and in the Nix files, `AGENTS.md`. A general name replaces the name of the cluster. The
+  comments in the code and in the Nix files, `AGENTS.md`. The same for the data of the user: the names and the
+  addresses of hosts, the paths of a home directory, private git hosts, the hardware. The documents stay general
+  (the user, 2026-12-20); the data of a real deployment are in the configuration of the operator. A general name
+  replaces the name of the cluster. The
   parts for a cluster with many users stay (the portal, Keycloak, the provisioning, a second instance).
 - P2: the license files `LICENSE-MIT` and `LICENSE-APACHE` (question 93); a `README.md` for a reader who does not
   know the history.
@@ -255,7 +259,7 @@ Planned 2026-12-20. happiest becomes open source. These steps do not block F9 an
   and confirms the result before the old history is deleted. An agent does not do this step without this
   confirmation.
 - P5: the remote and the push (ADR-0005 changes: a new ADR).
-  - Accept: a search for the names of P1 in the tree and in the history finds nothing.
+  - Accept: a search for the names and the data of P1 in the tree and in the history finds nothing.
   - Accept: a clone without access to the hosts of the user builds the packages and runs `check`.
 
 ## Phase 4 – kagent (when IDEA-0001 is promoted)

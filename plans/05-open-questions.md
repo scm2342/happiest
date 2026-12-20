@@ -724,13 +724,12 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     many users stay as options (the portal, Keycloak, the provisioning at the first login, a second instance). The
     names of the company and of its hosts go out of the tree. The steps are in 04, "Publication".
 90. ~~**Which project is the first project of the work funnel?**~~ (07; 08)
-    **Decision (user, 2026-12-20):** Hotblack (`~/plang/go/hotblack`), from its Phase 1 (08). Magrathea is more
+    **Decision (user, 2026-12-20):** Hotblack, from its Phase 1 (08). Magrathea is more
     complex; it comes later (07; 04, step F7).
-91. ~~**Where do the builds of the home instance run?**~~ (09; 02, "Build gate"; nixda)
+91. ~~**Where do the builds of the single-host instance run?**~~ (09; 02, "Build gate"; nixda)
     **Decision (user, 2026-12-20):** on the host of the instance first, with an overflow to EC2 through nixda (the
-    hybrid mode of nixda with a new rule "local first"). The machine is a desktop computer, approximately as the
-    laptop `laptop1`; the user gives the exact data later.
-92. ~~**Which builds of a session go through the build gate on the home instance?**~~ (09; questions 39 and 48)
+    hybrid mode of nixda with a new rule "local first").
+92. ~~**Which builds of a session go through the build gate on the single-host instance?**~~ (09; questions 39 and 48)
     Question 48 sends only the derivations that need `kvm`. nixda refuses an input that the client built itself,
     and the Nix builder of a user builds without the sandbox of Nix (question 39).
     - A. All builds go through the gate to the Nix daemon of the host; the builder of the user builds nothing.
@@ -741,11 +740,11 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
 93. ~~**Which license has happiest?**~~
     **Decision (user, 2026-12-20):** MIT or Apache-2.0, at the choice of the user of the software, as Hotblack
     (`LICENSE-MIT`, `LICENSE-APACHE`).
-94. ~~**Does the home host upload its builds to the binary cache of the hosts of the user?**~~ (09, "Risk: code of
+94. ~~**Does the host of the instance upload its builds to a binary cache of the operator?**~~ (09, "Risk: code of
     an agent builds on the host")
-    The Nix daemon of the home host also builds derivations that a session wrote. The hosts of the user sign each
-    local build and upload it to a cache that all of them use.
-    - A. No upload from this host (`scm.binaryCache.upload.enable = false` in `~/nixos`); it still substitutes.
+    The Nix daemon of the host also builds derivations that a session wrote. An operator can have a cache that
+    all hosts of the operator write to and trust.
+    - A. No upload from this host; it still substitutes.
     - B. Upload, as the other hosts. Risk: the other hosts trust each path that this host builds.
     Recommendation: A.
     **Decision (user, 2026-12-20):** A.
@@ -755,8 +754,8 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     - B. The user makes the repository of the packages public. Risk: all of it must be fit for a publication.
     Recommendation: A.
     **Decision (user, 2026-12-20):** A.
-96. ~~**Where does the copy of the funnel state of the home host go?**~~ (09, "Data on one host")
-    - A. A timer pushes the state repository to a private repository on the Gitea of the user.
+96. ~~**Where does the copy of the funnel state of a single-host instance go?**~~ (09, "Data on one host")
+    - A. A timer pushes the state repository to a private git repository of the operator.
     - B. A timer copies it to another host of the user.
     - C. No copy for now.
     Recommendation: A.

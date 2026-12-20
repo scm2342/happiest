@@ -1,13 +1,13 @@
-# 09 – The home instance: one NixOS host with nixda
+# 09 – The single-host instance: one NixOS host with nixda
 
 Status: **draft** (2026-12-20). The first development of happiest used a k3s cluster and a configuration
-repository of a company. The user takes happiest private (question 89). The new target is one NixOS machine at
-the home of the user, in the configuration `~/nixos`. The same machine runs nixda (`~/plang/go/nixda`) as a hybrid
-coordinator: the builds run on the host first, and an overflow goes to AWS EC2 (question 91). The first project is
-Hotblack (08).
+repository of a company. The user takes happiest private (question 89). The new target is one NixOS machine of
+the operator, outside a data centre. The same machine can run nixda (a Nix remote builder that starts cloud
+machines on demand) as a hybrid coordinator: the builds run on the host first, and an overflow goes to AWS EC2
+(question 91). The first project is Hotblack (08).
 
-The machine does not exist in `~/nixos` yet. It is a desktop computer, approximately as the laptop `laptop1`; the
-user gives the exact data later. This document does not give sizes.
+This document is general. The data of a real host (its name, its addresses, its hardware, its network) are not in
+this repository: they are in the NixOS configuration of the operator.
 
 happiest stays usable on a cluster with many users (question 89). This document adds a second way of delivery; it
 removes nothing.
@@ -16,8 +16,8 @@ removes nothing.
 
 | Part | Content |
 |------|---------|
-| The system | NixOS from `~/nixos` (easy-hosts, sops-nix, lollypops; the install with `install-host`) |
-| The network | Behind the router of the home. No public port for happiest. The mesh network of the user for SSH and `kubectl` |
+| The system | NixOS, from the configuration repository of the operator |
+| The network | No public port for happiest. The operator reaches the host with SSH; `kubectl` runs on the host |
 | k3s | One node, server and agent. No Traefik. The network policies of k3s. The storage `local-path` |
 | gVisor | `runsc` as a runtime of the containerd of k3s; the RuntimeClass `gvisor` (as the VM test `k3s`) |
 | happiest | One instance `happiest`, the work funnel on, no portal, one user |
@@ -25,9 +25,9 @@ removes nothing.
 | The Nix daemon of the host | Builds for the host and for the sessions (below) |
 
 - Happier Cloud stays the relay (question 2). The daemon pod connects out. Thus the phone needs no way into the
-  home network.
-- `~/nixos` has k3s only on the host `server1`, without gVisor and without a module for manifests. The parts for
-  dc1 were in the repository of the company; they are not available.
+  network of the host.
+- The parts for the first cluster (gVisor, the way to apply a manifest) were in the repository of the company; they
+  are not available.
 
 ## A NixOS module of happiest
 
@@ -45,8 +45,8 @@ NixOS module (`nixosModules.default`, the options below `services.happiest`; `ni
 
 `lib.mkK3sManifest` stays for a cluster that has its own way to apply manifests.
 
-The onboarding is `happiest setup --user <name>` from the laptop, with a kubeconfig of the host through the mesh
-network (02, "Onboarding"). The portal and the provisioning at the first login stay off.
+The onboarding is `happiest setup --user <name>` on the host, with the kubeconfig of k3s (02, "Onboarding"). The
+portal and the provisioning at the first login stay off.
 
 ## The path of a build
 
@@ -102,17 +102,17 @@ Not checked: `nix develop` and `direnv` in a session when the builder builds not
 A session writes derivations, and the Nix daemon of the host builds them. The limit is the sandbox of Nix, not
 gVisor. A VM test also gets `/dev/kvm` of the host. This is the same trust as a build of the user on the laptop
 today, and less isolation than a build machine outside the cluster (question 45). The user decided for it
-(questions 91 and 92). Two measures in `~/nixos`:
+(questions 91 and 92). Two measures in the configuration of the host:
 
-- The hosts of the user sign each local build with the key of the fleet and upload it to the cache of the fleet.
-  The user decided (question 94): `scm.binaryCache.upload.enable = false` on this host. Then no path from a
-  derivation of an agent goes to the other hosts. The host still substitutes from the cache.
+- An operator can have a binary cache that all hosts of the operator write to and trust. The user decided
+  (question 94): the host of the instance does not upload to such a cache. Then no path from a derivation of an
+  agent goes to the other hosts. The host can still substitute from the cache.
 - The Unix user `nixda` has only the forced command, and only the key of the gate.
 
 ## nixda: the rule "local first"
 
 The hybrid mode of nixda (its plan 10) selects by feature: a pool with `requireAnyFeature` takes each build that
-needs one of the features, and the host builds the rest. On a slow host this is correct. On a desktop computer
+needs one of the features, and the host builds the rest. On a slow host this is correct. On a fast host
 with KVM it sends each VM test to EC2, also when the host has no load.
 
 The new rule is work in the nixda repository (its plan 12 and question 25):
@@ -129,8 +129,8 @@ The new rule is work in the nixda repository (its plan 12 and question 25):
 - `buildLimits.maxParallel` of the gate must be more than the slots of the pool `local`. Else Nix in the builder
   never sends sufficient builds for an overflow.
 
-Steps e and f of plan 10 of nixda (the configuration of the host, the first build on AWS) then use the new host,
-not `host1`. The actions of the user for AWS stay as in that plan: the CA for IAM Roles Anywhere, the change of the
+Steps e and f of plan 10 of nixda (the configuration of the host, the first build on AWS) then use this host.
+The actions of the user for AWS stay as in that plan: the CA for IAM Roles Anywhere, the change of the
 SCP, `tofu apply`, the upload of the worker image.
 
 ## Data on one host
@@ -138,7 +138,7 @@ SCP, `tofu apply`, the upload of the worker image.
 - The PVCs (the state of the funnel, the workspaces, the store of the user) are on one disk (`local-path`).
 - The code of a task is safe when its branch is pushed (`happiest/…`, 02, "Git").
 - The state repository of the funnel has the items, the questions and the answers. The user decided (question
-  96): one time each day, it goes to a private repository on the Gitea of the user, with a `git push`. Default of
+  96): one time each day, it goes to a private git repository of the operator, with a `git push`. Default of
   the agent: a CronJob in the namespace of the user pushes it, with a deploy key of that repository in a Secret
   (out of band). The key can write only this repository. IDEA-0007 (a backup of the workspaces) stays an idea.
 
@@ -149,8 +149,8 @@ SCP, `tofu apply`, the upload of the worker image.
 | a | happiest | The NixOS module; the VM test `k3s` uses it | the VM test `k3s` |
 | b | happiest | `allBuilds` for a machine of the gate; the builder with `max-jobs` 0 | the VM test `build-gate` |
 | c | nixda | The host as a worker of a pool `local`; the order of the pools (plan 12 of nixda) | VM tests of nixda |
-| d | the user | Push happiest and nixda to the Gitea of the user; the inputs in `~/nixos` (the lock needs the network) | |
-| e | `~/nixos` | The new host: k3s, the module of happiest, `services.nixda`, the user `nixda` and the key of the gate, the sops secrets (prepared by the agent) | the evaluation, offline |
+| d | the user | Push happiest and nixda to a git host; add both as inputs of the configuration of the host | |
+| e | the configuration of the host | The host: k3s, the module of happiest, `services.nixda`, the user `nixda` and the key of the gate, the sops secrets (prepared by the agent) | the evaluation, offline |
 | f | the user | The install of the machine; the AWS actions; the deploy; `happiest setup`; the login of Happier and of Claude | |
 | g | the host | A session from the phone. One VM test of Hotblack through the gate, on the host. One forced overflow to EC2 | by hand, one time; then 08 |
 
@@ -158,8 +158,7 @@ Steps a, b and c do not depend on the machine. Step e needs the data of the mach
 
 ## Open points
 
-- The data of the machine: the CPU, the memory, the disk. They set `localBuilds.maxJobs`, the quota of the
-  namespace and the sizes of the PVCs.
-- The name of the host in `~/nixos` and in the mesh network.
-- The home connection: an EC2 build copies its inputs from the host or from the substituters of the worker (the
+- The sizes for a host: the number of builds on the host, the quota of the namespace and the sizes of the PVCs.
+  First values for a host with 6 cores and 32 GB of memory: 3 builds with 4 cores each, a quota of 8 CPU and 20 GiB.
+- The connection of the host: an EC2 build copies its inputs from the host or from the substituters of the worker (the
   risk of plan 10 of nixda).
