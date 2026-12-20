@@ -37,7 +37,7 @@ test `funnel-hooks` and deployed to dc1, not tested there with a project yet; st
 answers, the tools `inbox` and `roadmap` for the role `inbox`) is built, tested in Go tests and deployed to dc1;
 step F6 (a worktree for each task, the integration by the verifier: `happiest-task`) is built and tested in Go
 tests and in the VM test `k3s`, not on dc1; questions 50 to 83 are decided (ADR-0018 is the model credential, after
-ADR-0011 and ADR-0017). Open questions: 46, 47, and 84 to 88. Next (2026-12-20): step F9 (the home instance,
+ADR-0011 and ADR-0017). Open questions: 46 and 47. Next (2026-12-20): step F9 (the home instance,
 plan 09), then step F10 (Hotblack, plan 08).
 - `~/nixos` has its own rules (`~/nixos/CLAUDE.md`): evaluate offline, tell the user before a Nix command that needs
   the network, and never connect to a host of the user. A deploy is an action of the user.

@@ -92,8 +92,8 @@ today, and less isolation than a build machine outside the cluster (question 45)
 (questions 91 and 92). Two measures in `~/nixos`:
 
 - The hosts of the user sign each local build with the key of the fleet and upload it to the cache of the fleet.
-  Recommendation: `scm.binaryCache.upload.enable = false` on this host. Then no path from a derivation of an agent
-  goes to the other hosts. The user decides (it is a rule of `~/nixos`).
+  The user decided (question 94): `scm.binaryCache.upload.enable = false` on this host. Then no path from a
+  derivation of an agent goes to the other hosts. The host still substitutes from the cache.
 - The Unix user `nixda` has only the forced command, and only the key of the gate.
 
 ## nixda: the rule "local first"
@@ -121,9 +121,10 @@ SCP, `tofu apply`, the upload of the worker image.
 
 - The PVCs (the state of the funnel, the workspaces, the store of the user) are on one disk (`local-path`).
 - The code of a task is safe when its branch is pushed (`happiest/…`, 02, "Git").
-- The state repository of the funnel has the items, the questions and the answers. Default of the agent: a timer
-  of the host copies it each day to a second place that the user names. IDEA-0007 (a backup of the workspaces)
-  stays an idea.
+- The state repository of the funnel has the items, the questions and the answers. The user decided (question
+  96): one time each day, it goes to a private repository on the Gitea of the user, with a `git push`. Default of
+  the agent: a CronJob in the namespace of the user pushes it, with a deploy key of that repository in a Secret
+  (out of band). The key can write only this repository. IDEA-0007 (a backup of the workspaces) stays an idea.
 
 ## Steps (04, step F9)
 
@@ -144,7 +145,5 @@ Steps a, b and c do not depend on the machine. Step e needs the data of the mach
 - The data of the machine: the CPU, the memory, the disk. They set `localBuilds.maxJobs`, the quota of the
   namespace and the sizes of the PVCs.
 - The name of the host in `~/nixos` and in the mesh network.
-- The upload to the cache of the fleet from this host (above).
-- The second place for the copy of the funnel state.
 - The home connection: an EC2 build copies its inputs from the host or from the substituters of the worker (the
   risk of plan 10 of nixda).

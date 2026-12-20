@@ -226,8 +226,11 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
   - Accept: a session from the phone operates on the host.
   - Accept: one VM test of Hotblack builds through the gate on the host; a forced overflow builds on EC2.
 - F10: Hotblack (08), the first project: the gaps 1 and 2 of 08, the workspace, the configuration of the project,
-  the changes in the Hotblack repository. Needs F9, the decisions of questions 84 to 88, and values for the limits
-  of the model requests (06).
+  the changes in the Hotblack repository. Needs F9, and values for the limits of the model requests (06).
+  - The decisions of 2026-12-20 for the funnel (06): the triggers of the `integration` check as a setting of the
+    project (question 84); one second run of a failed check in a `check` task (question 85); the auto mode
+    (question 86); the integration methods `rebase` (keeps the commits), `squash` and `merge` (question 87); a list
+    of models for each role (question 88).
   - Accept: the exit test of 08. It includes spike F0-4.
 
 Exit: the spikes F0-1 to F0-5 pass, and the exit test of 08 passes on the home instance. A run of two hours needs
@@ -244,8 +247,7 @@ Planned 2026-12-20. happiest becomes open source. These steps do not block F9 an
 - P2: the license files `LICENSE-MIT` and `LICENSE-APACHE` (question 93); a `README.md` for a reader who does not
   know the history.
 - P3: a public source for Happier. Today the flake input `mypackages` is a private repository of the user. Options:
-  the package of Happier in the flake of happiest, or a public repository of the packages. A question for the user
-  before this step.
+  The user decided (question 95): the package of Happier goes into the flake of happiest.
 - P4: the new history: the author address and the commit messages (question 89). The user names the new address
   and confirms the result before the old history is deleted. An agent does not do this step without this
   confirmation.

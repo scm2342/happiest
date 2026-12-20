@@ -61,7 +61,7 @@ agent did not build or run a part of Hotblack. The instance is the home instance
 6. **Sizes.** Hotblack is small. The defaults of 02 are sufficient for the session and the workspace. The builder
    of the user builds nothing (gap 3): its memory can be small. Measure at the first use.
 
-Gaps 1 and 2 go to step F10 of 04. Gap 3 goes to step F9. Gaps 4 and 5 wait for their questions.
+Gaps 1, 2, 4 and 5 go to step F10 of 04. Gap 3 goes to step F9.
 
 ## Changes in the Hotblack repository
 
@@ -91,8 +91,11 @@ Defaults of the agent for `config/project.yaml` (06, "Configuration"). The user 
 - **Checks.** `submit`: `go test` of the changed packages, `golangci-lint`, and the VM test that the task names.
   `approve`: the checks of the task and its acceptance criteria. `integration`: the full `check`, only for a
   release (question 84).
-- **The integration method:** `rebase`, which keeps the commits of the branch (question 87). Until the question is
-  decided: the squash of today.
+- **The integration method:** `rebase`, which keeps the commits of the branch (question 87).
+- **Auto mode** (question 86): the subjects that an agent decides itself. At first only one: a small technical
+  default that changes no format, no command and no document for users. The user adds subjects after the first
+  week.
+- **Models** (question 88): the list of each role has one model at first.
 - **Subjects that make a question blocking** (question 62): a conflict between security and resilience (ADR-0002
   of Hotblack); a data format, a wire format or a trust anchor (the roadmap of Hotblack: "hard to change later");
   a change of a core concept or of a requirement; an action that only the user can do.
@@ -146,7 +149,9 @@ release branch, a result of a task of the role `human` that goes into a file.
 
 ## Open points
 
-- The questions 84 to 88 (05).
+- The decisions of questions 84 to 88 are not built: the triggers of the `integration` check, the second run of a
+  failed check, the auto mode, the method `rebase` that keeps the commits, the list of models of a role. They are
+  work of step F10.
 - The first run of the funnel with a real model. Until now, each test of steps F3 to F6 used a stub agent or a
   fake model. Expect faults of the briefs and of the hooks in the first days; record each one as a finding of
   happiest.

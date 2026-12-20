@@ -702,6 +702,27 @@ A project says which commands prove what (`config/project.yaml`):
 - A verifier runs a `check` task, but not the session that did the last integration. Its result is a report of an
   agent (question 72).
 
+## Decisions of 2026-12-20 (planned, step F10 of 04)
+
+The practice of Magrathea on 2026-12-19 (07) gave five questions. The user decided them. They are not built; the
+text of the other sections shows the behaviour that is built.
+
+- **The triggers of the `integration` check** (question 84). A key of the project configuration lists them:
+  `count`, `daily`, `release`. The default is `release` only.
+- **A failed check in a `check` task** (question 85). The session runs each failed check again, alone, one time.
+  If it passes, the result is "passed"; the report names the check, and the service makes a finding "flaky test"
+  with a low priority. If it fails again, the result is "failed".
+- **Auto mode** (question 86). A key of the project configuration lists the subjects that an agent decides itself.
+  Each subject has a rule in a file of the project. The agent records the decision as an answered question with
+  the mark "decided by the agent". The inbox lists these questions apart. The user can open one again: this flags
+  the task for the verifier, as an answer against a guess.
+- **The integration methods** (question 87). `rebase` puts each commit of the branch onto the target, and the
+  verifier also examines the message of each commit. `squash` makes one commit `<task ID>: <title>` (the behaviour
+  of `happiest-task` until now, which the text called "rebase"). `merge` makes a merge commit. The brief tells the
+  implementer to clean the branch before `submit`.
+- **The models of a role** (question 88). A role has a list of permitted models. The first is the model of the
+  session; a sub-agent can use each model of the list. The limits of the model requests count all of them.
+
 ## Releases and the roadmap
 
 The user decided on 2026-12-05 (questions 65 to 68, 71 and 72). The funnel specification has only a field `roadmap`

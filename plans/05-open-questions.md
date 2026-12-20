@@ -3,8 +3,8 @@
 Questions 1 to 9 are from 2026-11-25 (ADR-0007); 10 to 16 are for ADR-0008. The user answered questions 1, 2, 4, 5,
 6 and 9 to 17 on 2026-12-01. Questions 50 to 72 are for the work funnel (06, ADR-0016; 2026-12-05). The user
 answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 are from the practice of Magrathea on
-2026-12-19 (07). Questions 89 to 93 are the decisions of 2026-12-20 (08, 09). Open: 46 and 47 (after one month with
-the build gate), and 84 to 88.
+2026-12-19 (07). Questions 89 to 96 are the decisions of 2026-12-20 (08, 09). The user answered 84 to 96 on
+2026-12-20. Open: 46 and 47 (after one month with the build gate).
 
 1. ~~**One sandbox for each session, or one for each project?**~~
    **Decision (user, 2026-12-01):** one pod for each session (ADR-0008).
@@ -661,7 +661,7 @@ the build gate), and 84 to 88.
     **Decision (user, 2026-12-06):** C. The worktrees are in `/workspaces/<project>/.w/<task ID>`, and Magrathea
     makes the sockets of its tests in a short directory (step F7).
 
-84. **When does the `integration` check of a project run?** (06, "Checks"; 07, "The practice on 2026-12-19")
+84. ~~**When does the `integration` check of a project run?**~~ (06, "Checks"; 07, "The practice on 2026-12-19")
     06 runs it after a number of integrations, once each day, and for a release. The rule of the user for Magrathea
     and Hotblack is: the full check runs only before a release. One full check of Magrathea is 1517 builds.
     - A. A key of the project configuration with a list of triggers (`count`, `daily`, `release`). The default is
@@ -669,7 +669,8 @@ the build gate), and 84 to 88.
     - B. Keep the three triggers for each project. Risk: the cost of the build machines; it is against the rule of
       the user.
     Recommendation: A.
-85. **What does a `check` task do with a test that fails under load?** (06, "Checks"; 07, "The practice on
+    **Decision (user, 2026-12-20):** A. The default is `release` only.
+85. ~~**What does a `check` task do with a test that fails under load?**~~ (06, "Checks"; 07, "The practice on
     2026-12-19")
     The full check of Magrathea sometimes fails because of the load, not because of a defect.
     - A. The session of the `check` task runs each failed check again, alone, one time. If it passes, the result is
@@ -678,7 +679,8 @@ the build gate), and 84 to 88.
     - B. A failed check is "failed". Risk: a release waits for a new full check (84 minutes) for no defect.
     - C. The agent decides between "load" and "bug" without a rule. Risk: no two sessions decide the same.
     Recommendation: A.
-86. **Does the funnel get an auto mode for questions?** (06, "Questions" and "Risks"; 07, "The practice on
+    **Decision (user, 2026-12-20):** A. Rejected: no second run; a judgment of the agent without a rule.
+86. ~~**Does the funnel get an auto mode for questions?**~~ (06, "Questions" and "Risks"; 07, "The practice on
     2026-12-19")
     In 06, a small decision of an agent is a question that does not block, with a guess. The work continues, but
     the question stays in the inbox until the user answers. Magrathea went the other way: in auto mode the agent
@@ -690,7 +692,8 @@ the build gate), and 84 to 88.
     - B. No auto mode. Risk: the inbox grows; the user answers many questions whose guess was correct.
     - C. Auto mode as a setting of a session. Risk: the dispatcher starts the sessions, not the user.
     Recommendation: A.
-87. **Does the integration keep the commits of a task branch?** (06, "Code"; 07, "The practice on 2026-12-19" and
+    **Decision (user, 2026-12-20):** A. Rejected: no auto mode; auto mode as a setting of a session.
+87. ~~**Does the integration keep the commits of a task branch?**~~ (06, "Code"; 07, "The practice on 2026-12-19" and
     gap 8)
     06 says "rebase, one commit for each task" for Magrathea, and `happiest-task` makes a squash. The rule of
     Magrathea and Hotblack is one commit for each finding or logical change, and a patch release needs these
@@ -702,7 +705,9 @@ the build gate), and 84 to 88.
     - B. Only the squash, and one task for each finding. Risk: a review round with 30 findings makes 30 tasks, 30
       reviews and 30 integrations.
     Recommendation: A.
-88. **Which model do the sub-agents of a session with a role use?** (06, "One backend entry and the role from the
+    **Decision (user, 2026-12-20):** A. Hotblack and Magrathea use `rebase`. This corrects 06, "Code": the method
+    `rebase` keeps the commits; the behaviour of `happiest-task` until now gets the name `squash`.
+88. ~~**Which model do the sub-agents of a session with a role use?**~~ (06, "One backend entry and the role from the
     service"; 07, gap 9)
     The review skills of Magrathea start sub-agents with a named model. A role has one model in the configuration.
     - A. A role has a list of permitted models; the first is the model of the session. A sub-agent can use each
@@ -710,6 +715,7 @@ the build gate), and 84 to 88.
       most expensive model of the list for all sub-agents.
     - B. One model for each role; a skill that names another model changes. Risk: a change in each project.
     Recommendation: A.
+    **Decision (user, 2026-12-20):** A. Rejected: one model for each role.
 89. ~~**How does happiest become open source?**~~ (01; ADR-0005)
     The first development used a cluster and a configuration repository of a company. The company agreed: the user
     takes happiest private and makes it open source.
@@ -735,3 +741,23 @@ the build gate), and 84 to 88.
 93. ~~**Which license has happiest?**~~
     **Decision (user, 2026-12-20):** MIT or Apache-2.0, at the choice of the user of the software, as Hotblack
     (`LICENSE-MIT`, `LICENSE-APACHE`).
+94. ~~**Does the home host upload its builds to the binary cache of the hosts of the user?**~~ (09, "Risk: code of
+    an agent builds on the host")
+    The Nix daemon of the home host also builds derivations that a session wrote. The hosts of the user sign each
+    local build and upload it to a cache that all of them use.
+    - A. No upload from this host (`scm.binaryCache.upload.enable = false` in `~/nixos`); it still substitutes.
+    - B. Upload, as the other hosts. Risk: the other hosts trust each path that this host builds.
+    Recommendation: A.
+    **Decision (user, 2026-12-20):** A.
+95. ~~**Where does the public package of Happier come from?**~~ (04, "Publication", step P3)
+    The flake input `mypackages` is a private repository of the user.
+    - A. The package of Happier in the flake of happiest. Risk: two places with the package.
+    - B. The user makes the repository of the packages public. Risk: all of it must be fit for a publication.
+    Recommendation: A.
+    **Decision (user, 2026-12-20):** A.
+96. ~~**Where does the copy of the funnel state of the home host go?**~~ (09, "Data on one host")
+    - A. A timer pushes the state repository to a private repository on the Gitea of the user.
+    - B. A timer copies it to another host of the user.
+    - C. No copy for now.
+    Recommendation: A.
+    **Decision (user, 2026-12-20):** A, one time each day.
