@@ -11,7 +11,9 @@ happiest runs Claude Code sessions for Happier in sandboxes, one gVisor containe
 | [04-roadmap.md](04-roadmap.md) | Phases and steps |
 | [05-open-questions.md](05-open-questions.md) | Decisions that are not yet made |
 | [06-work-funnel.md](06-work-funnel.md) | The work funnel: work items, roles, questions that do not block, hooks |
-| [07-reference-project-magrathea.md](07-reference-project-magrathea.md) | Magrathea as the first project: needs, fit, gaps |
+| [07-reference-project-magrathea.md](07-reference-project-magrathea.md) | Magrathea as the second project: needs, fit, gaps |
+| [08-first-project-hotblack.md](08-first-project-hotblack.md) | Hotblack as the first project: needs, fit, gaps, the first use |
+| [09-home-instance.md](09-home-instance.md) | The home instance: one NixOS host with k3s, happiest and nixda |
 | [spikes/](spikes/README.md) | The results of the spikes |
 
 Decisions are in [`../adr/`](../adr/README.md). Ideas for a later time are in [`../ideas/`](../ideas/README.md).

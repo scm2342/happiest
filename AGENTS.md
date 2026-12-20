@@ -6,9 +6,17 @@ Instructions for AI agents (and humans) who work in this repository.
 
 happiest runs coding agents (first: Claude Code) in a central place. The user controls them through
 [Happier](https://happier.dev) from more than one device. The agents continue to work when the user is offline.
-The target is the k3s cluster on dc1 (`~/nixos-config`), in the pattern of agentbot (`agentbot`):
-the Happier daemon in the cluster, one gVisor pod for each session, the model, git and MCP through `happiest-proxy`
-(ADR-0008, ADR-0012, Proposed). kagent can become the runtime later; keep the seam of ADR-0009.
+The target is k3s: the Happier daemon in the cluster, one gVisor pod for each session, the model, git and MCP
+through `happiest-proxy` (ADR-0008, ADR-0012, Proposed). kagent can become the runtime later; keep the seam of
+ADR-0009.
+
+**The target changed on 2026-12-20** (questions 89 to 93 of `plans/05-open-questions.md`). The first development
+used dc1, a cluster of a company, and its configuration repository `~/nixos-config`. Both are not available any
+more: do not plan work there, and do not search for that repository. The user takes happiest private and makes it
+open source (plan 04, "Publication"); happiest stays usable on a cluster with many users. The new target is one
+NixOS host at the home of the user, with nixda for the builds (plan 09; the configuration is `~/nixos`). The first
+project of the work funnel is Hotblack (plan 08); Magrathea (plan 07) is the second. Text below about dc1 is
+history until step P1 of the publication.
 
 **Status: Phase 0 (spikes).** Done: S0-1 (the adapter on the host), S0-2 (podman, deleted), K0-2 (the launcher, the
 bridge and the proxy in Go, tested on k3s with gVisor in a VM), K0-1 (Happier in the daemon pod on dc1, a session from
@@ -29,10 +37,10 @@ test `funnel-hooks` and deployed to dc1, not tested there with a project yet; st
 answers, the tools `inbox` and `roadmap` for the role `inbox`) is built, tested in Go tests and deployed to dc1;
 step F6 (a worktree for each task, the integration by the verifier: `happiest-task`) is built and tested in Go
 tests and in the VM test `k3s`, not on dc1; questions 50 to 83 are decided (ADR-0018 is the model credential, after
-ADR-0011 and ADR-0017). Open questions: 46 and 47.
-- For debugging on dc1 (read, not deploy): `KUBECONFIG=~/nixos-config/dc1.yaml`. Deploys go through
-  `~/nixos-config` (the user). People test the instance `happiest` on dc1: do not touch its namespaces. The
-  version with the work funnel goes to dc1 as a second instance, `happiest-next` (plan 02, "Delivery").
+ADR-0011 and ADR-0017). Open questions: 46, 47, and 84 to 88. Next (2026-12-20): step F9 (the home instance,
+plan 09), then step F10 (Hotblack, plan 08).
+- `~/nixos` has its own rules (`~/nixos/CLAUDE.md`): evaluate offline, tell the user before a Nix command that needs
+  the network, and never connect to a host of the user. A deploy is an action of the user.
 
 ## Layout
 
@@ -40,7 +48,8 @@ ADR-0011 and ADR-0017). Open questions: 46 and 47.
 |------|---------|
 | `plans/` | The current design. `plans/README.md` lists the documents. |
 | `plans/05-open-questions.md` | Questions without a decision. Decided questions are struck through, with the decision. |
-| `plans/06-work-funnel.md`, `plans/07-reference-project-magrathea.md` | The work funnel (ADR-0016) and its first project. Steps F1 to F6 built (VM tests, Go tests), the rest planned. |
+| `plans/06-work-funnel.md`, `plans/08-first-project-hotblack.md`, `plans/07-reference-project-magrathea.md` | The work funnel (ADR-0016), its first project (Hotblack) and its second (Magrathea). Steps F1 to F6 built (VM tests, Go tests), the rest planned. |
+| `plans/09-home-instance.md` | The home instance: one NixOS host with k3s, happiest and nixda (step F9). |
 | `plans/spikes/` | The results of the spikes (template: `plans/spikes/template.md`). |
 | `adr/` | Architecture Decision Records (ADR-0001). |
 | `ideas/` | Ideas for a later time (ADR-0006). |
@@ -66,9 +75,9 @@ Claude Code are `nix/claude-managed.nix`), `funnelsrv` (its sockets and its MCP 
 - Isolation and ease of use have equal priority (ADR-0013). Do not decide a conflict between them yourself: put it
   into `plans/05-open-questions.md` with the options, the risks and a recommendation, and ask the user.
 - Use Happier as it is. Prefer its public extension points (custom ACP backends) to a fork or a patch.
-- Follow the patterns of the agent platform on dc1 (agentbot, `~/nixos-config`): no secret in a sandbox, the
-  gateway as the only way out, images from Nix, `lib.mkK3sManifest`, Secrets out of band. A change to
-  `~/nixos-config` (an addon, a role) is a separate commit there; tell the user.
+- Keep these patterns: no secret in a sandbox, the gateway as the only way out, images from Nix,
+  `lib.mkK3sManifest`, Secrets out of band. A change to `~/nixos` (a host, a module) or to nixda is a separate
+  commit there; tell the user.
 - Only the launcher knows the runtime (ADR-0009). When a step adds a dependency that kagent cannot give, add it to
   the table "kagent fit" in 02.
 - Do not change core concepts or requirements without the agreement of the user.

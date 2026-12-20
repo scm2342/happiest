@@ -2,6 +2,11 @@
 
 The target changed on 2026-12-01 from podman on one host (ADR-0007) to k3s on dc1 (ADR-0008).
 
+The target changed again on 2026-12-20 (questions 89 to 92). dc1 was a cluster of a company, and it is not
+available for the next steps. The new target is one NixOS host at the home of the user (09), with nixda for the
+builds. The first project of the work funnel is Hotblack (08); Magrathea (07) is the second. In the text below, each
+open item "on dc1" is now an item for the home instance. The steps that were done on dc1 stay as history.
+
 ## Phase 0 – Spikes
 
 | Step | Content | Status |
@@ -110,8 +115,11 @@ Exit: K0-1 to K0-3 pass. Then ADR-0008 and ADR-0012 can become Accepted.
 
 ## Phase 3 – Work funnel (06, ADR-0016)
 
-Planned 2026-12-05. The first project is Magrathea (07). "M1" to "M7" are the milestones of the funnel specification
-(06).
+Planned 2026-12-05 with Magrathea (07) as the first project. Since 2026-12-20 the first project is Hotblack (08),
+on the home instance (09). "M1" to "M7" are the milestones of the funnel specification (06).
+
+The order of the open steps: F9 (the home instance), F10 (Hotblack), then F7 (Magrathea) and F8 (the publish
+step). The numbers of the steps do not change.
 
 - This plan does not take M0 (one ADR for each decision): ADR-0016 is the one ADR (06).
 - This plan takes only a part of M7. The `.envrc` of the workspace and the saved secrets do the work of the
@@ -202,16 +210,48 @@ The exit needs F0-4. F0-3 passed in a VM (spikes, `happier-dispatch.md`); F3 che
   integration, `check` tasks) was built in F1.
   - Accept: the verifier rejects a task with findings, and the implementer takes it again.
   - Accept: a conflict at the integration sends the task back.
-- F7: Magrathea (07): the gaps 1 to 3 and 8 to 10, the workspace, the configuration of the project, the changes in
-  the Magrathea repository (question 63). Needs the build gate of phase 2, and values for the limits of the model
-  requests (06).
+- F7: Magrathea (07), the second project, after F10: the gaps 1 to 3 and 8 to 10, the workspace, the configuration
+  of the project, the changes in the Magrathea repository (question 63). Needs the build gate of phase 2, and
+  values for the limits of the model requests (06).
   - Accept: the exit test of 07.
 - F8 (M6): the publish step (question 58).
   - Accept: a branch `happiest/publish-<tag>` with the items, the IDs not changed, no configuration, no private
     item.
 
-Exit: the spikes F0-1 to F0-5 pass, and the exit test of 07 passes on dc1. A run of two hours needs no "continue"
-and no start of a session by the user. ADR-0016 can then become Accepted.
+- F9: the home instance (09). Planned 2026-12-20. The steps a to g of 09:
+  - happiest: a NixOS module for one host (k3s, gVisor, the manifest, the images); the VM test `k3s` uses it.
+  - happiest: the option `allBuilds` of a build machine (question 92); the VM test `build-gate`.
+  - nixda: the rule "local first" for a hybrid coordinator (question 91), in the nixda repository.
+  - `~/nixos`: the new host with k3s, happiest and nixda. The user: the machine, the AWS actions, the deploy.
+  - Accept: a session from the phone operates on the host.
+  - Accept: one VM test of Hotblack builds through the gate on the host; a forced overflow builds on EC2.
+- F10: Hotblack (08), the first project: the gaps 1 and 2 of 08, the workspace, the configuration of the project,
+  the changes in the Hotblack repository. Needs F9, the decisions of questions 84 to 88, and values for the limits
+  of the model requests (06).
+  - Accept: the exit test of 08. It includes spike F0-4.
+
+Exit: the spikes F0-1 to F0-5 pass, and the exit test of 08 passes on the home instance. A run of two hours needs
+no "continue" and no start of a session by the user. ADR-0016 can then become Accepted. The exit test of 07 is the
+exit of step F7, not of this phase.
+
+## Publication (question 89)
+
+Planned 2026-12-20. happiest becomes open source. These steps do not block F9 and F10. The user does P4 and P5.
+
+- P1: the names of the company, of its hosts and of its repositories go out of the tree: the plans, the ADRs, the
+  comments in the code and in the Nix files, `AGENTS.md`. A general name replaces the name of the cluster. The
+  parts for a cluster with many users stay (the portal, Keycloak, the provisioning, a second instance).
+- P2: the license files `LICENSE-MIT` and `LICENSE-APACHE` (question 93); a `README.md` for a reader who does not
+  know the history.
+- P3: a public source for Happier. Today the flake input `mypackages` is a private repository of the user. Options:
+  the package of Happier in the flake of happiest, or a public repository of the packages. A question for the user
+  before this step.
+- P4: the new history: the author address and the commit messages (question 89). The user names the new address
+  and confirms the result before the old history is deleted. An agent does not do this step without this
+  confirmation.
+- P5: the remote and the push (ADR-0005 changes: a new ADR).
+  - Accept: a search for the names of P1 in the tree and in the history finds nothing.
+  - Accept: a clone without access to the hosts of the user builds the packages and runs `check`.
 
 ## Phase 4 – kagent (when IDEA-0001 is promoted)
 
