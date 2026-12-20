@@ -1,6 +1,7 @@
 # VM test of the build gate (plan 02, "Build gate"; plan 04, phase 2; IDEA-0010; questions 43 to 45, 48, 49): k3s with
 # gVisor and the real manifest on the node `machine`, and a build machine outside the cluster on the node `remote`
-# (sshd, Nix with the system feature kvm). A session in a workspace on the list builds a derivation that needs kvm on
+# (sshd, Nix with the system feature kvm). The node `machine` uses the NixOS module of happiest (nix/module.nix, plan
+# 09): gVisor, the RuntimeClass, the manifest and the images come from it. A session in a workspace on the list builds a derivation that needs kvm on
 # the remote machine; a session in another workspace does not. The builder pod has no key; only the builder reaches
 # the port of the gate; the limit of the user makes a queue. No network.
 #
@@ -10,8 +11,8 @@
 {
   pkgs,
   lib,
-  manifest,
-  images,
+  manifestSettings,
+  module,
   happiest,
   keys,
   allBuilds ? false,
@@ -20,28 +21,6 @@ let
   user = "sven";
   ns = "happiest-${user}";
   daemon = "kubectl -n ${ns} exec deploy/happier-daemon-${user} -c daemon --";
-  runscConfig = pkgs.writeText "runsc.toml" ''
-    [runsc_config]
-      systemd-cgroup = "true"
-  '';
-  containerdTemplate = pkgs.writeText "config-v3.toml.tmpl" ''
-    {{ template "base" . }}
-
-    [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]
-      runtime_type = "io.containerd.runsc.v1"
-
-    [plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc.options]
-      TypeUrl = "io.containerd.runsc.v1.options"
-      ConfigPath = "${runscConfig}"
-  '';
-  runtimeClass = pkgs.writeText "runtimeclass.json" (
-    builtins.toJSON {
-      apiVersion = "node.k8s.io/v1";
-      kind = "RuntimeClass";
-      metadata.name = "gvisor";
-      handler = "runsc";
-    }
-  );
   # The forced command of the build machine: it logs the user and whether the token came, checks the token of the
   # user authtoken (as nixbuild.net), waits for the delay of the queue check, then runs the Nix daemon.
   forced = pkgs.writeShellScript "gate-forced" ''
@@ -259,6 +238,11 @@ pkgs.testers.runNixOSTest {
   name = if allBuilds then "build-gate-all" else "build-gate";
 
   nodes.machine = {
+    imports = [ module ];
+    services.happiest = {
+      enable = true;
+      settings = manifestSettings;
+    };
     virtualisation = {
       memorySize = 4096;
       diskSize = 12288;
@@ -279,13 +263,8 @@ pkgs.testers.runNixOSTest {
         "servicelb"
         "traefik"
       ];
-      images = [ pkgs.k3s.airgap-images ] ++ images;
+      images = [ pkgs.k3s.airgap-images ];
     };
-    systemd.services.k3s.path = [ pkgs.gvisor ];
-    systemd.tmpfiles.rules = [
-      "d /var/lib/rancher/k3s/agent/etc/containerd 0755 root root - -"
-      "L+ /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl - - - - ${containerdTemplate}"
-    ];
   };
 
   # The build machine outside the cluster (question 45).
@@ -400,8 +379,9 @@ pkgs.testers.runNixOSTest {
     remote.wait_for_unit("sshd")
     machine.wait_for_unit("k3s")
     machine.wait_until_succeeds("kubectl get serviceaccount default", timeout=300)
-    machine.succeed("kubectl apply -f ${runtimeClass}")
-    machine.succeed("kubectl apply -f ${manifest}")
+    # The module put the RuntimeClass and the manifest into the manifests directory of k3s: k3s applies them.
+    machine.wait_until_succeeds("kubectl get runtimeclass gvisor", timeout=300)
+    machine.wait_until_succeeds("kubectl -n ${ns} get deploy/happier-daemon-${user} deploy/happiest-nix-${user}", timeout=300)
     # The key of the admin (question 49), out of band; then a restart of the daemon pod, so that the proxy has it.
     machine.succeed("kubectl -n ${ns} create secret generic happiest-build-${user} --from-file=ssh-key=${keys}/admin")
     machine.succeed("kubectl -n ${ns} rollout restart deploy/happier-daemon-${user}")

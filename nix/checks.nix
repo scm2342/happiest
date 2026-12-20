@@ -201,8 +201,7 @@
                     nix key generate-secret --key-name build-gate-test-1 > $out/sign
                     nix key convert-secret-to-public < $out/sign > $out/sign.pub
                   '';
-                  manifest = self.lib.mkK3sManifest {
-                    inherit pkgs;
+                  manifestSettings = {
                     daemonImage = config.packages.image-test-daemon;
                     sessionImage = config.packages.image-test-session;
                     users = [ "sven" ];
@@ -237,11 +236,11 @@
                   inherit
                     pkgs
                     lib
-                    manifest
+                    manifestSettings
                     keys
                     allBuilds
                     ;
-                  inherit (manifest) images;
+                  module = self.nixosModules.default;
                   happiest = config.packages.happiest;
                 };
             in

@@ -2025,6 +2025,8 @@ let
 in
 {
   flake.lib = { inherit mkK3sManifest; };
+  # A host with k3s (plan 09): gVisor, the manifest and the images.
+  flake.nixosModules.default = import ./module.nix { inherit mkK3sManifest; };
   perSystem =
     { pkgs, ... }:
     {

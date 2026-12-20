@@ -33,13 +33,15 @@ removes nothing.
 
 Until now, happiest gives a manifest (`lib.mkK3sManifest`) and images, and the cluster repository does the rest.
 An open source user with one NixOS host needs the rest too. Default of the agent: the flake of happiest exports a
-NixOS module (`nixosModules.default`, the options below `services.happiest`):
+NixOS module (`nixosModules.default`, the options below `services.happiest`; `nix/module.nix`). Built 2026-12-20:
 
 - It adds `runsc` to k3s (the containerd configuration, the path of the unit) and applies the RuntimeClass.
 - It puts the manifest of `mkK3sManifest` into the manifests directory of k3s, and the images into the images
-  directory of k3s. The options of the module are the arguments of `mkK3sManifest`.
+  directory of k3s. `services.happiest.settings` has the arguments of `mkK3sManifest`.
 - It does not enable k3s itself, and it makes no Secret. The secrets stay out of band (`happiest setup`).
-- The VM test `k3s` uses the module, so that the test and the host have the same configuration.
+- `services.happiest.gvisor.enable = false` is for a host that has gVisor from another module.
+- The VM tests `build-gate` and `build-gate-all` use the module. To do: the VM test `k3s` and the other tests with
+  k3s still have their own copy of this configuration.
 
 `lib.mkK3sManifest` stays for a cluster that has its own way to apply manifests.
 
