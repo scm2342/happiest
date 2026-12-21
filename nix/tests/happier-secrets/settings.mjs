@@ -6,13 +6,32 @@
 //   set-literal ENTRY KEY VALUE  sets a variable of a backend entry to a literal value
 // Environment: HAPPIER_SERVER_URL, HAPPIER_HOME_DIR, DIST, (SECRET_VALUE).
 import { randomBytes } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 
 const dist = process.env.DIST;
 const { default: nacl } = await import(dist + "/../node_modules/tweetnacl/nacl-fast.js");
-const persistence = await import(dist + "/persistence-De0cH-x-.mjs");
-const api = await import(dist + "/api-BvsjtcgS.mjs");
-const creds = await persistence.a();
-const update = api.qS;
+// The files of the Happier CLI have a hash in their name, and their exports have short names that change with each
+// version ("readCredentials as a"). Thus the file is found by its prefix, and a function by its name in the source.
+async function happierChunk(dist, prefix, names) {
+  const files = readdirSync(dist).filter((f) => f.startsWith(prefix + "-") && f.endsWith(".mjs"));
+  if (files.length !== 1) throw new Error(`${files.length} files ${prefix}-*.mjs in ${dist}`);
+  const file = dist + "/" + files[0];
+  const text = readFileSync(file, "utf8");
+  const list = text.slice(text.lastIndexOf("export {"));
+  const mod = await import(file);
+  const out = {};
+  for (const name of names) {
+    const m = list.match(new RegExp("[{,\\s]" + name.replace(/\$/g, "\\$") + " as ([A-Za-z0-9_$]+)[,\\s}]"));
+    const fn = m ? mod[m[1]] : mod[name];
+    if (typeof fn !== "function") throw new Error(`no function ${name} in ${files[0]}`);
+    out[name] = fn;
+  }
+  return out;
+}
+const { readCredentials } = await happierChunk(dist, "persistence", ["readCredentials"]);
+const { updateAccountSettingsV2WithRetry: update, deriveSettingsSecretsKeyForCredentials: settingsSecretsKey } =
+  await happierChunk(dist, "api", ["updateAccountSettingsV2WithRetry", "deriveSettingsSecretsKeyForCredentials"]);
+const creds = await readCredentials();
 const [cmd, ...args] = process.argv.slice(2);
 let seen = null;
 const res = await update({
@@ -23,7 +42,7 @@ const res = await update({
       return raw;
     }
     if (cmd === "add-secret") {
-      const key = api.x(creds);
+      const key = settingsSecretsKey(creds);
       const nonce = new Uint8Array(randomBytes(24));
       const boxed = nacl.secretbox(new TextEncoder().encode(process.env.SECRET_VALUE), nonce, key);
       const encrypted = { t: "enc-v1", c: Buffer.concat([nonce, boxed]).toString("base64") };

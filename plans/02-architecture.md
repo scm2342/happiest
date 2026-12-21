@@ -209,7 +209,7 @@ the proxy route. Other stdio MCP servers stay as they are and run in the session
 The proxy permits only the MCP tools of its table, with a check for each tool (questions 38 and 69; built on
 2026-12-06, `internal/proxy/mcptools.go`; before: the list `change_title`, 2026-12-03):
 
-- The table has each built-in MCP tool of the pinned Happier (0.2.24: 65 tools; which of them Happier shows
+- The table has each built-in MCP tool of the pinned Happier (0.2.28: 67 tools; which of them Happier shows
   depends on the action settings of the account). Each tool has a class, and the class gives the check:
 
   | Class | Tools (examples) | Check of the proxy |

@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// The table of the MCP tools of Happier (plan 02, "MCP"; questions 38 and 69): each tool of Happier 0.2.24 has a
+// The table of the MCP tools of Happier (plan 02, "MCP"; questions 38 and 69): each tool of Happier 0.2.28 has a
 // class, and the examples of plan 02 are in their class.
 func TestMCPToolTable(t *testing.T) {
 	want := map[string]string{
@@ -41,8 +41,8 @@ func TestMCPToolTable(t *testing.T) {
 		}
 	}
 	names := HappierToolNames()
-	if len(names) != 65 || !slices.IsSorted(names) {
-		t.Fatalf("HappierToolNames: %d names (want 65, sorted)", len(names))
+	if len(names) != 67 || !slices.IsSorted(names) {
+		t.Fatalf("HappierToolNames: %d names (want 67, sorted)", len(names))
 	}
 	for _, n := range names {
 		switch happierTools[n].class {

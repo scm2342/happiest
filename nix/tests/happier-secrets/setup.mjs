@@ -1,20 +1,36 @@
 // Makes a Happier account on the self-hosted server and writes the account settings with a saved secret and a
 // custom ACP backend that binds the secret to an environment variable (plan 04, ADR-0014). The app does this in
-// real use; the test has no app. It uses the functions of the Happier CLI itself (dist of 0.2.24; the export names
-// are pinned to this version). Environment: HAPPIER_SERVER_URL, HAPPIER_HOME_DIR, DIST, SECRET_VALUE,
+// real use; the test has no app. It uses the functions of the Happier CLI itself (found by their names in the
+// source, refer to happierChunk). Environment: HAPPIER_SERVER_URL, HAPPIER_HOME_DIR, DIST, SECRET_VALUE,
 // BACKEND_COMMAND. Optional SECRET_NAME: the name of the saved secret (default "test"). Optional BACKENDS_JSON: a JSON list of backend entries (id, name, title, command, args, env) in
 // place of the one entry `secrettest` (VM test happier-dispatch). The script never prints the secret.
 import { randomBytes } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 
 const dist = process.env.DIST;
 const server = process.env.HAPPIER_SERVER_URL;
 const { default: nacl } = await import(dist + "/../node_modules/tweetnacl/nacl-fast.js");
-const persistence = await import(dist + "/persistence-De0cH-x-.mjs");
-const api = await import(dist + "/api-BvsjtcgS.mjs");
-const readCredentials = persistence.a;
-const writeCredentialsLegacy = persistence.m;
-const updateAccountSettings = api.qS;
-const settingsSecretsKey = api.x;
+// The files of the Happier CLI have a hash in their name, and their exports have short names that change with each
+// version ("readCredentials as a"). Thus the file is found by its prefix, and a function by its name in the source.
+async function happierChunk(dist, prefix, names) {
+  const files = readdirSync(dist).filter((f) => f.startsWith(prefix + "-") && f.endsWith(".mjs"));
+  if (files.length !== 1) throw new Error(`${files.length} files ${prefix}-*.mjs in ${dist}`);
+  const file = dist + "/" + files[0];
+  const text = readFileSync(file, "utf8");
+  const list = text.slice(text.lastIndexOf("export {"));
+  const mod = await import(file);
+  const out = {};
+  for (const name of names) {
+    const m = list.match(new RegExp("[{,\\s]" + name.replace(/\$/g, "\\$") + " as ([A-Za-z0-9_$]+)[,\\s}]"));
+    const fn = m ? mod[m[1]] : mod[name];
+    if (typeof fn !== "function") throw new Error(`no function ${name} in ${files[0]}`);
+    out[name] = fn;
+  }
+  return out;
+}
+const { readCredentials, writeCredentialsLegacy } = await happierChunk(dist, "persistence", ["readCredentials", "writeCredentialsLegacy"]);
+const { updateAccountSettingsV2WithRetry: updateAccountSettings, deriveSettingsSecretsKeyForCredentials: settingsSecretsKey } =
+  await happierChunk(dist, "api", ["updateAccountSettingsV2WithRetry", "deriveSettingsSecretsKeyForCredentials"]);
 for (const [name, fn] of Object.entries({ readCredentials, writeCredentialsLegacy, updateAccountSettings, settingsSecretsKey })) {
   if (typeof fn !== "function") throw new Error(`the export of ${name} is not a function (another Happier version?)`);
 }

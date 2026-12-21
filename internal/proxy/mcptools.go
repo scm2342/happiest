@@ -11,7 +11,7 @@ import (
 )
 
 // The table of the MCP tools of Happier (plan 02, "MCP"; questions 38 and 69). Each tool of the pinned Happier
-// (0.2.24) has a class, and the class gives the check of the proxy. A tool that is not in the table is refused: an
+// (0.2.28) has a class, and the class gives the check of the proxy. A tool that is not in the table is refused: an
 // update of Happier with a new tool fails the check mcp-tool-table (nix/checks.nix) until the tool has a class.
 //
 // Which of the tools Happier shows depends on the action settings of the account; the table has all of them.
@@ -61,6 +61,9 @@ var happierTools = map[string]toolSpec{
 	"billing_refresh":                        {class: classNone},
 	"machines_localHistory_status_get":       {class: classNone},
 	"machines_localHistory_due_list":         {class: classNone},
+	// Since Happier 0.2.28: lists of the account without a session target, as session_list.
+	"machines_list":     {class: classNone},
+	"paths_list_recent": {class: classNone},
 	// classRead
 	"action_options_resolve":             {class: classRead},
 	"execution_run_list":                 {class: classRead},

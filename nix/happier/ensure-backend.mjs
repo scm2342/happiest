@@ -4,14 +4,35 @@
 // missing bindings of such secrets in an existing entry. Without a change it writes nothing.
 //
 // It uses functions of the Happier CLI itself (the account settings are encrypted with the key of the account; only
-// Happier knows the format). The export names are pinned to the Happier version of the flake (0.2.24), as in the VM
-// test happier-secrets; an update of Happier that changes them makes this script fail, and the VM test
-// happier-secrets fails with it. On a failure the daemon continues; the user can make the entry manually (the portal
+// Happier knows the format). It finds them by their names in the source (happierChunk below), as the VM test
+// happier-secrets does; an update of Happier that removes or renames them makes this script fail, and the VM test
+// happier-secrets fails with it. Seen to load with Happier 0.2.24 and 0.2.28. On a failure the daemon continues; the user can make the entry manually (the portal
 // shows the values).
 //
 // Environment: DIST (the dist directory of the Happier CLI), and the normal environment of the Happier CLI
 // (HAPPIER_HOME_DIR, HAPPIER_SERVER_URL). Optional HAPPIEST_BACKEND_COMMAND (default /bin/happiest-launch). The script
 // never reads or prints the value of a secret.
+import { readdirSync, readFileSync } from "node:fs";
+
+// The files of the Happier CLI have a hash in their name, and their exports have short names that change with each
+// version ("readCredentials as a"). Thus the file is found by its prefix, and a function by its name in the source.
+async function happierChunk(dist, prefix, names) {
+  const files = readdirSync(dist).filter((f) => f.startsWith(prefix + "-") && f.endsWith(".mjs"));
+  if (files.length !== 1) throw new Error(`${files.length} files ${prefix}-*.mjs in ${dist}`);
+  const file = dist + "/" + files[0];
+  const text = readFileSync(file, "utf8");
+  const list = text.slice(text.lastIndexOf("export {"));
+  const mod = await import(file);
+  const out = {};
+  for (const name of names) {
+    const m = list.match(new RegExp("[{,\\s]" + name.replace(/\$/g, "\\$") + " as ([A-Za-z0-9_$]+)[,\\s}]"));
+    const fn = m ? mod[m[1]] : mod[name];
+    if (typeof fn !== "function") throw new Error(`no function ${name} in ${files[0]}`);
+    out[name] = fn;
+  }
+  return out;
+}
+
 const ENTRY = "happiest";
 const SECRET_NAME = /^HAPPIEST_[A-Z0-9_]+$/;
 
@@ -22,17 +43,12 @@ function fail(msg) {
 
 const dist = process.env.DIST;
 if (!dist) fail("DIST is not set");
-let persistence, api;
+let readCredentials, updateAccountSettings;
 try {
-  persistence = await import(dist + "/persistence-De0cH-x-.mjs");
-  api = await import(dist + "/api-BvsjtcgS.mjs");
+  ({ readCredentials } = await happierChunk(dist, "persistence", ["readCredentials"]));
+  ({ updateAccountSettingsV2WithRetry: updateAccountSettings } = await happierChunk(dist, "api", ["updateAccountSettingsV2WithRetry"]));
 } catch (e) {
   fail(`cannot load the Happier CLI (another version?): ${e.message}`);
-}
-const readCredentials = persistence.a;
-const updateAccountSettings = api.qS;
-for (const [name, fn] of Object.entries({ readCredentials, updateAccountSettings })) {
-  if (typeof fn !== "function") fail(`the export of ${name} is not a function (another Happier version?)`);
 }
 
 let creds;
