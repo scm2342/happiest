@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/happiest-logo-dark.svg">
+    <img src="docs/logo/happiest-logo.svg" alt="happiest" width="420">
+  </picture>
+</p>
+
 # happiest
 
 > [!CAUTION]
@@ -93,6 +100,7 @@ in the Happier account itself (question 81); the work funnel gives each session 
 ## Repository
 
 Rules for agents and humans: `AGENTS.md`. Plans: `plans/`. Decisions: `adr/`. Ideas: `ideas/`.
+The logo: [docs/logo](docs/logo/README.md).
 
 ## License
 

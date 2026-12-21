@@ -5,5 +5,7 @@
     { pkgs, ... }:
     {
       packages.happier = pkgs.callPackage ./happier/package.nix { };
+      # The logo (docs/logo/build.sh).
+      legacyPackages.logo = pkgs.callPackage ./logo.nix { };
     };
 }
