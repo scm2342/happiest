@@ -963,6 +963,11 @@ pkgs.testers.runNixOSTest {
         check(state == "ready", f"the environment of .envrc is ready: {state}")
         rc, out = in_session(pod, 'nix config show 2>&1 >/dev/null; mkdir -p "$HOME/.cache/nix" && echo cache-ok')
         check("not owned" not in out and "cache-ok" in out, f"Nix accepts the home directory of a session: {out.strip()[-200:]!r}")
+        # A repository in a directory of another owner (the mount point of a workspace on some storage): git and
+        # Nix (libgit2) refuse it without this setting. The test cannot make such a directory in the pod; it checks
+        # that the setting is there.
+        rc, out = in_session(pod, "git config --global --get-all safe.directory")
+        check(rc == 0 and out.split() == ["*"], f"a session has safe.directory for git and Nix: {out.strip()!r}")
         rc, out = in_session(pod, '. "$CLAUDE_ENV_FILE"; envtool; echo "$HAPPIEST_ENV_TEST"')
         check(rc == 0 and out.split() == ["tool-ok", "from-envrc"],
               f"a Bash command of Claude gets the tool and the variable of .envrc: {out.strip()!r}")

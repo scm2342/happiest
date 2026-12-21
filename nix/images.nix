@@ -75,6 +75,9 @@
             fi
           done
           publish '{"state":"loggedIn"}'
+          # Happier reads the git state of a workspace for the app. The owner of the directory of a workspace can be
+          # root (the mount point of the volume); git refuses it then without this setting.
+          git config --global --get-all safe.directory 2>/dev/null | grep -qxF '*' || git config --global --add safe.directory '*'
           # The backend entry `happiest` (question 81): now, and every 5 minutes, for saved secrets that the user adds
           # later. A failure only logs one line: the user can make the entry manually. Without a change nothing is
           # written. Only with HAPPIEST_ENSURE_BACKEND=1: the manifest sets it in an instance with the work funnel.
@@ -131,6 +134,11 @@
         text = ''
           # The home directory must belong to the user of the pod (HomeDir in internal/runtime/k8spod).
           mkdir -p "$HOME"
+          # git and Nix (libgit2) refuse a repository in a directory of another owner ("dubious ownership"). The
+          # directory of a workspace is the mount point of its volume, and on some storage its owner is root. In
+          # the sandbox the agent can run all code, thus the check protects nothing here (as the whitelist of
+          # direnv). The setting must be in a file: git ignores safe.directory from the environment.
+          git config --global --get-all safe.directory 2>/dev/null | grep -qxF '*' || git config --global --add safe.directory '*'
           if [ -n "''${HAPPIEST_NIX_ADDR:-}" ] && [ -d /nix/var/happiest/seeded ]; then
             happiest-nix connect --socket /tmp/nix/daemon.sock --to "$HAPPIEST_NIX_ADDR" 2>/tmp/happiest-nix.log &
             export NIX_REMOTE=unix:///tmp/nix/daemon.sock
