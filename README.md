@@ -1,5 +1,15 @@
 # happiest
 
+> [!CAUTION]
+> happiest is work in progress. It is in a "works on my machine" state.
+>
+> - One person tests it, on one host, with one project.
+> - The configuration, the commands and the documents can change without a notice.
+> - The agents run with your Claude subscription and your git tokens. A mistake in the setup can cost money or
+>   change your repositories. Use tokens with a small scope.
+> - The isolation of the sessions is not reviewed by a second person. Do not use it for code that you do not trust.
+> - There is no license yet.
+
 Sandboxed Claude Code sessions for [Happier](https://happier.dev) on the k3s cluster of dc1: the Happier daemon
 runs in the cluster, and each session runs in its own gVisor pod with no credential; the model, git and the MCP
 servers of Happier are reached through `happiest-proxy`, which holds the credentials. You control the sessions
