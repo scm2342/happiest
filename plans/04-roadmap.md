@@ -252,13 +252,15 @@ Planned 2026-12-20. happiest becomes open source. These steps do not block F9 an
   (the user, 2026-12-20); the data of a real deployment are in the configuration of the operator. A general name
   replaces the name of the cluster. The
   parts for a cluster with many users stay (the portal, Keycloak, the provisioning, a second instance).
+  Done 2026-12-21, together with P4: the cluster is `dc1`, its address is `dc1.example.org`.
 - P2: the license files `LICENSE-MIT` and `LICENSE-APACHE` (question 93); a `README.md` for a reader who does not
-  know the history.
+  know the history. Done 2026-12-21.
 - P3: a public source for Happier. Done 2026-12-21: the package of Happier is in the flake of happiest
   (`nix/happier/package.nix`; question 95). The flake has no private input.
-- P4: the new history: the author address and the commit messages (question 89). The user names the new address
-  and confirms the result before the old history is deleted. An agent does not do this step without this
-  confirmation.
+- P4: the new history: the author address and the commit messages (question 89). Done 2026-12-21 in the local
+  repository, on the instruction of the user: one author address for all commits; a general name replaces each name
+  of P1 in all commits (the cluster is `dc1`); the PDF files of `research/` are new. A bundle of the old history is
+  the backup of the user. The old history on a remote goes away with the push of the user (P5).
 - P5: the remote and the push (ADR-0005 changes: a new ADR).
   - Accept: a search for the names and the data of P1 in the tree and in the history finds nothing.
   - Accept: a clone without access to the hosts of the user builds the packages and runs `check`.

@@ -50,7 +50,7 @@
         sed -i "s|npmDepsHash = \"sha256-[^\"]*\";|npmDepsHash = \"$hash\";|" ../adapter.nix
         sed -i "s|adapterVersion = \"[^\"]*\";|adapterVersion = \"$v\";|" ../devshells.nix
         echo "claude-agent-acp $v, Agent SDK $sdk, Claude Code $(jq -r .version claude-runtime-manifest.json)"
-        echo "next: git add; check; smoke-host (uses Claude turns); commit; then the update of happiest in ~/nixos-config"
+        echo "next: git add; check; smoke-host (uses Claude turns); commit; then the update of happiest in the configuration of the host"
       '';
     in
     {

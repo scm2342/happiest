@@ -15,8 +15,8 @@ used dc1, a cluster of a company, and its configuration repository `~/nixos-conf
 more: do not plan work there, and do not search for that repository. The user takes happiest private and makes it
 open source (plan 04, "Publication"); happiest stays usable on a cluster with many users. The new target is one
 NixOS host of the user, with nixda for the builds (plan 09). The first
-project of the work funnel is Hotblack (plan 08); Magrathea (plan 07) is the second. Text below about dc1 is
-history until step P1 of the publication.
+project of the work funnel is Hotblack (plan 08); Magrathea (plan 07) is the second. `dc1` is the name of that first
+cluster in the documents (not its real name). Text about dc1 is history.
 
 **Status: Phase 0 (spikes).** Done: S0-1 (the adapter on the host), S0-2 (podman, deleted), K0-2 (the launcher, the
 bridge and the proxy in Go, tested on k3s with gVisor in a VM), K0-1 (Happier in the daemon pod on dc1, a session from

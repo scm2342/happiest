@@ -8,12 +8,12 @@
 > - The agents run with your Claude subscription and your git tokens. A mistake in the setup can cost money or
 >   change your repositories. Use tokens with a small scope.
 > - The isolation of the sessions is not reviewed by a second person. Do not use it for code that you do not trust.
-> - There is no license yet.
+> - There is no warranty (refer to the [licenses](#license)).
 
-Sandboxed Claude Code sessions for [Happier](https://happier.dev) on the k3s cluster of dc1: the Happier daemon
-runs in the cluster, and each session runs in its own gVisor pod with no credential; the model, git and the MCP
-servers of Happier are reached through `happiest-proxy`, which holds the credentials. You control the sessions
-from more than one device. The agent continues to work when you are offline. kagent can become the runtime later.
+Sandboxed Claude Code sessions for [Happier](https://happier.dev) on a k3s cluster: the Happier daemon runs in
+the cluster, and each session runs in its own gVisor pod with no credential; the model, git and the MCP servers of
+Happier are reached through `happiest-proxy`, which holds the credentials. You control the sessions from more than
+one device. The agent continues to work when you are offline. kagent can become the runtime later.
 
 ```
 daemon pod: happier ──spawn──▶ happiest-launch ──k8s API──▶ session pod (gVisor): acp-bridge ⇄ adapter ⇄ claude
@@ -23,8 +23,11 @@ daemon pod: happier ──spawn──▶ happiest-launch ──k8s API──▶ 
 
 ## Status
 
-**Early. Not ready for use.** Phase 1 and most of phase 2 are built and tested in VMs, not yet on dc1; refer to `plans/04-roadmap.md`. The Claude Code image and the
-token handling are built and tested in a VM, but no real Claude session has run on dc1 yet.
+**Early. Not ready for use.** The parts in the table are built and tested in NixOS VM tests (`check`). The first
+development ran on a k3s cluster with more than one user; the documents name that cluster `dc1` (not its real
+name), and it is not in use any more. Since 2026-12-20 happiest runs on one NixOS host with one user (plan 09): real
+Claude sessions work there, also the Nix builds of a session. The work funnel (plan 06) is built, but it did not
+run with a real model yet. The roadmap is `plans/04-roadmap.md`.
 
 | Part | Status |
 |------|--------|
@@ -60,28 +63,29 @@ nix develop            # or: direnv allow
 check                  # all offline checks and VM tests
 ```
 
-A new user does not need the admin on the command line. The user connects the daemon in the portal and gives the
-Claude token as a Happier saved secret ([docs/user-guide.md](docs/user-guide.md)).
+There are two ways to install happiest:
 
-- Instance `happiest`: the admin adds the user to Keycloak (group `happiest-users`) and to the Nix list
-  `happiest-users.nix` in `~/nixos-config`, and deploys. The portal is `/happiest`.
-- Instance `happiest-next` (the work funnel, plan 06): the admin adds the user to Keycloak only. The provisioner makes
-  the daemon at the first login in the portal `/happiest-next` (ADR-0019). There is no automatic removal.
+- One NixOS host with k3s: the NixOS module `nixosModules.default` (the options `services.happiest`,
+  `nix/module.nix`; plan 09). It adds gVisor to k3s and applies the manifest and the images.
+- A cluster with its own way to apply manifests: `lib.mkK3sManifest` and the image packages (plan 02, "Delivery").
 
-The `happiest` CLI is the tool of the admin, on the laptop with the kubeconfig of dc1, outside an agent sandbox. For
-the instance `happiest-next`, give `--namespace-prefix happiest-next` to each command; without it, the command acts on
-the instance `happiest`.
+The users of an instance are a list in the settings (`users`). On a cluster with the portal (Keycloak, ADR-0014), a
+new user does not need the admin on the command line: the user connects the daemon in the portal and gives the
+Claude token as a Happier saved secret ([docs/user-guide.md](docs/user-guide.md)). An instance with the provisioner
+(ADR-0019) makes the daemon of a user at the first login in the portal.
+
+The `happiest` CLI is the tool of the admin. It needs `kubectl` access to the cluster, outside an agent sandbox. For
+an instance with another name, give `--namespace-prefix <instance>` to each command.
 
 ```sh
-export KUBECONFIG=~/nixos-config/dc1.yaml
-nix run ~/temp/happiest#happiest -- status --user <user>   # the state of the daemon of a user
-nix run ~/temp/happiest#happiest -- remove --user <user>   # everything, also the data (asks first); the only removal
-nix run ~/temp/happiest#happiest -- logout --user <user>   # or: logout happier | logout claude; the data stays
+nix run .#happiest -- setup --user <user>    # Happier login, Claude login, the values of the backend
+nix run .#happiest -- status --user <user>   # the state of the daemon of a user
+nix run .#happiest -- remove --user <user>   # everything, also the data (asks first); the only removal
+nix run .#happiest -- logout --user <user>   # or: logout happier | logout claude; the data stays
 ```
 
-Only a fallback, when the portal does not work: `happiest setup --user <user>` connects the daemon from the laptop
-(the Happier login, a Claude token as the Secret `claude-oauth-<user>`, the values of the backend). The normal
-onboarding does not need it (ADR-0014).
+With the portal, `happiest setup` is only a fallback (ADR-0014). Without the portal, it is the way to connect the
+daemon: the Happier login, a Claude token as the Secret `claude-oauth-<user>`, the values of the backend.
 
 The steps for the user: [docs/user-guide.md](docs/user-guide.md). The daemon makes the one backend entry `happiest`
 in the Happier account itself (question 81); the work funnel gives each session its role (question 80).
@@ -89,3 +93,8 @@ in the Happier account itself (question 81); the work funnel gives each session 
 ## Repository
 
 Rules for agents and humans: `AGENTS.md`. Plans: `plans/`. Decisions: `adr/`. Ideas: `ideas/`.
+
+## License
+
+happiest has the license "MIT OR Apache-2.0": you select the [MIT License](LICENSE-MIT) or the
+[Apache License 2.0](LICENSE-APACHE).

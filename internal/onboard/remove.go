@@ -216,7 +216,7 @@ func (t *Tool) reminders(byProvisioner bool) {
     again for a new start.
 `)
 	} else {
-		t.printf(`  - Remove %[1]s from "users" of the addon of this instance in ~/nixos-config and deploy. Then k3s deletes
+		t.printf(`  - Remove %[1]s from "users" of this instance in the configuration of the cluster and deploy. Then k3s deletes
     the namespace %[2]s. Until then, k3s makes the objects again (without data) at the next change of the
     manifest or a restart of k3s.
 `, t.User, t.Namespace)
