@@ -129,6 +129,8 @@
       sessionEntry = pkgs.writeShellApplication {
         name = "happiest-session-entry";
         text = ''
+          # The home directory must belong to the user of the pod (HomeDir in internal/runtime/k8spod).
+          mkdir -p "$HOME"
           if [ -n "''${HAPPIEST_NIX_ADDR:-}" ] && [ -d /nix/var/happiest/seeded ]; then
             happiest-nix connect --socket /tmp/nix/daemon.sock --to "$HAPPIEST_NIX_ADDR" 2>/tmp/happiest-nix.log &
             export NIX_REMOTE=unix:///tmp/nix/daemon.sock
@@ -177,7 +179,7 @@
         nixDirenv
       ];
       sessionEnv = [
-        "HOME=/tmp"
+        "HOME=/tmp/home"
         "PATH=/bin"
         "SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
         "NIX_SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
@@ -202,6 +204,8 @@
           seed = pkgs.writeShellApplication {
             name = "happiest-nix-seed";
             text = ''
+              # Nix needs a home directory that this user owns (HomeDir in internal/runtime/k8spod).
+              mkdir -p "$HOME"
               root=''${1:-/pvc}
               store=$root/nix/store
               mkdir -p "$store" "$root/nix/var/nix/gcroots" "$root/nix/var/happiest/seeded"

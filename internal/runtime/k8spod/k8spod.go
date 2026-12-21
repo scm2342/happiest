@@ -224,6 +224,12 @@ func (s *sandbox) Stream() runtime.Stream { return s.stream }
 // WorkDir is the working directory of the session pod: the session directory, or /tmp outside a workspace.
 func (s *sandbox) WorkDir() string { return s.workDir }
 
+// HomeDir is the home directory of a session pod. It is not /tmp itself: the kubelet makes the volume at /tmp with
+// the owner root, and Nix (seen with 2.35) refuses a home directory of another owner and takes the one of the
+// passwd file, which is not there in the read-only root. The first process of the pod makes the directory
+// (happiest-session-entry, nix/images.nix), thus the user of the pod owns it.
+const HomeDir = "/tmp/home"
+
 // WorkDir gives the working directory of a session pod. It must be in the workspace of the pod; else /tmp.
 func WorkDir(cfg Config, req runtime.Request) string {
 	if cfg.Workspace != nil {
@@ -264,7 +270,7 @@ func PodSpec(cfg Config, req runtime.Request) map[string]any {
 	}
 
 	env := map[string]string{
-		"HOME":              "/tmp",
+		"HOME":              HomeDir,
 		"CLAUDE_CONFIG_DIR": cfg.ConfigPath,
 	}
 	if !s.Probe {

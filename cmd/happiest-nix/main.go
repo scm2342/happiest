@@ -38,6 +38,14 @@ func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil)).With("component", "happiest-nix")
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	// Nix refuses a home directory that the user does not own (seen with 2.35) and takes the one of the passwd file,
+	// which is read-only here; then it cannot make its cache, and the builder uses no binary cache. The image sets
+	// HOME to a directory in /tmp (HomeDir in internal/runtime/k8spod); this process makes it, thus the user owns it.
+	if home := os.Getenv("HOME"); home != "" {
+		if err := os.MkdirAll(home, 0o700); err != nil {
+			log.Warn("cannot make the home directory", "home", home, "err", err)
+		}
+	}
 	var err error
 	switch os.Args[1] {
 	case "serve":

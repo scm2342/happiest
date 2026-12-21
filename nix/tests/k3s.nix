@@ -945,16 +945,24 @@ pkgs.testers.runNixOSTest {
 
         # A build in the builder pod itself (gVisor; the patch of Nix for its pseudoterminal, nix/images.nix).
         rc, out = machine.execute("kubectl -n ${ns} exec deploy/happiest-nix-${user} -c nix -- sh -c "
-                                  + shlex.quote("cd /tmp && HOME=/tmp nix build --impure --no-link --print-out-paths --expr "
+                                  + shlex.quote("cd /tmp && nix build --impure --no-link --print-out-paths --expr "
                                   + "'derivation { name = \"diag\"; system = builtins.currentSystem; builder = \"/bin/sh\"; PATH = \"/bin\"; args = [ \"-c\" \"echo hi > $out\" ]; }' 2>/dev/null"))
         check(rc == 0 and out.strip().startswith("/nix/store/"), f"a build in the builder pod under gVisor: {out.strip()[-160:]}")
+        # Nix must accept the home directory of the builder: else it cannot make its cache directory, and the builder
+        # uses no binary cache (seen on a host with Nix 2.35: each package was built from source).
+        rc, out = machine.execute("kubectl -n ${ns} exec deploy/happiest-nix-${user} -c nix -- sh -c "
+                                  + shlex.quote("nix config show 2>&1 >/dev/null; mkdir -p \"$HOME/.cache/nix\" && echo cache-ok"))
+        check("not owned" not in out and "cache-ok" in out, f"Nix accepts the home directory of the builder: {out.strip()[-200:]!r}")
         # The session starts in a sub folder: direnv finds the .envrc above it.
         start_held("env1", "/workspaces/env1/sub")
         pod = pods("happiest.dev/session=env1")[0]["metadata"]["name"]
         state = env_state(pod)
         print(in_session(pod, "cat /tmp/happiest-env/log; cat /tmp/happiest-nix.log")[1])
+        print(in_session(pod, "echo HOME=$HOME; ls -la /tmp /tmp/happiest-env \"$HOME\" /workspaces/env1 /workspaces/env1/.direnv; cat /tmp/happiest-env/env.sh")[1])
         print(machine.execute("kubectl -n ${ns} logs deploy/happiest-nix-${user} -c nix --tail=30")[1])
         check(state == "ready", f"the environment of .envrc is ready: {state}")
+        rc, out = in_session(pod, 'nix config show 2>&1 >/dev/null; mkdir -p "$HOME/.cache/nix" && echo cache-ok')
+        check("not owned" not in out and "cache-ok" in out, f"Nix accepts the home directory of a session: {out.strip()[-200:]!r}")
         rc, out = in_session(pod, '. "$CLAUDE_ENV_FILE"; envtool; echo "$HAPPIEST_ENV_TEST"')
         check(rc == 0 and out.split() == ["tool-ok", "from-envrc"],
               f"a Bash command of Claude gets the tool and the variable of .envrc: {out.strip()!r}")

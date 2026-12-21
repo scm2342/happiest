@@ -347,3 +347,12 @@ func mustJSON(t *testing.T, v any) string {
 	}
 	return string(b)
 }
+
+// The home directory of a session is a directory that the user of the pod can own, not the mount point /tmp (Nix
+// refuses a home directory of another owner).
+func TestPodSpecHome(t *testing.T) {
+	s := mustJSON(t, PodSpec(Config{}, runtime.Request{}))
+	if !strings.Contains(s, `{"name":"HOME","value":"/tmp/home"}`) {
+		t.Fatalf("HOME is not /tmp/home: %s", s)
+	}
+}
