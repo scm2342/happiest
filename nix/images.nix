@@ -38,6 +38,7 @@
           happier
           ensureBackend
           pkgs.coreutils
+          pkgs.git
           pkgs.gnugrep
           pkgs.gnused
           pkgs.jq
