@@ -61,7 +61,7 @@ hooks of Claude Code in the session image); test tools `acp-smoke`, `stub-agent`
 | `internal/` | Go packages: `session` (names), `acp` (the MCP rewrite), `kube` (pods), `runtime` (the seam of ADR-0009) and `runtime/k8spod`, `proxy` (registry, `/mcp` and its tool list, `/model` and its limits, `/git`, reaper, the build gate), `metrics`, `nixfwd` (Nix client to builder, the client side of the build gate), `workspace`, `claudeconfig`, `stsync` (Syncthing), `bridge`, `launch`, `login` (Claude), `onboard` (`setup`, `status`, Happier login, `logout`, `remove`), `funnel` (the core of the work funnel: the store, the task states, the tools, the hooks; the managed settings of
 Claude Code are `nix/claude-managed.nix`), `funnelsrv` (its sockets and its MCP server), `dispatch` (the dispatcher: the Happier CLI, the start rule), `gittask` (the worktrees of the tasks and the integration, for `happiest-task`). |
 | `test/` | `smoke-host.sh` (the real adapter on the host). |
-| `nix/` | Flake modules: `nixpkgs.nix` (unfree: only claude-code), `package.nix` (the Go binaries), `adapter.nix` and `adapter/` (the pinned claude-agent-acp, the manifest of the Agent SDK), `images.nix`, `k8s.nix` (`lib.mkK3sManifest`), `module.nix` (`nixosModules.default`: happiest on a NixOS host with k3s), devshell, checks; VM tests (`nix/tests/`), the git hook. |
+| `nix/` | Flake modules: `nixpkgs.nix` (unfree: only claude-code), `package.nix` (the Go binaries), `happier.nix` and `happier/` (the package of Happier), `adapter.nix` and `adapter/` (the pinned claude-agent-acp, the manifest of the Agent SDK), `images.nix`, `k8s.nix` (`lib.mkK3sManifest`), `module.nix` (`nixosModules.default`: happiest on a NixOS host with k3s), devshell, checks; VM tests (`nix/tests/`), the git hook. |
 | `research/` | Reports in Typst with their PDFs: `build-offload` (IDEA-0010), `work-funnel` (a guide for the user to plan 06; PlantUML sources in `research/work-funnel/`). |
 | `README.md` | The entry point: what happiest is, the honest status, how to use it. |
 | `docs/` | Documentation for users: `user-guide.md` (the steps for a new user, linked from the README); `dc1-funnel-test.md` (the tutorial of the dc1 test of the work funnel, spike F0-4). Keep it true to the portal, the backend values and the app when they change. |
@@ -150,8 +150,8 @@ Claude Code are `nix/claude-managed.nix`), `funnelsrv` (its sockets and its MCP 
 
 - Go for the software of happiest (ADR-0010): one module, static binaries without cgo. New test tools in Go too.
 - Upstream programs keep their language: `claude-agent-acp` and the Happier CLI (TypeScript, Node in the images).
-- Happier comes from the flake input `mypackages`, a private repository of the maintainer, fetched over SSH. The
-  package moves into this flake before the publication (question 95; plan 04, step P3).
+- The package of Happier is `nix/happier/package.nix` (the npm tarball of the project, with a lock file;
+  question 95; plan 04, step P3).
 - Nix flake with flake-parts and devshell (ADR-0003). Linux only.
 - The adapter version is pinned in `nix/adapter/package-lock.json` (the session image) and `nix/devshells.nix`
   (`adapterVersion`, for `smoke-host`). To change it: `update-adapter VERSION` (devshell; it changes all three

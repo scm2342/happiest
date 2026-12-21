@@ -16,7 +16,7 @@
         printf 'root:x:0:\nhappier:x:1000:\n' > $out/etc/group
         cp ${pkgs.dockerTools.fakeNss}/etc/nsswitch.conf $out/etc/
       '';
-      happier = inputs'.mypackages.packages.happier;
+      happier = config.packages.happier;
       # The backend entry `happiest` in the account settings of Happier (question 81): made by the daemon after its
       # login, with the saved secrets HAPPIEST_* bound. A script of Node, because it uses the functions of the
       # Happier CLI (the encryption of the account settings); pinned to the Happier version of the flake.
@@ -264,7 +264,7 @@
       # The backend entry `happiest` (question 81), for the VM test happier-secrets.
       packages.happiest-ensure-backend = ensureBackend;
 
-      # The daemon pod (plan 02, "Happier daemon"; K0-1): Happier from nixpackages (input mypackages) and the
+      # The daemon pod (plan 02, "Happier daemon"; K0-1): Happier (nix/happier/package.nix) and the
       # binaries of happiest. Container `daemon` runs Happier, container `proxy` runs happiest-proxy (same image).
       # HOME is a PVC; Happier keeps its credential and machine identity there (login: plan 02).
       packages.image-daemon = pkgs.dockerTools.buildLayeredImage {

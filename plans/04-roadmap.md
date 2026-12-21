@@ -254,8 +254,8 @@ Planned 2026-12-20. happiest becomes open source. These steps do not block F9 an
   parts for a cluster with many users stay (the portal, Keycloak, the provisioning, a second instance).
 - P2: the license files `LICENSE-MIT` and `LICENSE-APACHE` (question 93); a `README.md` for a reader who does not
   know the history.
-- P3: a public source for Happier. Today the flake input `mypackages` is a private repository of the user. Options:
-  The user decided (question 95): the package of Happier goes into the flake of happiest.
+- P3: a public source for Happier. Done 2026-12-21: the package of Happier is in the flake of happiest
+  (`nix/happier/package.nix`; question 95). The flake has no private input.
 - P4: the new history: the author address and the commit messages (question 89). The user names the new address
   and confirms the result before the old history is deleted. An agent does not do this step without this
   confirmation.

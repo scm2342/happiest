@@ -38,33 +38,6 @@
         "type": "github"
       }
     },
-    "mypackages": {
-      "inputs": {
-        "devshell": [
-          "devshell"
-        ],
-        "flake-parts": [
-          "flake-parts"
-        ],
-        "nixpkgs": [
-          "nixpkgs"
-        ],
-        "treefmt-nix": "treefmt-nix"
-      },
-      "locked": {
-        "lastModified": 1797639225,
-        "narHash": "sha256-2sMivT7aQMOIwVih0dKCxGMJ76qypWM2C0iGV5ZWQPA=",
-        "ref": "refs/heads/main",
-        "rev": "a11e97bbac46271004f6238ab0328f1eaf322707",
-        "revCount": 625,
-        "type": "git",
-        "url": "ssh://gitea@git.example.org/owner/nixpackages.git"
-      },
-      "original": {
-        "type": "git",
-        "url": "ssh://gitea@git.example.org/owner/nixpackages.git"
-      }
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1797630458,
@@ -100,28 +73,7 @@
       "inputs": {
         "devshell": "devshell",
         "flake-parts": "flake-parts",
-        "mypackages": "mypackages",
         "nixpkgs": "nixpkgs"
-      }
-    },
-    "treefmt-nix": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1795894162,
-        "narHash": "sha256-gd/ELBtxxNGVD6f4pGBsQw3E/Yd6u0qfbZHT2E7NGvQ=",
-        "owner": "numtide",
-        "repo": "treefmt-nix",
-        "rev": "36bb2486e0426bb2b4bee60f62378aa45f8a74e2",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "treefmt-nix",
-        "type": "github"
       }
     }
   },

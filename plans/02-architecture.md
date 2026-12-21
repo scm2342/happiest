@@ -29,8 +29,7 @@ ADR-0018 (the model credential: the subscription by default; after ADR-0011 and 
 - Two containers, one image (`image-daemon`): `daemon` runs Happier, `proxy` runs `happiest-proxy`. They share the
   network namespace (the MCP servers of Happier on `127.0.0.1`) and an `emptyDir` at `/run/happiest` (the socket of
   the proxy).
-- The image comes from Nix: Happier from `nixpackages` (flake input `mypackages`, the same input as
-  `~/nixos`), the binaries of happiest, git, bash.
+- The image comes from Nix: Happier (the package `nix/happier/package.nix`), the binaries of happiest, git, bash.
 - `HOME` is on the PVC `happier-home-<user>`: the credential and the machine identity of Happier stay across
   restarts. The login is interactive and happens once (no Secret): the container `daemon` waits until Happier is
   logged in and tells the user to run `happiest setup` (section "Onboarding"). Then the container starts
@@ -813,7 +812,7 @@ The versions come from the flake of happiest; a deploy of `~/nixos-config` bring
 
 | Part | Where it is pinned | How to update |
 |------|--------------------|---------------|
-| Happier (daemon image) | the input `mypackages` (`nixpackages`) in `flake.lock` | update the package in nixpackages, then `nix flake update mypackages` |
+| Happier (daemon image) | `nix/happier/package.nix` (the version, the hashes) and its `package-lock.json` | the `passthru.updateScript` of the package, from the root of the repository |
 | claude-agent-acp and Claude Code (session image) | `nix/adapter/` (lock file, the manifest of the Agent SDK), `npmDepsHash` | devshell: `update-adapter VERSION` (or `latest`); Claude Code is the version that the Agent SDK expects |
 | nixpkgs (Nix, git, the tools) | `flake.lock` | `nix flake update nixpkgs` |
 | happiest itself | the input `happiest` in `~/nixos-config` | `nix flake update happiest` there |

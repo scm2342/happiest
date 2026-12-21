@@ -1,5 +1,5 @@
 # The self-hosted Happier server, only for VM tests (plan 04, the saved-secrets test). The release server-v0.2.25 is
-# built from the same commit as the CLI 0.2.24 of `mypackages` (f4c256eb). The release is a Bun binary with Prisma
+# built from the same commit as the CLI 0.2.24 (f4c256eb). The release is a Bun binary with Prisma
 # engines; the "light" flavor uses SQLite and needs no Postgres, Redis or S3. Only the linux-x64 parts stay.
 { lib, ... }:
 {

@@ -53,7 +53,7 @@
             }
             ''
               export HOME=$TMPDIR
-              DIST=${inputs'.mypackages.packages.happier}/lib/node_modules/@happier-dev/cli/dist \
+              DIST=${config.packages.happier}/lib/node_modules/@happier-dev/cli/dist \
                 node ${./happier/list-tools.mjs} | sort > happier.txt
               ${config.packages.happiest}/bin/happiest-proxy --print-mcp-tools > table.txt
               echo "tools of Happier: $(wc -l < happier.txt), in the table: $(wc -l < table.txt)"
@@ -67,7 +67,7 @@
         # A saved secret of Happier reaches a custom ACP backend (plan 04, ADR-0014).
         happier-secrets = import ./tests/happier-secrets.nix {
           inherit pkgs;
-          happier = inputs'.mypackages.packages.happier;
+          happier = config.packages.happier;
           happierServer = config.packages.happier-server;
           happiest = config.packages.happiest;
           daemonEntry = config.packages.happiest-daemon-entry;
@@ -77,7 +77,7 @@
         # Spike F0-3 (plan 04, phase 3): what the dispatcher of the work funnel can do with the Happier CLI.
         happier-dispatch = import ./tests/happier-dispatch.nix {
           inherit pkgs;
-          happier = inputs'.mypackages.packages.happier;
+          happier = config.packages.happier;
           happierServer = config.packages.happier-server;
           happiest = config.packages.happiest;
         };
@@ -85,7 +85,7 @@
         # Step F3 (plan 04, phase 3): the dispatcher of the work funnel with a real Happier server and daemon.
         funnel-dispatch = import ./tests/funnel-dispatch.nix {
           inherit pkgs;
-          happier = inputs'.mypackages.packages.happier;
+          happier = config.packages.happier;
           happierServer = config.packages.happier-server;
           happiest = config.packages.happiest;
         };
