@@ -198,7 +198,9 @@ func TestDefinitionOfReady(t *testing.T) {
 		want string
 	}{
 		{"no acceptance", TaskSpec{Title: "a"}, nil, "no acceptance"},
-		{"dependency not done", TaskSpec{Title: "b", Acceptance: []string{"x"}, DependsOn: []string{dep.ID}}, nil, "depends on"},
+		{"dependency does not exist", TaskSpec{Title: "b", Acceptance: []string{"x"}, DependsOn: []string{"T-9999"}}, nil, "depends on"},
+		{"dependency not done, and another problem", TaskSpec{Title: "b2", DependsOn: []string{dep.ID}}, nil,
+			"depends on " + dep.ID + ", which is draft"},
 		{"ADR not reported", TaskSpec{Title: "c", Acceptance: []string{"x"}, ADRs: []string{"ADR-0016"}}, nil, "not reported"},
 		{"ADR proposed", TaskSpec{Title: "d", Acceptance: []string{"x"}, ADRs: []string{"ADR-0016"}},
 			map[string]string{"ADR-0016": "Proposed"}, "Proposed"},

@@ -239,9 +239,9 @@ func (s *Service) ProposeAmendment(c Caller, target, change, rationale string) (
 }
 
 // readyProblems is the Definition of Ready (plan 06). adrStatus is the status of each linked ADR that the caller
-// reported from the integration branch.
-func (t *tx) readyProblems(task *Task, adrStatus map[string]string) []string {
-	var p []string
+// reported from the integration branch. waits are the dependencies that are not done yet (and not cancelled): the
+// only point that passes later without a new call.
+func (t *tx) readyProblems(task *Task, adrStatus map[string]string) (p []string, waits []string) {
 	if len(task.Acceptance) == 0 {
 		p = append(p, "no acceptance criterion")
 	}
@@ -250,10 +250,13 @@ func (t *tx) readyProblems(task *Task, adrStatus map[string]string) []string {
 	}
 	for _, d := range task.DependsOn {
 		dep, ok := t.st.tasks[d]
-		if !ok {
+		switch {
+		case !ok:
 			p = append(p, "depends on "+d+", which does not exist")
-		} else if dep.State != StateDone {
-			p = append(p, "depends on "+d+", which is "+dep.State)
+		case dep.State == StateCancelled:
+			p = append(p, "depends on "+d+", which is cancelled")
+		case dep.State != StateDone:
+			waits = append(waits, d)
 		}
 	}
 	if qs := t.openBlocking(task.ID); len(qs) > 0 {
@@ -272,13 +275,29 @@ func (t *tx) readyProblems(task *Task, adrStatus map[string]string) []string {
 			p = append(p, "release "+task.Release+" does not exist")
 		}
 	}
-	return p
+	return p, waits
+}
+
+// Marked is the answer of mark_ready: the task is ready (ok), or it is queued: it becomes ready when the tasks in
+// WaitsFor are done.
+type Marked struct {
+	OK       bool     `json:"ok"`
+	Queued   bool     `json:"queued,omitempty"`
+	WaitsFor []string `json:"waits_for,omitempty"`
+	Note     string   `json:"note,omitempty"`
 }
 
 // MarkReady moves a task from draft to ready when the Definition of Ready passes; else the error names each check
-// that failed.
+// that failed. When only dependencies are not done, the task is queued (Mark gives the details).
 func (s *Service) MarkReady(c Caller, id string, adrStatus map[string]string) error {
-	return s.do(c, OpMarkReady, func(t *tx) error {
+	_, err := s.Mark(c, id, adrStatus)
+	return err
+}
+
+// Mark is the tool mark_ready.
+func (s *Service) Mark(c Caller, id string, adrStatus map[string]string) (Marked, error) {
+	var out Marked
+	err := s.do(c, OpMarkReady, func(t *tx) error {
 		task, err := t.task(id)
 		if err != nil {
 			return err
@@ -286,12 +305,44 @@ func (s *Service) MarkReady(c Caller, id string, adrStatus map[string]string) er
 		if task.State != StateDraft {
 			return refused("%s is %s, not draft", id, task.State)
 		}
-		if p := t.readyProblems(task, adrStatus); len(p) > 0 {
+		p, waits := t.readyProblems(task, adrStatus)
+		if len(p) > 0 {
+			for _, w := range waits {
+				p = append(p, "depends on "+w+", which is "+t.st.tasks[w].State)
+			}
 			return refused("%s is not ready: %s", id, strings.Join(p, "; "))
 		}
-		task.State, task.ReadyAt = StateReady, t.now
+		if len(waits) > 0 {
+			task.Queued, task.QueuedADRs = true, adrStatus
+			out = Marked{Queued: true, WaitsFor: waits, Note: id + " stays in draft; the service makes it ready " +
+				"when " + strings.Join(waits, ", ") + " are done. No second call is necessary."}
+			return t.save(task)
+		}
+		task.State, task.ReadyAt, task.Queued, task.QueuedADRs = StateReady, t.now, false, nil
+		out = Marked{OK: true}
 		return t.save(task)
 	})
+	return out, err
+}
+
+// evalQueued runs after each operation: a queued task becomes ready when its last dependency is done and the other
+// points of the Definition of Ready still pass. With another problem (for example a cancelled dependency or a new
+// blocking question) it stays in draft, queued.
+func (t *tx) evalQueued() error {
+	for _, id := range sortedKeys(t.st.tasks) {
+		task := t.st.tasks[id]
+		if task.State != StateDraft || !task.Queued {
+			continue
+		}
+		if p, waits := t.readyProblems(task, task.QueuedADRs); len(p) > 0 || len(waits) > 0 {
+			continue
+		}
+		task.State, task.ReadyAt, task.Queued, task.QueuedADRs = StateReady, t.now, false, nil
+		if err := t.save(task); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func holds(l *Lease, session string) bool { return l != nil && l.Session == session }

@@ -103,6 +103,11 @@ type Task struct {
 	Target     string   `json:"target,omitempty"`
 	// Amendment is the target of a proposed amendment (propose_amendment).
 	Amendment string `json:"amendment_target,omitempty"`
+	// Queued: mark_ready was called while a dependency was not done. The other points of the Definition of Ready
+	// passed then, with the ADR statuses in QueuedADRs. The service makes the task ready when the last dependency
+	// is done.
+	Queued     bool              `json:"queued,omitempty"`
+	QueuedADRs map[string]string `json:"queued_adrs,omitempty"`
 	// AfterTag marks a template task that the service made after the tag of a release. It does not count for the
 	// Definition of Done.
 	AfterTag bool `json:"after_tag,omitempty"`

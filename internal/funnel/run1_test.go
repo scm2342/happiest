@@ -126,3 +126,58 @@ func TestAnApprovedTaskKeepsItsVerifierQuestion(t *testing.T) {
 	e.ok(err)
 	e.state(id, StateDone)
 }
+
+func TestATaskIsReadyWhenItsDependenciesAreDone(t *testing.T) {
+	e := setup(t)
+	a := e.ready(TaskSpec{Title: "a"})
+	b, err := e.s.CreateTask(e.human, TaskSpec{Title: "b", Acceptance: []string{"x"}, DependsOn: []string{a},
+		ADRs: []string{"ADR-0016"}})
+	e.ok(err)
+	c, err := e.s.CreateTask(e.human, TaskSpec{Title: "c", Acceptance: []string{"x"}, DependsOn: []string{b.ID}})
+	e.ok(err)
+	v, err := e.s.Dispatch(e.caller(RoleInbox, "in1"), OpMarkReady,
+		json.RawMessage(`{"id":"`+b.ID+`","adrs":{"ADR-0016":"Accepted"}}`))
+	e.ok(err)
+	if m := v.(Marked); m.OK || !m.Queued || len(m.WaitsFor) != 1 || m.WaitsFor[0] != a {
+		t.Fatalf("mark_ready of a task with an open dependency: %+v", m)
+	}
+	e.ok(e.s.MarkReady(e.human, c.ID, nil))
+	e.state(b.ID, StateDraft)
+	if a2, err := e.s.NextItem(e.caller(RoleImplementer, "i2")); err != nil || a2 == nil || a2.Task.ID != a {
+		t.Fatalf("only the first task is ready: %+v %v", a2, err)
+	}
+	// The first task goes through the review and the integration: then the second is ready, not the third.
+	i2, v1 := e.caller(RoleImplementer, "i2"), e.caller(RoleVerifier, "v1")
+	_, err = e.s.Heartbeat(i2, a, "")
+	e.ok(err)
+	_, err = e.s.Submit(i2, a, "happiest/"+a, "c1", "tests")
+	e.ok(err)
+	_, err = e.s.NextItem(v1)
+	e.ok(err)
+	e.ok(e.s.Approve(v1, a, "c1"))
+	e.state(b.ID, StateDraft)
+	_, err = e.s.Integrated(v1, a, "c2")
+	e.ok(err)
+	e.state(b.ID, StateReady)
+	e.state(c.ID, StateDraft)
+	if got := e.task(b.ID); got.Queued || got.ReadyAt.IsZero() {
+		t.Errorf("the task after it became ready: %+v", got)
+	}
+	if got := e.task(c.ID); !got.Queued {
+		t.Errorf("the third task is not queued: %+v", got)
+	}
+}
+
+func TestAQueuedTaskWithACancelledDependencyStaysInDraft(t *testing.T) {
+	e := setup(t)
+	a := e.ready(TaskSpec{Title: "a"})
+	b, err := e.s.CreateTask(e.human, TaskSpec{Title: "b", Acceptance: []string{"x"}, DependsOn: []string{a}})
+	e.ok(err)
+	e.ok(e.s.MarkReady(e.human, b.ID, nil))
+	e.ok(e.s.Cancel(e.human, a, "not necessary"))
+	e.state(b.ID, StateDraft)
+	err = e.s.MarkReady(e.human, b.ID, nil)
+	if err == nil || !strings.Contains(err.Error(), "cancelled") {
+		t.Fatalf("mark_ready with a cancelled dependency: %v", err)
+	}
+}

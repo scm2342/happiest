@@ -328,7 +328,11 @@ The service checks it when a task goes from `draft` to `ready`, not at the other
 
 - The task has a minimum of one acceptance criterion.
 - The task has a role.
-- Each task in `depends_on` is `done`.
+- Each task in `depends_on` is `done`. When this is the only point that does not pass, `mark_ready` queues the task
+  (the field `queued`, the state stays `draft`), and the service makes it ready when the last dependency is done.
+  The other points are checked at the call and again then, with the ADR statuses of the call. A dependency that is
+  cancelled is an error: the task stays in `draft` (the first run with a real model, 2026-12-22: a task waited for
+  a "status?" of the user).
 - No blocking question of the task is open.
 - Each linked ADR has the status `Accepted`. The service reads no workspace. Thus the caller of `mark_ready` reads
   the status on the integration branch and reports it. The verifier checks it later.

@@ -224,6 +224,10 @@ func (s *Service) do(c Caller, op string, fn func(t *tx) error) error {
 		}
 		return err
 	}
+	if err := t.evalQueued(); err != nil {
+		_ = st.rollback()
+		return err
+	}
 	if err := t.evalReleases(); err != nil {
 		_ = st.rollback()
 		return err

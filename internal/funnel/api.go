@@ -83,7 +83,8 @@ var Tools = []Tool{
 	{OpUpdateItem, "Change fields of a task or a release. A change of the order of the work from the role spec is a " +
 		"proposal for the user.", obj([]string{"id", "fields"}, map[string]any{"id": str, "fields": strMap})},
 	{OpMarkReady, "Move a task from draft to ready, if the Definition of Ready passes. Give the status of each linked " +
-		"ADR as you read it on the integration branch.", obj([]string{"id"}, map[string]any{"id": str, "adrs": strMap})},
+		"ADR as you read it on the integration branch. A task whose dependencies are not done yet is queued " +
+		"(the answer says queued): the service makes it ready when they are done, without a second call.", obj([]string{"id"}, map[string]any{"id": str, "adrs": strMap})},
 	{OpAnswer, "Record answers of the user, a batch in one call: answers is a list of {id, option, recommended, text}. " +
 		"option (from 1) takes the text of that option, recommended takes the recommendation of the agent; text is " +
 		"then a note of the user, else text is the answer. For a proposal, option 1 is accept and 2 is reject. Each " +
@@ -286,7 +287,7 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		proposal, err := s.UpdateItem(c, a.ID, a.Fields)
 		return Updated{OK: err == nil && proposal == "", Proposal: proposal}, err
 	case OpMarkReady:
-		return Done{true}, s.MarkReady(c, a.ID, a.ADRs)
+		return s.Mark(c, a.ID, a.ADRs)
 	case OpAnswer:
 		answers := a.Answers
 		if a.ID != "" {
