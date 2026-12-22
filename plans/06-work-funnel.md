@@ -126,7 +126,8 @@ Parts of the funnel specification that this plan does not take (the user, questi
 
 ## Configuration
 
-Only the service writes the state repository, also its configuration. No session can change it.
+Only the service writes the state repository, also its configuration. No session can change it. There is one
+exception: the role `inbox` can set the model of a role with the tool `set_model`, when the user says so.
 
 - `config/project.yaml` in the state repository of a project. Its keys:
   - the ID formats and the first free numbers;
@@ -139,6 +140,14 @@ Only the service writes the state repository, also its configuration. No session
   - the directory for the publish step.
 - The user writes it in the terminal of the daemon pod: `happiest-funnel init <project>` and `happiest-funnel config
   set <key> <value>`. Each change is one commit.
+- **The model of a role** (2026-12-22). `happiest-funnel model` shows the model of each role.
+  `happiest-funnel model <role|all> <model|default>` sets it; the tool `set_model` of the roles `inbox` and `human`
+  does the same ("use opus for the verifier"). A model is an alias of Claude Code (`opus`, `sonnet`, `haiku`) or a
+  model ID. `default` removes the entry: then Claude Code selects the model. The key is `roles.<role>.model`.
+  The service gives the model with the role when a session registers. The launcher sets it as `ANTHROPIC_MODEL` in
+  the pod. Thus a change applies to each session that starts or resumes after it, not to a pod that runs.
+  A session without a role is not changed: the manifest option `sessionEnv` can set `ANTHROPIC_MODEL` for all
+  sessions, and the model of a role replaces it.
 - Not here: the limits of the model requests. They are the manifest option `modelLimits` (02, "Limits").
 
 ## Files of the state (defaults of step F1)
@@ -831,8 +840,9 @@ Today `happiest-proxy` has one model credential for each user. With the default 
 - To check in step F2b: Claude Code in the pod operates with a placeholder for an API key, as it does with the
   session token.
 
-A role can have its own model. The launcher sets the model in the environment of the pod. The managed settings
-cannot set it, because they are one file for all roles.
+A role can have its own model (built 2026-12-22; refer to "Configuration"). The launcher sets the model in the
+environment of the pod (`ANTHROPIC_MODEL`). The managed settings cannot set it, because they are one file for all
+roles.
 
 ## Interaction with the other parts of happiest
 

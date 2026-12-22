@@ -38,6 +38,16 @@ type Funnel struct {
 	once   sync.Once
 	events chan funnelEvent
 	client *http.Client
+	// models has the model of the role of each session that the service gave at the bind (the mutex mu).
+	mu     sync.Mutex
+	models map[string]string
+}
+
+// model gives the model that the service gave at the last bind of a session ("" for the default).
+func (f *Funnel) model(session string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.models[session]
 }
 
 type funnelEvent struct {
@@ -63,6 +73,7 @@ func (f *Funnel) init() {
 func (f *Funnel) Attach() {
 	f.init()
 	f.Registry.Bind = f.bind
+	f.Registry.Model = f.model
 	f.Registry.SessionRole = f.sessionRole
 	f.Registry.IsProject = f.isProject
 	f.Registry.OnRegister = func(e *Entry) {
@@ -163,14 +174,26 @@ func (f *Funnel) bind(session, project, ticket string) string {
 	}
 	defer resp.Body.Close()
 	var out struct {
-		Role string `json:"role"`
-		Why  string `json:"why"`
+		Role  string `json:"role"`
+		Why   string `json:"why"`
+		Model string `json:"model"`
 	}
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&out) != nil {
 		f.Log.Warn("funnel: bind failed; the session has no role", "session", session, "status", resp.StatusCode)
 		return ""
 	}
-	f.Log.Info("funnel: bind", "session", session, "project", project, "role", out.Role, "why", out.Why)
+	f.Log.Info("funnel: bind", "session", session, "project", project, "role", out.Role, "why", out.Why,
+		"model", out.Model)
+	f.mu.Lock()
+	if f.models == nil {
+		f.models = map[string]string{}
+	}
+	if out.Model != "" {
+		f.models[session] = out.Model
+	} else {
+		delete(f.models, session)
+	}
+	f.mu.Unlock()
 	return out.Role
 }
 

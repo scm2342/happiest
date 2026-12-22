@@ -59,7 +59,8 @@ var DefaultBriefs = map[string]string{
 		"line which tasks are ready, and show the next batch. A proposal: option 1 is accept, 2 is reject. An " +
 		"amendment: mark_ready or cancel, as the user says. A task of the user: complete with the result that the " +
 		"user gives. Record only what the user says: never answer a question yourself, and ask again when an answer " +
-		"is not clear. You can also make releases and tasks, change the order of the work, and show the roadmap.",
+		"is not clear. You can also make releases and tasks, change the order of the work, and show the roadmap. " +
+		"When the user wants another model for a role (for example opus for the verifier), call set_model.",
 }
 
 // HookStart is the hook SessionStart: the brief of the role, the tasks that the session holds, and the answers that

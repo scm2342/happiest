@@ -204,10 +204,10 @@ pkgs.testers.runNixOSTest {
             return " | ".join(parts)
         return ""
 
-    def run(name, prompt, timeout=240):
+    def run(name, prompt, timeout=240, extra=""):
         before = len(machine.succeed("cat /tmp/req.jsonl").splitlines())
         rc, out = machine.execute(
-            f"su - alice -c '${env} CLAUDE_CONFIG_DIR=/tmp/sc/{name}/config acp-smoke --cwd /tmp/sc/{name}/work"
+            f"su - alice -c '${env} {extra} CLAUDE_CONFIG_DIR=/tmp/sc/{name}/config acp-smoke --cwd /tmp/sc/{name}/work"
             f" --allow --timeout {timeout}s --prompt {prompt} -- claude-agent-acp' 2>/tmp/sc-{name}.err")
         try:
             summary = json.loads(out)
@@ -335,6 +335,21 @@ pkgs.testers.runNixOSTest {
                   f" stopReasons {summary.get('stopReasons')}")
         machine.succeed("rm -rf /etc/claude-code")
         assert results["managed only"][0] and results["managed only"][1] >= 2, f"managed hooks did not run: {results}"
+
+    with subtest("the model of a role: ANTHROPIC_MODEL in the environment of the agent reaches the model request"):
+        prepare("s6")
+        summary, reqs, hooks = run("s6", "PLAIN")
+        default_models = sorted(set(r.get("model") for r in main_reqs(reqs)))
+        prepare("s7")
+        summary, reqs, hooks = run("s7", "PLAIN", extra="ANTHROPIC_MODEL=opus")
+        alias_models = sorted(set(r.get("model") for r in main_reqs(reqs)))
+        prepare("s8")
+        summary, reqs, hooks = run("s8", "PLAIN", extra="ANTHROPIC_MODEL=claude-test-model-1")
+        id_models = sorted(set(r.get("model") for r in main_reqs(reqs)))
+        print(f"RESULT model: default {default_models}; ANTHROPIC_MODEL=opus {alias_models};"
+              f" ANTHROPIC_MODEL=claude-test-model-1 {id_models}")
+        assert alias_models and all("opus" in (m or "") for m in alias_models), f"the alias opus did not reach the request: {alias_models}"
+        assert id_models == ["claude-test-model-1"], f"the model ID did not reach the request: {id_models}"
 
     print(machine.succeed("tail -40 /tmp/fake.log"))
   '';

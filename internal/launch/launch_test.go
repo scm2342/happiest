@@ -287,7 +287,9 @@ func TestRoleAndFunnelServer(t *testing.T) {
 		}
 		return ""
 	}
+	reg.Model = func(session string) string { return "opus" }
 	runs := 0
+	var env map[string]string
 	run := func(o Options) (proxy.Registration, []string) {
 		t.Helper()
 		runs++
@@ -309,6 +311,7 @@ func TestRoleAndFunnelServer(t *testing.T) {
 		if code, err := Run(context.Background(), o, stdin, &stdout); err != nil || code != 0 {
 			t.Fatalf("Run = %d %v", code, err)
 		}
+		env = rt.req.Env
 		var e proxy.Registration
 		if len(entries) > 0 {
 			e = entries[0]
@@ -326,6 +329,9 @@ func TestRoleAndFunnelServer(t *testing.T) {
 	if !funnelIn(got) || !strings.Contains(got[0], "http://10.0.0.5:7001/funnel/mcp") {
 		t.Fatalf("a session with a ticket: agent got %v", got)
 	}
+	if env["ANTHROPIC_MODEL"] != "opus" {
+		t.Fatalf("the model of the role is not in the sandbox: %v", env["ANTHROPIC_MODEL"])
+	}
 
 	o.Ticket = ""
 	if e, got = run(o); e.Role != "inbox" || !funnelIn(got) {
@@ -335,6 +341,9 @@ func TestRoleAndFunnelServer(t *testing.T) {
 	o.Project = ""
 	if e, got = run(o); e.Role != "" || funnelIn(got) {
 		t.Fatalf("a session outside a project: %+v %v", e, got)
+	}
+	if _, ok := env["ANTHROPIC_MODEL"]; ok {
+		t.Fatalf("a session without a role got a model: %v", env)
 	}
 
 	// A probe registers without an ID: the proxy does not ask the service, and the probe gets no server.

@@ -43,6 +43,16 @@ func TestCLI(t *testing.T) {
 	if got := run1("config", "get", "roles.implementer.paused"); strings.TrimSpace(got) == "true" {
 		t.Fatalf("resume: %q", got)
 	}
+	if got := run1("model", "all", "opus"); strings.Count(got, "opus") < 4 {
+		t.Fatalf("model all opus:\n%s", got)
+	}
+	if got := run1("model", "verifier", "default"); !strings.Contains(got, "verifier     default") ||
+		!strings.Contains(got, "implementer  opus") {
+		t.Fatalf("model verifier default:\n%s", got)
+	}
+	if got := run1("config", "get", "roles.implementer.model"); strings.TrimSpace(got) != `"opus"` {
+		t.Fatalf("the model in the configuration: %q", got)
+	}
 	if got := run1("roadmap"); !strings.Contains(got, "R-0001 0.38 [active]") || !strings.Contains(got, "check on the head of happiest/integration") {
 		t.Fatalf("roadmap:\n%s", got)
 	}

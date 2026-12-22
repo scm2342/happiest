@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Filter selects items for list_items. An empty field matches all.
@@ -238,6 +239,88 @@ func (s *Service) ConfigGet(c Caller, key string) (string, error) {
 		return err
 	})
 	return out, err
+}
+
+// Models is the answer of set_model: the model of each role ("" is the default of Claude Code).
+type Models struct {
+	Models map[string]string `json:"models"`
+	Note   string            `json:"note,omitempty"`
+}
+
+// validModel checks the name of a model: an alias of Claude Code (for example opus) or a model ID.
+func validModel(m string) bool {
+	if len(m) > 64 {
+		return false
+	}
+	for i, r := range m {
+		ok := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !ok && (i == 0 || !strings.ContainsRune("-._[]:", r)) {
+			return false
+		}
+	}
+	return true
+}
+
+// SetModel is the tool set_model: it sets the model of a role, or of all roles (role "all"), and gives the models
+// of all roles. Without a role it only gives them. model "default" (or "") removes the setting. A session uses the
+// model of its role from its next start; a running session keeps its model. The user and the role inbox.
+func (s *Service) SetModel(c Caller, role, model string) (Models, error) {
+	out := Models{Models: map[string]string{}}
+	err := s.do(c, OpSetModel, func(t *tx) error {
+		cfg := t.cfg()
+		if role != "" {
+			if model == "default" {
+				model = ""
+			}
+			if !validModel(model) {
+				return refused("%q is not the name of a model (for example opus, sonnet, haiku, or a model ID)", model)
+			}
+			roles := []string{role}
+			if role == "all" {
+				roles = SessionRoles
+			} else if !slices.Contains(SessionRoles, role) {
+				return refused("role %q: one of %v, or all", role, SessionRoles)
+			}
+			next := map[string]RoleConfig{}
+			for k, v := range cfg.Roles {
+				next[k] = v
+			}
+			for _, r := range roles {
+				rc := next[r]
+				rc.Model = model
+				next[r] = rc
+			}
+			cfg.Roles = next
+			t.st.cfg = cfg
+			t.ids = append(t.ids, "config")
+			if err := t.st.writeConfig(); err != nil {
+				return err
+			}
+			out.Note = "A session uses the model from its next start. A running session keeps its model."
+		}
+		for _, r := range SessionRoles {
+			out.Models[r] = cfg.Roles[r].Model
+		}
+		return nil
+	})
+	return out, err
+}
+
+// ModelOf gives the model of a role in a project ("" is the default of Claude Code, also on an error).
+func (s *Service) ModelOf(project, role string) string {
+	if project == "" || role == "" {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.open(project)
+	if err != nil {
+		return ""
+	}
+	if m := st.cfg.Roles[role].Model; validModel(m) {
+		return m
+	}
+	return ""
 }
 
 // ConfigSet changes a key of the configuration of the project: one commit. Only the role human.

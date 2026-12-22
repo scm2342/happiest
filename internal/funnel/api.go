@@ -100,6 +100,10 @@ var Tools = []Tool{
 		"recommendation), the proposals, the amendments, the tasks of the user, and the answers against a guess. limit " +
 		"is the size of a batch of questions (for example 5); open is the number of all open questions.",
 		obj(nil, map[string]any{"limit": integer})},
+	{OpSetModel, "Show or set the model of the sessions of a role. role is implementer, verifier, spec, inbox, or all; " +
+		"model is an alias of Claude Code (opus, sonnet, haiku) or a model ID; default removes the setting. Without " +
+		"role the tool only shows the models. A session uses the model from its next start. Call it only when the " +
+		"user asks for it.", obj(nil, map[string]any{"role": str, "model": str})},
 	{OpRoadmap, "Show the releases in order, with the tasks by state, the open blocking questions and the tasks of " +
 		"the user; then the backlog.", obj(nil, map[string]any{})},
 }
@@ -158,6 +162,7 @@ type Args struct {
 	State    string            `json:"state"`
 	Release  string            `json:"release"`
 	Role     string            `json:"role"`
+	Model    string            `json:"model"`
 	Kind     string            `json:"kind"`
 	Fields   map[string]string `json:"fields"`
 	ADRs     map[string]string `json:"adrs"`
@@ -302,6 +307,8 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		return Done{true}, s.Cancel(c, a.ID, a.Reason)
 	case OpInit:
 		return Done{true}, s.Init(c, a.Project, a.Owner)
+	case OpSetModel:
+		return s.SetModel(c, a.Role, a.Model)
 	case OpConfigGet:
 		v, err := s.ConfigGet(c, a.Key)
 		return map[string]string{"value": v}, err

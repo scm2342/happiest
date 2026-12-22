@@ -275,7 +275,8 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Log.Info("sessions", "event", "bind", "session", ev.Session, "project", ev.Project, "role", role, "why", note)
-		writeJSON(w, map[string]string{"role": role, "why": note})
+		// The model of the role (the tool set_model): the launcher sets it in the session pod.
+		writeJSON(w, map[string]string{"role": role, "why": note, "model": s.Svc.ModelOf(ev.Project, role)})
 		return
 	case "role":
 		// Question 69: happiest-proxy asks whether a target of a tool of Happier had a role (also a prefix).

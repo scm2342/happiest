@@ -270,6 +270,39 @@ func TestFunnelRegistration(t *testing.T) {
 	}
 }
 
+// The model of a role (the tool set_model) reaches the launcher with the answer of the registration.
+func TestFunnelModelOfTheRole(t *testing.T) {
+	e := newFunnelEnv(t)
+	if l := e.register("S1", funnel.RoleImplementer); l.ModelValue() != "" {
+		t.Fatalf("no model is set: %q", l.ModelValue())
+	}
+	if _, err := e.svc.SetModel(e.human, funnel.RoleImplementer, "opus"); err != nil {
+		t.Fatal(err)
+	}
+	l2 := e.register("S2", funnel.RoleImplementer)
+	if l2.ModelValue() != "opus" {
+		t.Fatalf("the model of the implementer: %q", l2.ModelValue())
+	}
+	if l := e.register("S3", funnel.RoleInbox); l.ModelValue() != "" {
+		t.Fatalf("the model of the inbox: %q", l.ModelValue())
+	}
+	// A session without a role gets no model.
+	if _, err := e.svc.SetModel(e.human, "all", "opus"); err != nil {
+		t.Fatal(err)
+	}
+	if l := e.register("S4", ""); l.ModelValue() != "" {
+		t.Fatalf("a session outside a project: %q", l.ModelValue())
+	}
+	// A later session gets the model of that time.
+	if _, err := e.svc.SetModel(e.human, funnel.RoleImplementer, "default"); err != nil {
+		t.Fatal(err)
+	}
+	l2.Close()
+	if l := e.register("S5", funnel.RoleImplementer); l.ModelValue() != "" {
+		t.Fatalf("after default: %q", l.ModelValue())
+	}
+}
+
 func TestFunnelLeaseAfterProxyRestart(t *testing.T) {
 	e := newFunnelEnv(t)
 	t1 := e.ready("first", funnel.RoleImplementer)

@@ -47,6 +47,7 @@ const (
 	OpComplete          = "complete"
 	OpCancel            = "cancel"
 	OpConfig            = "config"
+	OpSetModel          = "set_model"
 	OpSweep             = "sweep"
 )
 
@@ -59,9 +60,9 @@ var May = map[string][]string{
 		OpGetItem, OpListItems},
 	RoleSpec: append(slices.Clone(workerTools), OpCreateItem, OpUpdateItem, OpMarkReady),
 	RoleInbox: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpInbox,
-		OpRoadmap},
+		OpRoadmap, OpSetModel},
 	RoleHuman: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpConfig,
-		OpSweep, OpNotified, OpInbox, OpRoadmap},
+		OpSweep, OpNotified, OpInbox, OpRoadmap, OpSetModel},
 }
 
 // ErrRefused is the error of an operation that the role of the caller may not do, or that the state refuses.

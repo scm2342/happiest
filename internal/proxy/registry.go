@@ -91,6 +91,9 @@ type Registry struct {
 	// Bind gives the role of a session that registers, from the service (question 80): the role of a ticket, inbox
 	// for a session of the user in a project, else "". nil: no work funnel, no role.
 	Bind func(session, project, ticket string) string
+	// Model gives the model of the role of a session, after Bind ("" for the default of Claude Code). The launcher
+	// sets it in the session pod (the tool set_model of the work funnel).
+	Model func(session string) string
 }
 
 // SessionIDs are the Happier session IDs of the registered sessions (not the probes).
@@ -234,7 +237,9 @@ type reply struct {
 	Token string `json:"token,omitempty"`
 	// Role is the role of the work funnel that the service gave (question 80); the launcher adds the MCP server
 	// "funnel" for it.
-	Role  string `json:"role,omitempty"`
+	Role string `json:"role,omitempty"`
+	// Model is the model of the role ("" for the default).
+	Model string `json:"model,omitempty"`
 	Error string `json:"error,omitempty"`
 }
 
@@ -295,7 +300,11 @@ func (r *Registry) handle(c net.Conn) {
 		r.OnRegister(e)
 	}
 	r.Metrics.Inc("happiest_registrations_total")
-	if err := enc.Encode(reply{Token: e.Token, Role: e.Role}); err != nil {
+	model := ""
+	if e.Role != "" && r.Model != nil {
+		model = r.Model(e.ID)
+	}
+	if err := enc.Encode(reply{Token: e.Token, Role: e.Role, Model: model}); err != nil {
 		return
 	}
 	for in.Scan() {
@@ -315,6 +324,7 @@ func (r *Registry) handle(c net.Conn) {
 type Lease struct {
 	Token string
 	Role  string
+	Model string
 	conn  net.Conn
 	in    *bufio.Scanner
 	mu    sync.Mutex
@@ -332,7 +342,7 @@ func Register(socket string, reg Registration) (*Lease, error) {
 		c.Close()
 		return nil, err
 	}
-	l.Token, l.Role = rep.Token, rep.Role
+	l.Token, l.Role, l.Model = rep.Token, rep.Role, rep.Model
 	return l, nil
 }
 
@@ -341,6 +351,9 @@ func (l *Lease) TokenValue() string { return l.Token }
 
 // RoleValue is the role of the work funnel that the service gave the session ("" for none).
 func (l *Lease) RoleValue() string { return l.Role }
+
+// ModelValue is the model of the role of the session ("" for the default of Claude Code).
+func (l *Lease) ModelValue() string { return l.Model }
 
 // PermitPort lets the session use a loopback port of the daemon pod through /mcp.
 func (l *Lease) PermitPort(port int) error {

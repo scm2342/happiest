@@ -379,6 +379,18 @@ No role gets a new task, and the dispatcher starts no new session. A session tha
 stop at once, also stop the sessions in the Happier app; their tasks stay on their branches and go back to the queue
 after about 15 minutes. To go on: `happiest-funnel resume`.
 
+### "I want another model for the agents"
+
+```sh
+happiest-funnel model                    # the model of each role
+happiest-funnel model all opus           # all roles; or one role: model verifier opus
+happiest-funnel model implementer default
+```
+
+Or tell your `inbox` session: "use opus for the verifier". A model is `opus`, `sonnet`, `haiku` or a model ID.
+`default` gives the choice back to Claude Code. A session uses the new model from its next start; a session that
+runs keeps its model. A stronger model for the verifier than for the implementer gives better reviews.
+
 ### "Nothing happens"
 
 Check in this order:

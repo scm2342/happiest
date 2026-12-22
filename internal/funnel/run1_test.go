@@ -2,6 +2,7 @@ package funnel
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -180,4 +181,53 @@ func TestAQueuedTaskWithACancelledDependencyStaysInDraft(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "cancelled") {
 		t.Fatalf("mark_ready with a cancelled dependency: %v", err)
 	}
+}
+
+func TestSetModel(t *testing.T) {
+	e := setup(t)
+	in := e.caller(RoleInbox, "in1")
+	v, err := e.s.Dispatch(in, OpSetModel, json.RawMessage(`{"role":"implementer","model":"opus"}`))
+	e.ok(err)
+	if m := v.(Models); m.Models[RoleImplementer] != "opus" || m.Models[RoleVerifier] != "" || m.Note == "" {
+		t.Fatalf("set_model: %+v", m)
+	}
+	if got := e.s.ModelOf("p", RoleImplementer); got != "opus" {
+		t.Errorf("ModelOf: %q", got)
+	}
+	// A second service reads it from the state repository; the other keys of the role stay.
+	s2 := New(filepath.Dir(e.dir), e.clk)
+	if got := s2.ModelOf("p", RoleImplementer); got != "opus" {
+		t.Errorf("ModelOf after a restart: %q", got)
+	}
+	v2, err := s2.ConfigGet(e.human, "roles.implementer.max_sessions")
+	e.ok(err)
+	if v2 != "1" {
+		t.Errorf("max_sessions changed: %s", v2)
+	}
+	ms, err := e.s.SetModel(e.human, "all", "claude-opus-5-5")
+	e.ok(err)
+	for _, r := range SessionRoles {
+		if ms.Models[r] != "claude-opus-5-5" {
+			t.Errorf("all: %s has %q", r, ms.Models[r])
+		}
+	}
+	ms, err = e.s.SetModel(in, RoleVerifier, "default")
+	e.ok(err)
+	if ms.Models[RoleVerifier] != "" || ms.Models[RoleInbox] != "claude-opus-5-5" {
+		t.Errorf("default: %+v", ms)
+	}
+	ms, err = e.s.SetModel(in, "", "")
+	e.ok(err)
+	if ms.Note != "" || ms.Models[RoleSpec] != "claude-opus-5-5" {
+		t.Errorf("show: %+v", ms)
+	}
+	for _, bad := range [][2]string{{"implementer", "a b"}, {"implementer", "$(x)"}, {"implementer", "-x"}, {"human", "opus"},
+		{"nobody", "opus"}} {
+		if _, err := e.s.SetModel(in, bad[0], bad[1]); err == nil {
+			t.Errorf("%v is accepted", bad)
+		}
+	}
+	// A worker role cannot change the model.
+	_, err = e.s.SetModel(e.caller(RoleImplementer, "i1"), RoleImplementer, "opus")
+	e.refused(err)
 }

@@ -73,6 +73,8 @@ const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket 
   config get [KEY]                     show the configuration, or one key (dotted, for example roles.verifier)
   config set KEY VALUE                 change one key (VALUE is JSON, or a string)
   pause [ROLE…] / resume [ROLE…]       stop or start the work of roles (default: spec, implementer, verifier)
+  model [ROLE MODEL]                   show the model of each role, or set it: ROLE is a role or all, MODEL is an
+                                       alias of Claude Code (opus, sonnet, haiku), a model ID, or default
   create task --title T [options]      make a task in the state draft (create task -h: the options)
   create release --name N [options]    make a release in the state planned
   update ID KEY=VALUE…                 change fields of a task or a release (state=active activates a release)
@@ -222,6 +224,30 @@ func run(args []string, out io.Writer) error {
 				return err
 			}
 			fmt.Fprintf(out, "%s %s\n", r, map[bool]string{true: "paused", false: "resumed"}[cmd == "pause"])
+		}
+		return nil
+	case "model":
+		// model: the models of the roles. model ROLE MODEL: set one (a session uses it from its next start).
+		if len(rest) != 0 && len(rest) != 2 {
+			return errUsage
+		}
+		a := funnel.Args{}
+		if len(rest) == 2 {
+			a.Role, a.Model = rest[0], rest[1]
+		}
+		var ms funnel.Models
+		if err := be.call(funnel.OpSetModel, a, &ms); err != nil {
+			return err
+		}
+		for _, r := range funnel.SessionRoles {
+			m := ms.Models[r]
+			if m == "" {
+				m = "default"
+			}
+			fmt.Fprintf(out, "%-12s %s\n", r, m)
+		}
+		if ms.Note != "" {
+			fmt.Fprintln(out, ms.Note)
 		}
 		return nil
 	case "create":

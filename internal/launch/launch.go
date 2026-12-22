@@ -30,6 +30,8 @@ type Lease interface {
 	TokenValue() string
 	// RoleValue is the role of the work funnel that the service gave ("" for none; question 80).
 	RoleValue() string
+	// ModelValue is the model of the role ("" for the default of Claude Code; the tool set_model).
+	ModelValue() string
 	PermitPort(port int) error
 	Close() error
 }
@@ -95,6 +97,12 @@ func Run(ctx context.Context, o Options, stdin io.Reader, stdout io.Writer) (int
 	// proxy puts in the setup token of the user (ADR-0011, ADR-0012). The sandbox never sees the setup token.
 	env["ANTHROPIC_BASE_URL"] = o.ProxyURL + "/model"
 	env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+	// The model of the role (the work funnel, the tool set_model). Claude Code reads ANTHROPIC_MODEL: an alias (for
+	// example opus) or a model ID. Without a model of the role, a value of the operator (sessionEnv) stays.
+	if m := lease.ModelValue(); m != "" {
+		env["ANTHROPIC_MODEL"] = m
+		o.Log.Info("model of the role", "model", m)
+	}
 	for k, v := range GitConfigEnv(o.ProxyURL, o.GitHosts, o.GitName, o.GitEmail) {
 		env[k] = v
 	}
