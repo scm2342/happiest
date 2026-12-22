@@ -859,6 +859,20 @@ func listValue(v string) []string {
 	return l
 }
 
+// lineList is listValue for sentences: a JSON list, or one entry for each line. A comma does not split.
+func lineList(v string) []string {
+	var l []string
+	if err := json.Unmarshal([]byte(v), &l); err == nil {
+		return l
+	}
+	for _, p := range strings.Split(v, "\n") {
+		if p = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(p), "- ")); p != "" {
+			l = append(l, p)
+		}
+	}
+	return l
+}
+
 func (t *tx) updateTask(task *Task, fields map[string]string) error {
 	for _, k := range sortedKeys(fields) {
 		v := fields[k]
@@ -898,7 +912,13 @@ func (t *tx) updateTask(task *Task, fields map[string]string) error {
 		case "depends_on":
 			task.DependsOn = listValue(v)
 		case "acceptance":
-			task.Acceptance = listValue(v)
+			task.Acceptance = lineList(v)
+		case "queued":
+			// Only false: the user holds a queued task back. mark_ready queues it again.
+			if v != "false" {
+				return fmt.Errorf("queued can only be set to false; call mark_ready to queue the task")
+			}
+			task.Queued, task.QueuedADRs = false, nil
 		case "adrs":
 			task.ADRs = listValue(v)
 		case "checks":

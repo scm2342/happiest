@@ -182,6 +182,10 @@
         pkgs.ripgrep
         pkgs.curl
         pkgs.jq
+        # Agents write small edit scripts with perl and python3 before they look for a devshell (the runs with a
+        # real model, 2026-12-22: each such call failed with "command not found").
+        pkgs.perl
+        pkgs.python3
         pkgs.strace
         nixGvisor
         pkgs.direnv

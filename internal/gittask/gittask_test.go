@@ -348,4 +348,60 @@ func TestRemove(t *testing.T) {
 		t.Errorf("a second remove: %v", err)
 	}
 	r.git("", "rev-parse", "happiest/T-0001") // the branch stays
+	// The main checkout and a directory that is no worktree are refused, and nothing is deleted.
+	plain := filepath.Join(r.dir, "plain")
+	if err := os.MkdirAll(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{r.dir, plain, filepath.Dir(filepath.Dir(p))} {
+		if err := Remove(ctx, d); err == nil {
+			t.Errorf("Remove(%s) gave no error", d)
+		}
+		if _, err := os.Stat(d); err != nil {
+			t.Errorf("%s was deleted: %v", d, err)
+		}
+	}
+}
+
+// The module cache of Go in a worktree has directories without the write permission. `git worktree remove` cannot
+// delete them (the second run with a real model, 2026-12-22: each remove failed with "Permission denied").
+func TestRemoveAWorktreeWithAReadOnlyDirectory(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can delete in a directory without the write permission")
+	}
+	r := newRepo(t)
+	ctx := context.Background()
+	p := r.wt("T-0001")
+	if _, err := Worktree(ctx, WorktreeSpec{Path: p, Branch: "happiest/T-0001", Base: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	mod := filepath.Join(p, ".cache", "go", "pkg", "mod", "example.org", "m@v1.0.0")
+	if err := os.MkdirAll(mod, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mod, "m.go"), []byte("package m\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	for d := mod; d != filepath.Join(p, ".cache"); d = filepath.Dir(d) {
+		if err := os.Chmod(d, 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_ = filepath.WalkDir(p, func(path string, d os.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				_ = os.Chmod(path, 0o755)
+			}
+			return nil
+		})
+	})
+	if err := Remove(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Errorf("the worktree is still there: %v", err)
+	}
+	if out := r.git("", "worktree", "list"); strings.Contains(out, "T-0001") {
+		t.Errorf("the record of the worktree is still there:\n%s", out)
+	}
 }

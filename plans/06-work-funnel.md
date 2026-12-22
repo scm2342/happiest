@@ -685,7 +685,10 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
     review (`--commit`), the branch must be at the submitted commit and the worktree must be clean.
   - `happiest-task checkout [--from R] PATH COMMIT`: a detached worktree for a `check` task; it prints the commit.
   - `happiest-task integrate [--from R] [--method M] PATH TARGET COMMIT MESSAGE`: the integration (below).
-  - `happiest-task remove PATH`: deletes the worktree; the branch stays.
+  - `happiest-task remove PATH`: deletes the worktree; the branch stays. It first gives the owner the write
+    permission on each directory: the module cache of Go in `.cache` has directories without it, and git cannot
+    delete them (the second run with a real model, 2026-12-22). It deletes only a linked worktree, never the main
+    checkout.
   The directory `.w` is in `.git/info/exclude` and in the ignore list of Syncthing. No agent writes the files of the
   main checkout of the workspace.
 - **Environment.** The session loads the environment once, for its start directory (02, "Environments"). A task in

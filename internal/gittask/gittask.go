@@ -367,16 +367,49 @@ func Integrate(ctx context.Context, s IntegrateSpec) (string, error) {
 
 // Remove deletes a worktree (also with files that are not committed) and its record. The branch stays. A missing
 // worktree is no error.
+//
+// A worktree can have directories without the write permission (the module cache of Go in `.cache`): git cannot
+// delete them. Remove gives the owner the write permission on each directory first. It also deletes a directory
+// that git left behind, or that has no record any more.
 func Remove(ctx context.Context, path string) error {
 	repo, err := repoOf(ctx, path)
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(path); err == nil {
-		if _, err := git(ctx, repo, "worktree", "remove", "--force", "--force", path); err != nil {
-			return err
+	if _, err := os.Lstat(path); err == nil {
+		// Only a linked worktree (its .git is a file): never the main checkout or another directory.
+		if data, err := os.ReadFile(filepath.Join(path, ".git")); err != nil || !strings.HasPrefix(string(data), "gitdir: ") {
+			return fmt.Errorf("%s is not a worktree of a task (no .git file of a linked worktree)", path)
+		}
+		makeWritable(path)
+		if _, gerr := git(ctx, repo, "worktree", "remove", "--force", "--force", path); gerr != nil {
+			// Git deleted the record but not the files, or git failed: delete the files.
+			if err := os.RemoveAll(path); err != nil {
+				return errors.Join(gerr, err)
+			}
 		}
 	}
 	_, err = git(ctx, repo, "worktree", "prune")
 	return err
+}
+
+// makeWritable gives the owner the write and search permission on each directory below path. It does not follow
+// symbolic links, and it ignores errors: the delete reports what stays.
+func makeWritable(path string) {
+	_ = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
+		if d == nil || !d.IsDir() {
+			return nil
+		}
+		if err != nil {
+			// The directory cannot be read: give the permission, then read it again.
+			if os.Chmod(p, 0o700) == nil {
+				makeWritable(p)
+			}
+			return filepath.SkipDir
+		}
+		if info, ierr := d.Info(); ierr == nil && info.Mode().Perm()&0o300 != 0o300 {
+			_ = os.Chmod(p, info.Mode().Perm()|0o700)
+		}
+		return nil
+	})
 }

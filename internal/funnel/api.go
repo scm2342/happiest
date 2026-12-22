@@ -81,7 +81,9 @@ var Tools = []Tool{
 			"acceptance": strList, "adrs": strList, "checks": strList, "aliases": strList, "base": str, "target": str,
 			"name": str, "order": integer, "release_branch": str})},
 	{OpUpdateItem, "Change fields of a task or a release. A change of the order of the work from the role spec is a " +
-		"proposal for the user.", obj([]string{"id", "fields"}, map[string]any{"id": str, "fields": strMap})},
+		"proposal for the user. Each value is a string. A list (depends_on, adrs, checks) is a JSON list or has " +
+		"commas between the entries; acceptance is a JSON list or has one criterion on each line. queued=false " +
+		"holds back a task that mark_ready queued.", obj([]string{"id", "fields"}, map[string]any{"id": str, "fields": strMap})},
 	{OpMarkReady, "Move a task from draft to ready, if the Definition of Ready passes. Give the status of each linked " +
 		"ADR as you read it on the integration branch. A task whose dependencies are not done yet is queued " +
 		"(the answer says queued): the service makes it ready when they are done, without a second call.", obj([]string{"id"}, map[string]any{"id": str, "adrs": strMap})},

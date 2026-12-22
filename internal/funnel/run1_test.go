@@ -3,6 +3,7 @@ package funnel
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -230,4 +231,45 @@ func TestSetModel(t *testing.T) {
 	// A worker role cannot change the model.
 	_, err = e.s.SetModel(e.caller(RoleImplementer, "i1"), RoleImplementer, "opus")
 	e.refused(err)
+}
+
+// The second run with a real model (2026-12-22): an acceptance criterion with a comma became two criteria, and the
+// user could not stop a queued task.
+func TestUpdateItemListsAndQueued(t *testing.T) {
+	e := setup(t)
+	dep := e.ready(TaskSpec{Title: "first"})
+	task, err := e.s.CreateTask(e.human, TaskSpec{Title: "second", Role: RoleImplementer, Acceptance: []string{"works"},
+		DependsOn: []string{dep}})
+	e.ok(err)
+	m, err := e.s.Mark(e.human, task.ID, nil)
+	e.ok(err)
+	if !m.Queued {
+		t.Fatalf("mark_ready: %+v", m)
+	}
+	upd := func(fields string) error {
+		_, err := e.s.Dispatch(e.human, OpUpdateItem, json.RawMessage(`{"id":"`+task.ID+`","fields":`+fields+`}`))
+		return err
+	}
+	e.ok(upd(`{"acceptance":"The reviewers of the areas A, B and D ran\nAll findings are verified, also the low ones"}`))
+	got, err := e.s.GetItem(e.human, task.ID)
+	e.ok(err)
+	want := []string{"The reviewers of the areas A, B and D ran", "All findings are verified, also the low ones"}
+	if a := got.(Task).Acceptance; !slices.Equal(a, want) {
+		t.Errorf("acceptance from lines: %q", a)
+	}
+	e.ok(upd(`{"acceptance":"[\"one, two\",\"three\"]"}`))
+	got, _ = e.s.GetItem(e.human, task.ID)
+	if a := got.(Task).Acceptance; !slices.Equal(a, []string{"one, two", "three"}) {
+		t.Errorf("acceptance from a JSON list: %q", a)
+	}
+	e.ok(upd(`{"depends_on":"` + dep + `"}`))
+	// queued=false: the task stays in draft when the dependency is done.
+	e.ok(upd(`{"queued":"false"}`))
+	got, _ = e.s.GetItem(e.human, task.ID)
+	if got.(Task).Queued {
+		t.Fatal("the task is still queued")
+	}
+	if err := upd(`{"queued":"true"}`); err == nil {
+		t.Error("queued=true is accepted (mark_ready does this)")
+	}
 }
