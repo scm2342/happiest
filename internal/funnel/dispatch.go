@@ -14,6 +14,7 @@ import (
 const (
 	OpDispatchView = "dispatch_view"
 	OpNotified     = "notified"
+	OpPushed       = "pushed"
 	OpProjects     = "projects"
 )
 
@@ -55,6 +56,9 @@ type SessionView struct {
 	// Held counts the tasks that the session held (for tasks_per_session); Holds are the tasks it holds now.
 	Held  int      `json:"held"`
 	Holds []string `json:"holds,omitempty"`
+	// IdleSince: the last turn of a session of the role inbox ended then, and nothing came after it. Zero: a turn
+	// runs, or the service does not know (after its restart, until the next turn ends).
+	IdleSince time.Time `json:"idle_since,omitzero"`
 	// LimitReached: happiest-proxy refused a model request of this session (the limit of each session).
 	LimitReached bool `json:"limit_reached,omitempty"`
 }
@@ -85,6 +89,8 @@ type DispatchView struct {
 	Sessions  []SessionView    `json:"sessions"`
 	Wake      []WakeTask       `json:"wake,omitempty"`
 	Questions []NotifyQuestion `json:"questions,omitempty"`
+	// Push are the open questions that no session of the role inbox got a message for.
+	Push []NotifyQuestion `json:"push,omitempty"`
 	// ModelLimitUntil: happiest-proxy refused a model request because of the daily limit; no session starts before.
 	ModelLimitUntil  time.Time `json:"model_limit_until,omitzero"`
 	ModelLimitReason string    `json:"model_limit_reason,omitempty"`
@@ -184,7 +190,7 @@ func (s *Service) DispatchView(c Caller) (DispatchView, error) {
 		if !ok {
 			sv = &SessionView{ID: id, Role: role, Registered: s.registered[id], GoneAt: s.goneAt[id],
 				LastSeen: s.lastSeen[id], ToolCalls: s.toolCalls[id], Held: t.countHeld(id),
-				LimitReached: s.limitSessions[id]}
+				LimitReached: s.limitSessions[id], IdleSince: s.idleAt[id]}
 			sessions[id] = sv
 		}
 		if sv.Role == "" {
@@ -223,6 +229,9 @@ func (s *Service) DispatchView(c Caller) (DispatchView, error) {
 		if q.State == QOpen && q.Blocking && !q.Notified {
 			v.Questions = append(v.Questions, NotifyQuestion{ID: q.ID, Item: q.Item, Text: q.Text})
 		}
+		if q.State == QOpen && !q.Pushed {
+			v.Push = append(v.Push, NotifyQuestion{ID: q.ID, Item: q.Item, Text: q.Text})
+		}
 	}
 	if now.Before(s.limitUntil) {
 		v.ModelLimitUntil, v.ModelLimitReason = s.limitUntil, s.limitReason
@@ -232,16 +241,26 @@ func (s *Service) DispatchView(c Caller) (DispatchView, error) {
 
 // MarkNotified records that the user got a notification for these questions (one commit). Only the role human.
 func (s *Service) MarkNotified(c Caller, ids []string) error {
-	return s.do(c, OpNotified, func(t *tx) error {
+	return s.markQuestions(c, OpNotified, ids, func(q *Question) *bool { return &q.Notified })
+}
+
+// MarkPushed records that a session of the role inbox got a message about these questions (one commit). Only the
+// role human.
+func (s *Service) MarkPushed(c Caller, ids []string) error {
+	return s.markQuestions(c, OpPushed, ids, func(q *Question) *bool { return &q.Pushed })
+}
+
+func (s *Service) markQuestions(c Caller, op string, ids []string, flag func(*Question) *bool) error {
+	return s.do(c, op, func(t *tx) error {
 		for _, id := range ids {
 			q, ok := t.st.questions[id]
 			if !ok {
 				return refused("no question %s", id)
 			}
-			if q.Notified {
+			if *flag(q) {
 				continue
 			}
-			q.Notified = true
+			*flag(q) = true
 			if err := t.save(q); err != nil {
 				return err
 			}

@@ -120,6 +120,45 @@ func TestHookStopInput(t *testing.T) {
 	if out := stop(`not json`); !strings.Contains(out, `"decision":"block"`) {
 		t.Fatalf("input that is not JSON: %s", out)
 	}
+	// A session of the user (the role inbox): the Stop hook never blocks and makes the session idle for the
+	// dispatcher; the hook UserPromptSubmit ends that.
+	inbox := func(event string) string {
+		req, _ := http.NewRequest(http.MethodPost, "http://funnel/hook/"+event, strings.NewReader(`{}`))
+		req.Header.Set(funnel.HeaderUser, "scm")
+		req.Header.Set(funnel.HeaderSession, "IN")
+		req.Header.Set(funnel.HeaderRole, funnel.RoleInbox)
+		req.Header.Set(funnel.HeaderProject, "p")
+		resp, err := hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return strings.TrimSpace(string(b))
+	}
+	idle := func() bool {
+		var v funnel.DispatchView
+		if err := cl.Call("p", "scm", funnel.OpDispatchView, nil, &v); err != nil {
+			t.Fatal(err)
+		}
+		for _, sv := range v.Sessions {
+			if sv.ID == "IN" {
+				return !sv.IdleSince.IsZero()
+			}
+		}
+		return false
+	}
+	srv.Svc.NoteSession(funnel.SessionInfo{ID: "IN", Role: funnel.RoleInbox, Project: "p"})
+	srv.Svc.SessionRegistered("IN")
+	if idle() {
+		t.Fatal("a new session of the user is idle before a turn ended")
+	}
+	if out := inbox("Stop"); out != "{}" || !idle() {
+		t.Fatalf("the Stop hook of the inbox: %s, idle %v", out, idle())
+	}
+	if out := inbox("UserPromptSubmit"); out != "{}" || idle() {
+		t.Fatalf("the hook UserPromptSubmit of the inbox: %s, idle %v", out, idle())
+	}
 }
 
 // Step F5: a session of the role inbox sees inbox and roadmap in tools/list and answers a batch in one tools/call; a

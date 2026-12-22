@@ -62,7 +62,7 @@ var May = map[string][]string{
 	RoleInbox: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpInbox,
 		OpRoadmap, OpSetModel},
 	RoleHuman: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpConfig,
-		OpSweep, OpNotified, OpInbox, OpRoadmap, OpSetModel},
+		OpSweep, OpNotified, OpPushed, OpInbox, OpRoadmap, OpSetModel},
 }
 
 // ErrRefused is the error of an operation that the role of the caller may not do, or that the state refuses.
@@ -84,7 +84,10 @@ type Service struct {
 	registered map[string]bool
 	goneAt     map[string]time.Time
 	lastSeen   map[string]time.Time
-	delivered  map[string]map[string]bool
+	// idleAt: the time of the last Stop hook of a session of the role inbox, when nothing came after it (no prompt,
+	// no tool call, no start). The dispatcher sends new questions only to such a session.
+	idleAt    map[string]time.Time
+	delivered map[string]map[string]bool
 	// blocks counts the Stop blocks of a session since its last other call (the loop guard).
 	blocks map[string]int
 
@@ -116,6 +119,7 @@ func New(stateDir string, clock Clock) *Service {
 	}
 	return &Service{stateDir: stateDir, clock: clock, projects: map[string]*store{}, started: clock.Now(),
 		registered: map[string]bool{}, goneAt: map[string]time.Time{}, lastSeen: map[string]time.Time{},
+		idleAt:    map[string]time.Time{},
 		delivered: map[string]map[string]bool{}, blocks: map[string]int{}, info: map[string]SessionInfo{},
 		toolCalls: map[string]int{}, limitSessions: map[string]bool{}, changed: make(chan struct{}),
 		tickets: map[string]ticket{}}
@@ -213,6 +217,7 @@ func (s *Service) do(c Caller, op string, fn func(t *tx) error) error {
 	if c.Session != "" {
 		s.signOfLife(c.Session)
 		delete(s.blocks, c.Session)
+		delete(s.idleAt, c.Session)
 		if c.Role != RoleHuman && op != OpSweep {
 			s.toolCalls[c.Session]++
 		}
@@ -271,6 +276,7 @@ func (s *Service) SessionGone(session string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.registered, session)
+	delete(s.idleAt, session)
 	if _, ok := s.goneAt[session]; !ok {
 		s.goneAt[session] = s.now()
 	}

@@ -156,6 +156,10 @@ func (l Local) MarkNotified(project string, ids []string) error {
 	return l.Client.Call(project, l.User, funnel.OpNotified, map[string]any{"ids": ids}, nil)
 }
 
+func (l Local) MarkPushed(project string, ids []string) error {
+	return l.Client.Call(project, l.User, funnel.OpPushed, map[string]any{"ids": ids}, nil)
+}
+
 func (l Local) Wait(ctx context.Context, since uint64) (uint64, error) {
 	return l.Client.Wait(ctx, since)
 }

@@ -24,6 +24,8 @@ pkgs.writeTextDir "etc/claude-code/managed-settings.json" (
         # No matcher: startup, resume, clear and compact.
         SessionStart = hook "SessionStart";
         Stop = hook "Stop";
+        # The start of a turn: the service then sends no message about new questions to a session of the user.
+        UserPromptSubmit = hook "UserPromptSubmit";
       };
   }
 )

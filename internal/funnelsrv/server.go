@@ -240,6 +240,9 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, map[string]any{"decision": "block", "reason": reason})
+	case "UserPromptSubmit":
+		s.Svc.HookPrompt(c)
+		writeJSON(w, map[string]any{})
 	default:
 		writeJSON(w, map[string]any{})
 	}

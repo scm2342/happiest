@@ -89,6 +89,9 @@ func (l inproc) View(p string) (funnel.DispatchView, error) {
 func (l inproc) MarkNotified(p string, ids []string) error {
 	return l.call(p, funnel.OpNotified, map[string]any{"ids": ids}, nil)
 }
+func (l inproc) MarkPushed(p string, ids []string) error {
+	return l.call(p, funnel.OpPushed, map[string]any{"ids": ids}, nil)
+}
 func (l inproc) Wait(ctx context.Context, since uint64) (uint64, error) {
 	return l.svc.WaitChange(ctx, since), nil
 }
@@ -442,4 +445,93 @@ func TestPausedRoleStartsAndWakesNothing(t *testing.T) {
 	want(t, e.tick())
 	e.ok(e.svc.ConfigSet(e.human, "roles.implementer.paused", "false"))
 	want(t, e.tick(), "send s1")
+}
+
+// New questions go to the session of the user (the role inbox) when it is idle: its last turn ended, and nothing
+// came after it. Some questions give one message, and each question is sent once.
+func TestNewQuestionsGoToTheIdleSessionOfTheUser(t *testing.T) {
+	e := setup(t)
+	in := e.session("IN", funnel.RoleInbox)
+	c := e.session("S", funnel.RoleImplementer)
+	t1 := e.ready("first", funnel.RoleImplementer)
+	e.claim(c)
+	ask := func(text string) string {
+		t.Helper()
+		return e.op(c, funnel.OpAsk, map[string]any{"item": t1, "question": text, "options": []string{"a", "b"},
+			"guess": "a"}).(funnel.Asked).Question.ID
+	}
+	stop := func(c funnel.Caller) {
+		t.Helper()
+		if block, _, err := e.svc.HookStop(c, funnel.StopInput{}); err != nil || block {
+			t.Fatalf("the Stop hook of the inbox: %v %v", block, err)
+		}
+	}
+	q1 := ask("which name?")
+	// The session of the user is not idle (no turn ended): nothing, also after the settle time.
+	want(t, e.tick())
+	e.clk.advance(time.Minute)
+	want(t, e.tick())
+	// The turn ends. The session must be idle for the settle time.
+	stop(in)
+	want(t, e.tick())
+	q2 := ask("which colour?")
+	e.clk.advance(PushSettle)
+	got := e.tick()
+	want(t, got, "send IN [happiest] The work funnel has 2 new questions for the user: "+q1+", "+q2+".")
+	// Each question is sent once, also when the session is idle again.
+	stop(in)
+	e.clk.advance(time.Minute)
+	want(t, e.tick())
+	// A prompt of the user starts a turn: a new question waits until the turn ends and the settle time is over.
+	e.svc.HookPrompt(in)
+	q3 := ask("which size?")
+	e.clk.advance(time.Minute)
+	want(t, e.tick())
+	stop(in)
+	want(t, e.tick())
+	e.clk.advance(PushSettle)
+	want(t, e.tick(), "send IN [happiest] The work funnel has 1 new question for the user: "+q3+".")
+
+	// Two idle sessions: the one that the user used last. A session that ended gets nothing.
+	in2 := e.session("IN2", funnel.RoleInbox)
+	stop(in)
+	e.clk.advance(time.Second)
+	stop(in2)
+	q4 := ask("which font?")
+	want(t, e.tick())
+	e.clk.advance(PushSettle)
+	want(t, e.tick(), "send IN2 [happiest] The work funnel has 1 new question for the user: "+q4+".")
+	stop(in2)
+	e.svc.SessionGone("IN2")
+	e.svc.SessionGone("IN")
+	q5 := ask("which icon?")
+	e.clk.advance(time.Minute)
+	want(t, e.tick(), "stop IN", "stop IN2") // as for each session whose backend ended
+	e.clk.advance(time.Minute)
+	want(t, e.tick())
+
+	// roles.inbox.paused switches the messages off.
+	in3 := e.session("IN3", funnel.RoleInbox)
+	stop(in3)
+	e.ok(e.svc.ConfigSet(e.human, "roles.inbox.paused", "true"))
+	e.clk.advance(time.Minute)
+	want(t, e.tick())
+	e.clk.advance(time.Minute)
+	want(t, e.tick())
+	e.ok(e.svc.ConfigSet(e.human, "roles.inbox.paused", "false"))
+	want(t, e.tick())
+	e.clk.advance(PushSettle)
+	want(t, e.tick(), "send IN3 [happiest] The work funnel has 1 new question for the user: "+q5+".")
+	// A tool call of the session (it shows the inbox) is work: the session is not idle.
+	e.op(in3, funnel.OpInbox, map[string]any{"limit": 5})
+	v, err := e.svc.DispatchView(e.human)
+	e.ok(err)
+	for _, sv := range v.Sessions {
+		if sv.ID == "IN3" && !sv.IdleSince.IsZero() {
+			t.Fatalf("IN3 is idle after a tool call: %+v", sv)
+		}
+	}
+	if len(v.Push) != 0 {
+		t.Fatalf("questions that wait for a message: %+v", v.Push)
+	}
 }

@@ -40,6 +40,14 @@ let
   # The workers run without a person (question 70): no permission request.
   userSettings = pkgs.writeText "settings.json" (builtins.toJSON { permissions.defaultMode = "bypassPermissions"; });
   fn = "${happiest}/bin/happiest-funnel --socket /tmp/fh/local.sock --project p";
+  # The local operation dispatch_view, as the dispatcher sends it.
+  viewRequest = pkgs.writeText "view-request.json" (
+    builtins.toJSON {
+      tool = "dispatch_view";
+      project = "p";
+      user = "alice";
+    }
+  );
   base = pkgs.lib.concatStringsSep " " [
     "HOME=/home/alice"
     "HAPPIEST_USER=alice"
@@ -209,8 +217,26 @@ pkgs.testers.runNixOSTest {
         n = metric("hook", "no_role") - hooks_before
         print(f"RESULT F4-no-role: role {reg.get('role')!r}; main requests {len(mains)}; hook calls without a role {n};"
               f" {t3} is {tasks()[t3]['state']}; stopReasons {summary.get('stopReasons')}")
-        check(not reg.get("role") and len(mains) == 1 and n >= 2, (reg, len(mains), n))
+        # SessionStart, UserPromptSubmit and Stop.
+        check(not reg.get("role") and len(mains) == 1 and n >= 3, (reg, len(mains), n))
         check(tasks()[t3]["state"] == "ready" and summary.get("stopReasons") == ["end_turn"])
+
+    with subtest("a session of the user (the role inbox) is idle after its turn: the hooks Stop and UserPromptSubmit"):
+        def idle_of(sid):
+            out = ok("curl -s --unix-socket /tmp/fh/local.sock -H Content-Type:application/json"
+                     " -d @${viewRequest} http://happiest-funnel/op")
+            view = json.loads(out)["result"]
+            return [sv.get("idle_since") for sv in view.get("sessions", []) if sv["id"] == sid]
+        prompts_before = metric("hook", "ok")
+        reg, summary, mains, _ = session("inbox", "")
+        idle = idle_of("S-inbox")
+        n = metric("hook", "ok") - prompts_before
+        print(f"RESULT inbox-idle: role {reg.get('role')!r}; hook calls {n}; idle_since {idle}; main requests {len(mains)};"
+              f" stopReasons {summary.get('stopReasons')}")
+        check(reg.get("role") == "inbox" and summary.get("stopReasons") == ["end_turn"], (reg, summary))
+        # SessionStart, UserPromptSubmit and Stop of the one turn.
+        check(n >= 3, n)
+        check(len(idle) == 1 and idle[0], idle)
 
     with subtest("F4: the session stops when the proxy does not answer the hooks"):
         ticket = ok("${fn} ticket implementer").strip()

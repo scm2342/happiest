@@ -238,8 +238,8 @@ Step F3 (04) built the dispatcher. The values below are the defaults of the agen
   when the state changed, else after 30 s. Thus a restart of the dispatcher or of the service loses nothing.
 - **The view** has, for each worker role: the work (the tasks that a new session can get with `next_item`), the
   sessions of the project (registered or not, the tasks that each one holds, its tool calls), the ready tasks that a
-  known session had before, the open blocking questions without a notification, and the end of a daily model
-  limit.
+  known session had before, the open blocking questions without a notification, the open questions that no
+  session of the user got (refer to "The inbox"), and the end of a daily model limit.
 - **The role and the project of a session.** The service gives the role at the bind and keeps it in the state of
   the project (questions 80 and 81, below). The proxy also sends the role and the project with the event
   "registered" and with the full list.
@@ -507,7 +507,8 @@ The design:
 | Hook | Effect |
 |------|--------|
 | SessionStart | Registers the session at the service. Returns the brief of the role and the tasks that the session holds, as `additionalContext` (a maximum of 10,000 characters). Runs again after a compaction |
-| Stop | For a worker role: blocks while the session has work. Else the session stops |
+| Stop | For a worker role: blocks while the session has work. Else the session stops. For the role `inbox`: never blocks; the service records that the session is idle |
+| UserPromptSubmit | For the role `inbox`: the service records that a turn runs. No output |
 
 - **A hook never claims a task.** Only `next_item` does. The brief tells a new session to call `next_item`.
 - "The session has work" means one of the two:
@@ -631,6 +632,24 @@ session with the role `inbox` (question 54).
   - Measured in the Go tests: 35 answers in one call take less than one second; the answer to the last blocking
     question puts its task to `ready` in the same call. The time of the user to read and decide is not measured: the
     test on dc1 measures it (Accept "35 answers in 40 minutes").
+- **New questions come to the session** (built 2026-12-22). The user does not have to ask "what is open?".
+  - The service knows when a session of the role `inbox` is idle: its last turn ended (the hook Stop), and no
+    prompt (the hook UserPromptSubmit), no tool call and no start came after it. The service keeps this in memory.
+    After a restart of the service, a session is idle again when its next turn ends.
+  - A question has the flag `pushed`. The view of the dispatcher has the open questions without the flag, blocking
+    or not, and `idle_since` of each session.
+  - The dispatcher sends one message with `happier session send` to one session: registered, idle for 20 s. Of
+    some such sessions, the one whose turn ended last gets it. The dispatcher also waits 20 s after it first saw
+    the questions; thus some questions in sequence give one message. Then it sets the flag (the local operation
+    `pushed`). Each question is sent once.
+  - The message starts with `[happiest]`, names the questions, and tells the session to call `inbox` with limit 5
+    and to show the batch. The brief says that such a message is not from the user, and that the session must
+    wait for the answer of the user.
+  - Without an idle session the questions wait. The dispatcher starts no session for them. The notification of a
+    blocking question does not wait (step F3).
+  - `roles.inbox.paused` switches the messages off.
+  - Risk: a prompt of the user and the message can cross within the 30 s of a run of the dispatcher. Then Happier
+    puts the message after the turn of the user.
 - **This session is an agent.** It can record an answer that the user did not give. Today an agent also writes
   the decisions of the user into the questions file; the trust is the same. The service records the session of
   each answer. A permission request of Happier for `answer` is not a control: Happier approves all requests in

@@ -60,7 +60,9 @@ var DefaultBriefs = map[string]string{
 		"amendment: mark_ready or cancel, as the user says. A task of the user: complete with the result that the " +
 		"user gives. Record only what the user says: never answer a question yourself, and ask again when an answer " +
 		"is not clear. You can also make releases and tasks, change the order of the work, and show the roadmap. " +
-		"When the user wants another model for a role (for example opus for the verifier), call set_model.",
+		"When the user wants another model for a role (for example opus for the verifier), call set_model. " +
+		"A message that starts with [happiest] comes from the dispatcher, not from the user: it tells you that " +
+		"there are new questions. Show them as a batch, and wait for the answer of the user.",
 }
 
 // HookStart is the hook SessionStart: the brief of the role, the tasks that the session holds, and the answers that
@@ -80,6 +82,7 @@ func (s *Service) HookStart(c Caller) (string, error) {
 	}
 	s.signOfLife(c.Session)
 	delete(s.blocks, c.Session)
+	delete(s.idleAt, c.Session)
 	var b strings.Builder
 	b.WriteString(brief(st.dir, c.Role))
 	fmt.Fprintf(&b, "\n\nProject: %s. Your role: %s. Your session: %s.\n", c.Project, c.Role, c.Session)
@@ -100,6 +103,18 @@ func (s *Service) HookStart(c Caller) (string, error) {
 		out = out[:MaxContext-20] + "\n[shortened]\n"
 	}
 	return out, nil
+}
+
+// HookPrompt is the hook UserPromptSubmit: a turn starts. A session of the role inbox is then not idle, and the
+// dispatcher sends it no message about new questions.
+func (s *Service) HookPrompt(c Caller) {
+	if c.Role != RoleInbox || c.Session == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.idleAt, c.Session)
+	s.lastSeen[c.Session] = s.now()
 }
 
 // StopInput is the part of the input of the Stop hook of Claude Code that the service uses (spike F0-1).
@@ -137,6 +152,19 @@ func (in StopInput) waits() bool {
 // background task of the session runs, the hook does not block for "call next_item": the session waits for its
 // sub-agents first (spike F0-1). A held task still blocks.
 func (s *Service) HookStop(c Caller, in StopInput) (block bool, reason string, err error) {
+	if c.Role == RoleInbox && c.Session != "" {
+		// The turn of a session of the user ended: the dispatcher can send it the new questions.
+		s.mu.Lock()
+		if in.waits() {
+			delete(s.idleAt, c.Session)
+		} else {
+			s.idleAt[c.Session] = s.now()
+		}
+		s.lastSeen[c.Session] = s.now()
+		s.bump()
+		s.mu.Unlock()
+		return false, "", nil
+	}
 	if !slices.Contains(WorkerRoles, c.Role) || c.Session == "" {
 		return false, "", nil
 	}

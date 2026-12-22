@@ -45,6 +45,7 @@ type Funnel interface {
 	Projects() ([]string, error)
 	View(project string) (funnel.DispatchView, error)
 	MarkNotified(project string, ids []string) error
+	MarkPushed(project string, ids []string) error
 	Wait(ctx context.Context, since uint64) (uint64, error)
 	// Ticket gives a ticket for a session of the role in the project (question 80).
 	Ticket(project, role string) (string, error)
@@ -62,6 +63,10 @@ const (
 	PendingTimeout = 3 * time.Minute
 	// StopSettle is the time between `session stop` and the next `send` to the same session (spike F0-3).
 	StopSettle = 3 * time.Second
+	// PushSettle: the dispatcher sends new questions to a session of the role inbox when the session is idle for this
+	// time and the first of the questions is known for this time. Thus some questions in sequence give one message,
+	// and a user who types the next prompt is not interrupted at once.
+	PushSettle = 20 * time.Second
 	// TicketEnv is the variable that gives a session of the dispatcher its ticket (question 80). The backend entry
 	// must not set it: a variable of the entry wins over `--env` (spike F0-3).
 	TicketEnv = "HAPPIEST_FUNNEL_TICKET"
@@ -75,6 +80,10 @@ const (
 	msgAgain  = "Your task %s of the work funnel is ready again. Call the tool next_item."
 	msgResume = "Continue with your task %s of the work funnel: call heartbeat for it, then continue the work."
 )
+
+// msgPush goes to an idle session of the role inbox. The brief of the role knows the prefix.
+const msgPush = "[happiest] The work funnel has %d new %s for the user: %s. Call the tool inbox with limit 5 and " +
+	"show the batch to the user. Do not answer a question yourself."
 
 type key struct{ project, role string }
 
@@ -112,6 +121,8 @@ type Dispatcher struct {
 	failures  map[key]int
 	paused    map[key]time.Time
 	limitSent time.Time
+	// pushSeen is the time when the dispatcher first saw questions of a project that no session got.
+	pushSeen map[string]time.Time
 }
 
 func (d *Dispatcher) init() {
@@ -119,6 +130,9 @@ func (d *Dispatcher) init() {
 		d.sessions = map[string]*sess{}
 		d.failures = map[key]int{}
 		d.paused = map[key]time.Time{}
+	}
+	if d.pushSeen == nil {
+		d.pushSeen = map[string]time.Time{}
 	}
 	if d.Now == nil {
 		d.Now = func() time.Time { return time.Now().UTC() }
@@ -263,6 +277,54 @@ func (d *Dispatcher) send(ctx context.Context, id string, s *sess, registered bo
 	return nil
 }
 
+// push sends the new questions to one session of the user (the role inbox), when that session is idle: registered,
+// its last turn ended, and nothing came after it. Of some idle sessions, the one that the user used last gets the
+// message. Without an idle session the questions wait; the notification of a blocking question does not wait.
+// `roles.inbox.paused` switches this off.
+func (d *Dispatcher) push(ctx context.Context, v funnel.DispatchView, now time.Time) error {
+	if len(v.Push) == 0 || v.Roles[funnel.RoleInbox].Paused {
+		delete(d.pushSeen, v.Project)
+		return nil
+	}
+	seen, ok := d.pushSeen[v.Project]
+	if !ok {
+		seen = now
+		d.pushSeen[v.Project] = now
+	}
+	if now.Sub(seen) < PushSettle {
+		return nil
+	}
+	var to *funnel.SessionView
+	for i, sv := range v.Sessions {
+		if sv.Role != funnel.RoleInbox || !sv.Registered || sv.IdleSince.IsZero() || now.Sub(sv.IdleSince) < PushSettle {
+			continue
+		}
+		if to == nil || sv.IdleSince.After(to.IdleSince) {
+			to = &v.Sessions[i]
+		}
+	}
+	if to == nil {
+		return nil
+	}
+	ids := make([]string, 0, len(v.Push))
+	for _, q := range v.Push {
+		ids = append(ids, q.ID)
+	}
+	word, list := "questions", ids
+	if len(ids) == 1 {
+		word = "question"
+	}
+	if len(list) > 10 {
+		list = append(slices.Clone(list[:10]), "…")
+	}
+	if err := d.Happier.Send(ctx, to.ID, fmt.Sprintf(msgPush, len(ids), word, strings.Join(list, ", "))); err != nil {
+		return fmt.Errorf("push of the questions to %s: %w", to.ID, err)
+	}
+	delete(d.pushSeen, v.Project)
+	d.Log.Info("dispatch: new questions to the session of the user", "session", to.ID, "questions", len(ids))
+	return d.Funnel.MarkPushed(v.Project, ids)
+}
+
 func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 	now := d.Now()
 	var errs []error
@@ -284,6 +346,10 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 		if err := d.Funnel.MarkNotified(v.Project, notified); err != nil {
 			errs = append(errs, err)
 		}
+	}
+
+	if err := d.push(ctx, v, now); err != nil {
+		errs = append(errs, err)
 	}
 
 	// The sessions: pending actions, failed starts, stops.

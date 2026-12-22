@@ -323,6 +323,11 @@ configuration and pause the agents.
    and tells you which tasks are ready again. Then it shows the next 5.
 4. The parked task is ready again; the dispatcher gives it back to the session that asked, or to a new one.
 
+You do not have to ask. When your `inbox` session is open and idle (its last turn ended), happiest sends it a
+message about each new question, blocking or not, after about 20 to 50 seconds. The session then shows the batch
+and waits for your answer. Some new questions give one message, and each question comes once. While a turn runs in
+the session, nothing interrupts it. To switch this off: `happiest-funnel config set roles.inbox.paused true`.
+
 A question that does not block does not send a notification. The agent works on with its recommendation, and the
 question waits in the inbox. If your answer is different, the verifier is told, or a new task fixes it.
 
