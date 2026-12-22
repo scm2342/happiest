@@ -272,7 +272,7 @@ func TestIntegrateConflict(t *testing.T) {
 	}
 }
 
-func TestIntegrateRefusesATargetCheckedOutElsewhere(t *testing.T) {
+func TestIntegrateMovesACleanCheckoutOfTheTarget(t *testing.T) {
 	r := newRepo(t)
 	ctx := context.Background()
 	p := r.wt("T-0001")
@@ -280,11 +280,51 @@ func TestIntegrateRefusesATargetCheckedOutElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := r.commit(p, "a.txt", "a\n", "a")
-	// main is checked out in the main checkout of the workspace: the integration must not move it under the user.
+	// main is checked out in the main checkout of the workspace, without changes: the integration moves it there.
+	// A file that git does not track does not stop it.
+	if err := os.WriteFile(filepath.Join(r.dir, "notes.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	head, err := Integrate(ctx, IntegrateSpec{Path: r.wt("_integration-main"), Target: "main", Commit: c, Message: "m",
+		Method: "rebase"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.git("", "rev-parse", "main"); got != head {
+		t.Errorf("main is at %s, not at %s", got, head)
+	}
+	if data, err := os.ReadFile(filepath.Join(r.dir, "a.txt")); err != nil || string(data) != "a\n" {
+		t.Errorf("the checkout of main does not have the file: %q %v", data, err)
+	}
+	if out := r.git("", "status", "--porcelain", "--untracked-files=no"); out != "" {
+		t.Errorf("the checkout of main is not clean: %s", out)
+	}
+}
+
+func TestIntegrateRefusesACheckoutOfTheTargetWithChanges(t *testing.T) {
+	r := newRepo(t)
+	ctx := context.Background()
+	p := r.wt("T-0001")
+	if _, err := Worktree(ctx, WorktreeSpec{Path: p, Branch: "happiest/T-0001", Base: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	c := r.commit(p, "a.txt", "a\n", "a")
+	old := r.git("", "rev-parse", "main")
+	// The user has a change in the main checkout that is not committed: the integration must not move main.
+	if err := os.WriteFile(filepath.Join(r.dir, "README"), []byte("work of the user\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	_, err := Integrate(ctx, IntegrateSpec{Path: r.wt("_integration-main"), Target: "main", Commit: c, Message: "m",
 		Method: "rebase"})
-	if err == nil || !strings.Contains(err.Error(), "checked out") {
+	if err == nil || !strings.Contains(err.Error(), "not a conflict") {
 		t.Fatalf("err %v", err)
+	}
+	var ce *ConflictError
+	if errors.As(err, &ce) {
+		t.Errorf("the error is a conflict: %v", err)
+	}
+	if got := r.git("", "rev-parse", "main"); got != old {
+		t.Errorf("main moved to %s", got)
 	}
 }
 

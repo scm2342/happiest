@@ -677,8 +677,10 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
   moves only at the end, with a check of its old value. A conflict leaves the target as it was, and the command
   exits with code 3 and names the files. The verifier then runs `cleanup` (the worktree of the task) and calls
   `integrated` with the new commit ID; or, on a conflict, it calls `integration_failed` with that reason and keeps
-  the worktree for the implementer, who rebases the branch onto the target. happiest-task refuses a target that is
-  checked out in another worktree (for example `main` in the main checkout of the user).
+  the worktree for the implementer, who rebases the branch onto the target. A target that is checked out in another
+  worktree (for example `main` in the main checkout of the workspace) moves there with a fast-forward, when that
+  checkout has no change that is not committed; else happiest-task refuses, and the target stays (the first run with
+  a real model, 2026-12-22: each new workspace has `main` checked out).
 - **The target branch** of a task is the target branch of its release; without a release, `happiest/integration`.
 - **The way to `main`.** The user puts the target branch onto the release branch of the project as a part of the
   release task (refer to "Releases and the roadmap"; question 68). There is no separate merge task.

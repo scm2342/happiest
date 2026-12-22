@@ -256,7 +256,8 @@ func checkedOutAt(ctx context.Context, repo, branch string) (string, error) {
 }
 
 // Integrate puts the approved commit onto the target branch in the worktree of the integration (detached; the
-// target branch moves only at the end, with a check of its old value). Method rebase: one new commit with the
+// target branch moves only at the end, with a check of its old value; a target that is checked out moves with its
+// checkout, when that checkout is clean). Method rebase: one new commit with the
 // changes of the task (a squash of the branch onto the target). Method merge: a merge commit. A conflict gives a
 // *ConflictError, and the target branch does not change. It gives the new commit ID.
 func Integrate(ctx context.Context, s IntegrateSpec) (string, error) {
@@ -273,11 +274,21 @@ func Integrate(ctx context.Context, s IntegrateSpec) (string, error) {
 	if _, err := ensureBranch(ctx, repo, s.Target, s.From); err != nil {
 		return "", fmt.Errorf("the target: %w", err)
 	}
-	if at, err := checkedOutAt(ctx, repo, s.Target); err != nil {
+	// The target can be checked out, for example main in the main checkout of the workspace. Then the integration
+	// moves the branch in that checkout (a fast-forward, with its files), but only when it has no change that is
+	// not committed: the work of the user there is never lost.
+	at, err := checkedOutAt(ctx, repo, s.Target)
+	if err != nil {
 		return "", err
-	} else if at != "" {
-		return "", fmt.Errorf("the target %s is checked out in %s: the integration does not move a branch that is "+
-			"checked out (switch that checkout to another branch, or use another target)", s.Target, at)
+	}
+	if at != "" {
+		if out, err := git(ctx, at, "status", "--porcelain", "--untracked-files=no"); err != nil {
+			return "", err
+		} else if out != "" {
+			return "", fmt.Errorf("the target %s is checked out in %s, and that checkout has changes that are not "+
+				"committed: the integration does not move it (commit or remove the changes there, or switch that "+
+				"checkout to another branch); this is not a conflict of the task", s.Target, at)
+		}
 	}
 	commit, err := git(ctx, repo, "rev-parse", "--verify", s.Commit+"^{commit}")
 	if err != nil {
@@ -335,6 +346,18 @@ func Integrate(ctx context.Context, s IntegrateSpec) (string, error) {
 	head, err := git(ctx, s.Path, "rev-parse", "HEAD")
 	if err != nil {
 		return "", err
+	}
+	if at != "" {
+		// A fast-forward in the checkout of the target: git refuses it when the branch moved, or when a file of the
+		// checkout is in the way.
+		if now, _ := git(ctx, repo, "rev-parse", "refs/heads/"+s.Target); now != old {
+			return "", fmt.Errorf("the target %s moved during the integration; run the command again", s.Target)
+		}
+		if _, err := git(ctx, at, "merge", "-q", "--ff-only", head); err != nil {
+			return "", fmt.Errorf("the target %s is checked out in %s, and that checkout cannot move to the new "+
+				"commit (this is not a conflict of the task): %w", s.Target, at, err)
+		}
+		return head, nil
 	}
 	if _, err := git(ctx, repo, "update-ref", "refs/heads/"+s.Target, head, old); err != nil {
 		return "", fmt.Errorf("the target %s moved during the integration; run the command again: %w", s.Target, err)
