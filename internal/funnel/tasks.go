@@ -2,6 +2,7 @@ package funnel
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -39,7 +40,9 @@ type ReleaseSpec struct {
 
 // Assignment is the answer of next_item, and the next task in the answer of other tools.
 type Assignment struct {
-	Task     Task   `json:"task"`
+	Task Task `json:"task"`
+	// Body is the description of the task (the text of its file).
+	Body     string `json:"body,omitempty"`
 	Branch   string `json:"branch"`
 	Base     string `json:"base"`
 	Target   string `json:"target"`
@@ -107,6 +110,9 @@ func (t *tx) newTask(spec TaskSpec, state string) (*Task, error) {
 	if spec.Severity != "" && severityRank(spec.Severity) < 0 {
 		return nil, fmt.Errorf("severity %q is not one of %v", spec.Severity, Severities)
 	}
+	if err := errors.Join(branchName("base", spec.Base), branchName("target", spec.Target)); err != nil {
+		return nil, err
+	}
 	task := &Task{ID: t.st.nextID(TypeTask), Type: TypeTask, Title: spec.Title, Body: spec.Body, Kind: spec.Kind,
 		Role: spec.Role, State: state, Owner: t.cfg().Owner, Release: spec.Release, Priority: spec.Priority,
 		Severity: spec.Severity, Parent: spec.Parent, DependsOn: spec.DependsOn, Acceptance: spec.Acceptance,
@@ -117,6 +123,30 @@ func (t *tx) newTask(spec TaskSpec, state string) (*Task, error) {
 	}
 	t.st.tasks[task.ID] = task
 	return task, t.save(task)
+}
+
+// branchName checks a value that the service gives to git as a branch name (the rules of git check-ref-format for
+// a branch). A text with spaces, for example a description, is the usual mistake.
+func branchName(field, v string) error {
+	bad := func(why string) error {
+		return fmt.Errorf("%s %q is not a git branch name (%s); a description belongs into body", field, v, why)
+	}
+	switch {
+	case v == "":
+		return nil
+	case strings.HasPrefix(v, "-") || strings.HasPrefix(v, "/") || strings.HasSuffix(v, "/") ||
+		strings.HasSuffix(v, ".") || strings.HasSuffix(v, ".lock") || v == "@":
+		return bad("its start or its end")
+	case strings.Contains(v, "..") || strings.Contains(v, "//") || strings.Contains(v, "@{") ||
+		strings.Contains(v, "/.") || strings.HasPrefix(v, "."):
+		return bad("a sequence that git does not permit")
+	}
+	for _, r := range v {
+		if r <= ' ' || r == 0x7f || strings.ContainsRune("~^:?*[\\", r) {
+			return bad("a space or a character that git does not permit")
+		}
+	}
+	return nil
 }
 
 // CreateTask makes a task in the state draft.
@@ -159,6 +189,10 @@ func (s *Service) CreateRelease(c Caller, spec ReleaseSpec) (Release, error) {
 		}
 		if spec.ReleaseBranch == "" {
 			spec.ReleaseBranch = "main"
+		}
+		if err := errors.Join(branchName("target", spec.Target),
+			branchName("release_branch", spec.ReleaseBranch)); err != nil {
+			return err
 		}
 		r := &Release{ID: t.st.nextID(TypeRelease), Type: TypeRelease, Name: spec.Name, Order: spec.Order,
 			Target: spec.Target, ReleaseBranch: spec.ReleaseBranch, State: RelPlanned, Owner: t.cfg().Owner,
@@ -254,7 +288,7 @@ func (t *tx) assignment(task *Task) *Assignment {
 	if base == "" {
 		base = tgt
 	}
-	a := &Assignment{Task: *task, Branch: "happiest/" + task.ID, Base: base, Target: tgt,
+	a := &Assignment{Task: *task, Body: task.Body, Branch: "happiest/" + task.ID, Base: base, Target: tgt,
 		Worktree: WorkspacesRoot + "/" + t.cfg().Project + "/.w/" + task.ID}
 	switch task.State {
 	case StateReview:
@@ -799,8 +833,14 @@ func (t *tx) updateTask(task *Task, fields map[string]string) error {
 		case "aliases":
 			task.Aliases = listValue(v)
 		case "base":
+			if err := branchName("base", v); err != nil {
+				return err
+			}
 			task.Base = v
 		case "target":
+			if err := branchName("target", v); err != nil {
+				return err
+			}
 			task.Target = v
 		default:
 			return fmt.Errorf("a task has no field %q that can change", k)
@@ -818,8 +858,14 @@ func (t *tx) updateRelease(r *Release, fields map[string]string) error {
 		case "body":
 			r.Body = v
 		case "target":
+			if err := branchName("target", v); err != nil {
+				return err
+			}
 			r.Target = v
 		case "release_branch":
+			if err := branchName("release_branch", v); err != nil {
+				return err
+			}
 			r.ReleaseBranch = v
 		case "aliases":
 			r.Aliases = listValue(v)

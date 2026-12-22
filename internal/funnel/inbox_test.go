@@ -56,12 +56,12 @@ func TestAnswerBatch(t *testing.T) {
 	e.state(idB, StateReady)
 	v, err := e.s.GetItem(e.human, qD.ID)
 	e.ok(err)
-	if q := v.(Question); q.Answer != "left" || q.Note != "but keep it short" || q.AnsweredBy != "in1" {
+	if q := v.(QuestionView); q.Answer != "left" || q.Note != "but keep it short" || q.AnsweredBy != "in1" {
 		t.Errorf("stored answer: %+v", q)
 	}
 	v, err = e.s.GetItem(e.human, qC.ID)
 	e.ok(err)
-	if q := v.(Question); q.State != QOpen {
+	if q := v.(QuestionView); q.State != QOpen {
 		t.Errorf("the refused answer changed the question: %+v", q)
 	}
 }

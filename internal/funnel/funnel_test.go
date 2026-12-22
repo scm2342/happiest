@@ -73,14 +73,14 @@ func (e *env) task(id string) Task {
 	e.t.Helper()
 	v, err := e.s.GetItem(e.human, id)
 	e.ok(err)
-	return v.(Task)
+	return v.(TaskView).Task
 }
 
 func (e *env) release(id string) Release {
 	e.t.Helper()
 	v, err := e.s.GetItem(e.human, id)
 	e.ok(err)
-	return v.(Release)
+	return v.(ReleaseItemView).Release
 }
 
 func (e *env) state(id, want string) {
@@ -170,7 +170,7 @@ func TestInitAndOneCommitForEachOperation(t *testing.T) {
 	s2 := New(filepath.Dir(e.dir), e.clk)
 	v, err := s2.GetItem(e.human, task.ID)
 	e.ok(err)
-	if v.(Task).Title != "x" {
+	if v.(TaskView).Title != "x" {
 		t.Fatal("state not read back")
 	}
 }
@@ -391,7 +391,7 @@ func TestTransitions(t *testing.T) {
 		e.ok(e.s.Cancel(e.human, b, "the answer makes it obsolete"))
 		v, err := e.s.GetItem(e.human, q.ID)
 		e.ok(err)
-		if v.(Question).State != QWithdrawn {
+		if v.(QuestionView).State != QWithdrawn {
 			t.Fatal("the question was not withdrawn")
 		}
 		e.ready(TaskSpec{Title: "p"})
@@ -479,7 +479,7 @@ func TestLeases(t *testing.T) {
 		e.ok(s2.Sweep(e.human))
 		v, err := s2.GetItem(e.human, id)
 		e.ok(err)
-		if v.(Task).State != StateReady {
+		if v.(TaskView).State != StateReady {
 			t.Fatalf("%+v", v)
 		}
 	})

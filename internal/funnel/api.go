@@ -67,10 +67,12 @@ var Tools = []Tool{
 	{OpReportCheck, "Report the result of a task of the kind check: the commit, passed or failed, and a summary.",
 		obj([]string{"task", "commit", "passed", "summary"}, map[string]any{"task": str, "commit": str,
 			"passed": boolean, "summary": str})},
-	{OpGetItem, "Read one item: a task, a question or a release.", obj([]string{"id"}, map[string]any{"id": str})},
+	{OpGetItem, "Read one item with its body: a task, a question or a release.", obj([]string{"id"}, map[string]any{"id": str})},
 	{OpListItems, "List items. All filters are optional.", obj(nil, map[string]any{"type": str, "state": str,
 		"release": str, "role": str, "kind": str})},
-	{OpCreateItem, "Make a task (state draft) or a release (state planned). type is task or release.",
+	{OpCreateItem, "Make a task (state draft) or a release (state planned). type is task or release. A text about " +
+		"the item goes into body. base, target and release_branch are names of git branches: leave them out when " +
+		"the defaults of the project are right (the target of a task is the target of its release).",
 		obj([]string{"type"}, map[string]any{"type": str, "title": str, "body": str, "kind": str, "role": str,
 			"release": str, "priority": integer, "severity": str, "parent": str, "depends_on": strList,
 			"acceptance": strList, "adrs": strList, "checks": strList, "aliases": strList, "base": str, "target": str,
@@ -202,6 +204,13 @@ type Done struct {
 	OK bool `json:"ok"`
 }
 
+// Updated is the answer of update_item: the change is made (ok), or it is a proposal for the user (the ID of the
+// proposal; the item did not change).
+type Updated struct {
+	OK       bool   `json:"ok"`
+	Proposal string `json:"proposal,omitempty"`
+}
+
 // ErrUnknownTool is the error of a tool that does not exist.
 var ErrUnknownTool = errors.New("unknown tool")
 
@@ -270,8 +279,8 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		}
 		return nil, fmt.Errorf("create_item: type %q (task or release)", a.Type)
 	case OpUpdateItem:
-		id, err := s.UpdateItem(c, a.ID, a.Fields)
-		return map[string]string{"id": id}, err
+		proposal, err := s.UpdateItem(c, a.ID, a.Fields)
+		return Updated{OK: err == nil && proposal == "", Proposal: proposal}, err
 	case OpMarkReady:
 		return Done{true}, s.MarkReady(c, a.ID, a.ADRs)
 	case OpAnswer:
