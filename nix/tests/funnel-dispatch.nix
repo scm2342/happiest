@@ -243,6 +243,8 @@ pkgs.testers.runNixOSTest {
         bg("${happiest}/bin/happiest-funnel --state /tmp/fn/state serve --session-socket ${sock} --local-socket /tmp/fn/local.sock", "/tmp/fn/serve.log")
         machine.wait_until_succeeds("test -S /tmp/fn/local.sock", timeout=60)
         ok("${happiest}/bin/happiest-funnel --socket /tmp/fn/local.sock init p --owner alice")
+        # The subtests give one session more than one task: no limit for the implementer (the default is 1).
+        ok("${happiest}/bin/happiest-funnel --socket /tmp/fn/local.sock --project p config set roles.implementer.tasks_per_session 0")
         bg("${happiest}/bin/happiest-funnel --socket /tmp/fn/local.sock dispatch --happier ${happierLogged} --workspaces /tmp/ws", "/tmp/fn/dispatch.log")
 
     with subtest("a task that becomes ready starts a session without the user"):

@@ -141,7 +141,7 @@ func DefaultConfig(project, owner string) Config {
 		FirstNumbers: map[string]int{TypeTask: 1, TypeQuestion: 1, TypeRelease: 1},
 		Roles: map[string]RoleConfig{
 			RoleSpec:        {MaxSessions: 1, Credential: "subscription"},
-			RoleImplementer: {MaxSessions: 1, Credential: "subscription"},
+			RoleImplementer: {MaxSessions: 1, TasksPerSession: 1, Credential: "subscription"},
 			RoleVerifier:    {MaxSessions: 1, TasksPerSession: 1, Credential: "subscription"},
 			RoleInbox:       {MaxSessions: 1, Credential: "subscription"},
 		},

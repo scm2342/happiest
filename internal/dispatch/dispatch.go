@@ -540,6 +540,10 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 	}
 
 	// The sessions: pending actions, failed starts, stops.
+	wakes := map[string]bool{} // the sessions that have a task that is ready again: no stop
+	for _, w := range v.Wake {
+		wakes[w.Session] = true
+	}
 	byID := map[string]funnel.SessionView{}
 	for _, sv := range v.Sessions {
 		byID[sv.ID] = sv
@@ -571,7 +575,7 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 			}
 		}
 		rc := v.Roles[sv.Role]
-		if s.managed && sv.Registered && len(sv.Holds) == 0 && s.actionAt.IsZero() &&
+		if s.managed && sv.Registered && len(sv.Holds) == 0 && s.actionAt.IsZero() && !wakes[sv.ID] &&
 			(sv.LimitReached || (rc.TasksPerSession > 0 && sv.Held >= rc.TasksPerSession)) {
 			s.finished = true
 			if err := d.stop(ctx, sv.ID, s); err != nil {
@@ -645,17 +649,23 @@ func (d *Dispatcher) role(ctx context.Context, v funnel.DispatchView, role strin
 	work := v.Work[role]
 	var errs []error
 
-	// 1. A task that is ready again goes to the session that had it.
+	// 1. A task that is ready again goes to the session that had it, also when the session reached
+	// tasks_per_session and the dispatcher stopped it: its own task does not count.
 	for _, w := range v.Wake {
 		sv, ok := byID[w.Session]
-		if w.Role != role || !ok || !usable(sv) || pending(sv.ID) || len(sv.Holds) > 0 {
+		if w.Role != role || !ok || sv.Role != role || sv.LimitReached || pending(sv.ID) || len(sv.Holds) > 0 {
 			continue
 		}
 		s := d.get(sv.ID, v.Project, role)
-		if err := d.send(ctx, sv.ID, s, sv.Registered, fmt.Sprintf(msgAgain, w.Task), sv.ToolCalls); err != nil {
+		if s.dead {
+			continue
+		}
+		// A session that the dispatcher stopped in this run can still be registered in the view.
+		if err := d.send(ctx, sv.ID, s, sv.Registered && !s.stopped, fmt.Sprintf(msgAgain, w.Task), sv.ToolCalls); err != nil {
 			errs = append(errs, err)
 			continue
 		}
+		s.finished = false
 		if w.InWork {
 			work--
 		}
@@ -664,10 +674,14 @@ func (d *Dispatcher) role(ctx context.Context, v funnel.DispatchView, role strin
 	// keeps its task within the grace time.
 	for _, id := range ids {
 		sv := byID[id]
-		if sv.Registered || len(sv.Holds) == 0 || !usable(sv) || pending(id) {
+		// Not usable(): a session with one task for each session is at its limit while it holds that task.
+		if sv.Registered || len(sv.Holds) == 0 || sv.Role != role || sv.LimitReached || pending(id) {
 			continue
 		}
 		s := d.get(id, v.Project, role)
+		if s.dead {
+			continue
+		}
 		if err := d.send(ctx, id, s, false, fmt.Sprintf(msgResume, sv.Holds[0]), sv.ToolCalls); err != nil {
 			errs = append(errs, err)
 		}
@@ -691,12 +705,19 @@ func (d *Dispatcher) role(ctx context.Context, v funnel.DispatchView, role strin
 
 	// 3. The sessions that can take work: the registered usable sessions, and the started sessions that did not
 	// register yet.
+	// A session that holds a task runs, also when it cannot take more (tasks_per_session); so does a session that
+	// the dispatcher woke and that did not register yet. They count for max_sessions.
 	running, canTake := 0, 0
 	for _, id := range ids {
 		sv := byID[id]
-		if sv.Registered && usable(sv) {
+		s := d.sessions[id]
+		switch {
+		case sv.Role != role || (s != nil && s.dead):
+		case sv.Registered && usable(sv):
 			running++
 			canTake++
+		case sv.Registered && len(sv.Holds) > 0, !sv.Registered && pending(id):
+			running++
 		}
 	}
 	for id, s := range d.sessions {

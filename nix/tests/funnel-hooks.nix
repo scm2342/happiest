@@ -187,6 +187,8 @@ pkgs.testers.runNixOSTest {
            "/tmp/fh/serve.log")
         machine.wait_until_succeeds("test -S /tmp/fh/local.sock", timeout=60)
         ok("happiest-funnel --socket /tmp/fh/local.sock init p --owner alice")
+        # The first subtest gives one session two tasks: no limit for the implementer (the default is 1).
+        ok("${fn} config set roles.implementer.tasks_per_session 0")
         bg("happiest-proxy --listen 127.0.0.1:7001 --socket /tmp/fh/proxy.sock --reap-interval 0 --claude-token-file /tmp/fh/token"
            " --model-upstream http://127.0.0.1:48001 --funnel-socket /tmp/fh/funnel.sock --metrics-listen 127.0.0.1:7005",
            "/tmp/fh/proxy.log")

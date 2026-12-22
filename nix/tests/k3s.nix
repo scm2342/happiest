@@ -762,6 +762,8 @@ pkgs.testers.runNixOSTest {
         fn = "${daemon} happiest-funnel --project p1"
         machine.wait_until_succeeds("${daemon} test -S /run/happiest/funnel-local.sock", timeout=120)
         machine.succeed(f"{fn} init p1")
+        # The subtest gives one session two tasks: no limit for the implementer (the default is 1).
+        machine.succeed(f"{fn} config set roles.implementer.tasks_per_session 0")
         for title in ("first", "second"):
             machine.succeed(f"{fn} create task --title {title} --role implementer --accept ok")
         machine.succeed(f"{fn} mark-ready T-0001")

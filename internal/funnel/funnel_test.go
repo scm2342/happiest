@@ -35,6 +35,11 @@ func setup(t *testing.T) *env {
 	if err := e.s.Init(e.human, "p", "scm"); err != nil {
 		t.Fatal(err)
 	}
+	// The rules of most tests are for a session with more than one task: no limit for the implementer (the default
+	// is 1).
+	if err := e.s.ConfigSet(e.human, "roles.implementer.tasks_per_session", "0"); err != nil {
+		t.Fatal(err)
+	}
 	return e
 }
 

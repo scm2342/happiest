@@ -383,3 +383,102 @@ func TestProviderLimitKeepsTheLease(t *testing.T) {
 		t.Fatal("the lease did not end 2 hours after the reset")
 	}
 }
+
+// One task for each session (the default of the implementer): a session gets no second task, but its own task comes
+// back to it after a reject and after an answer of the user.
+func TestOneTaskForEachSession(t *testing.T) {
+	if DefaultConfig("p", "o").Roles[RoleImplementer].TasksPerSession != 1 {
+		t.Fatal("the default of the implementer is not one task for each session")
+	}
+	e := setup(t)
+	e.ok(e.s.ConfigSet(e.human, "roles.implementer.tasks_per_session", "1"))
+	t1 := e.ready(TaskSpec{Title: "one", Priority: 1})
+	t2 := e.ready(TaskSpec{Title: "two", Priority: 2})
+	a, b, v := e.caller(RoleImplementer, "a"), e.caller(RoleImplementer, "b"), e.caller(RoleVerifier, "v")
+	for _, s := range []string{"a", "b", "v"} {
+		e.s.SessionRegistered(s)
+	}
+	next := func(c Caller) string {
+		t.Helper()
+		n, err := e.s.NextItem(c)
+		e.ok(err)
+		if n == nil {
+			return ""
+		}
+		return n.Task.ID
+	}
+	first := next(a)
+	if first != t1 && first != t2 {
+		t.Fatalf("a got %q", first)
+	}
+	// A blocking question parks the task: the session gets no other task.
+	_, n, err := e.s.Ask(a, AskSpec{Item: first, Text: "which?", Options: []string{"x", "y"}, Guess: "x", Blocking: true})
+	e.ok(err)
+	if n != nil || next(a) != "" {
+		t.Fatal("a session with one task for each session got a second task")
+	}
+	// The Stop hook lets the session stop.
+	if block, _, err := e.s.HookStop(a, StopInput{}); err != nil || block {
+		t.Fatalf("the Stop hook blocks a session at its limit: %v %v", block, err)
+	}
+	// The session ends (the dispatcher stops it). The answer comes: the task waits for its session, also when that
+	// session is not registered; another session gets the other task.
+	e.s.SessionGone("a")
+	qs, err := e.s.Inbox(e.human, 5)
+	e.ok(err)
+	e.ok(e.s.Answer(e.human, qs.Questions[0].ID, "x"))
+	second := next(b)
+	if second == "" || second == first {
+		t.Fatalf("b got %q; the task %s waits for the session a", second, first)
+	}
+	view, err := e.s.DispatchView(e.human)
+	e.ok(err)
+	if len(view.Wake) != 1 || view.Wake[0].Session != "a" || view.Wake[0].Task != first {
+		t.Fatalf("the dispatcher must wake a for %s: %+v", first, view.Wake)
+	}
+	e.s.SessionRegistered("a")
+	if got := next(a); got != first {
+		t.Fatalf("a got %q after the answer, want its task %s", got, first)
+	}
+	// Submit, reject: the task comes back to a again.
+	_, err = e.s.Heartbeat(a, first, "")
+	e.ok(err)
+	_, err = e.s.Submit(a, first, "happiest/"+first, "abc1234", "ok")
+	e.ok(err)
+	if got := next(v); got != first {
+		t.Fatalf("the verifier got %q", got)
+	}
+	_, err = e.s.Reject(v, first, []string{"no test"})
+	e.ok(err)
+	if got := next(b); got == first {
+		t.Fatal("b got the rejected task of a")
+	}
+	if block, reason, err := e.s.HookStop(a, StopInput{}); err != nil || !block || !strings.Contains(reason, "next_item") {
+		t.Fatalf("the Stop hook after the reject: %v %q %v", block, reason, err)
+	}
+	if got := next(a); got != first {
+		t.Fatalf("a got %q after the reject, want %s", got, first)
+	}
+	// The wake fails (the session never comes back): after the hold time another session gets the task.
+	_, err = e.s.Heartbeat(a, first, "")
+	e.ok(err)
+	_, err = e.s.Submit(a, first, "happiest/"+first, "abc1235", "ok")
+	e.ok(err)
+	e.s.SessionGone("a")
+	v2 := e.caller(RoleVerifier, "v2")
+	e.s.SessionRegistered("v2")
+	if got := next(v2); got != first {
+		t.Fatalf("the second verifier got %q", got)
+	}
+	_, err = e.s.Reject(v2, first, []string{"still no test"})
+	e.ok(err)
+	c := e.caller(RoleImplementer, "c")
+	e.s.SessionRegistered("c")
+	if got := next(c); got != "" {
+		t.Fatalf("c got %q before the hold time", got)
+	}
+	e.clk.advance(16 * time.Minute)
+	if got := next(c); got != first {
+		t.Fatalf("c got %q after the hold time, want %s", got, first)
+	}
+}

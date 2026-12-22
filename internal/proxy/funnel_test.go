@@ -41,6 +41,10 @@ func newFunnelEnv(t *testing.T) *funnelEnv {
 	if err := svc.Init(human, "p1", "u"); err != nil {
 		t.Fatal(err)
 	}
+	// These tests give a session more than one task: no limit for the implementer (the default is 1).
+	if err := svc.ConfigSet(human, "roles.implementer.tasks_per_session", "0"); err != nil {
+		t.Fatal(err)
+	}
 	fs := &funnelsrv.Server{Svc: svc, Log: quiet()}
 	fsock := filepath.Join(dir, "funnel.sock")
 	l, err := net.Listen("unix", fsock)

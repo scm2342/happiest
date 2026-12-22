@@ -121,6 +121,9 @@ func setup(t *testing.T) *env {
 		h: &fakeHappier{}, human: funnel.Caller{User: "scm", Session: "terminal", Role: funnel.RoleHuman, Project: "p"}}
 	e.svc = funnel.New(e.dir, e.clk)
 	e.ok(e.svc.Init(e.human, "p", "scm"))
+	// The rules of most tests are for a session with more than one task: no limit for the implementer (the default
+	// is 1).
+	e.ok(e.svc.ConfigSet(e.human, "roles.implementer.tasks_per_session", "0"))
 	e.newDispatcher()
 	return e
 }
@@ -375,8 +378,11 @@ func TestRestartOfServiceAndDispatcher(t *testing.T) {
 	e.svc = funnel.New(e.dir, e.clk)
 	e.ok(e.svc.SyncAll(nil))
 	e.newDispatcher()
-	// The session that held t1 is stopped and woken; the second task gets a new session.
-	want(t, e.tick(), "stop S", "send S Continue with your task "+t1, "create happiest/implementer new1")
+	// The session that held t1 is stopped and woken. It counts for max_sessions (1): no new session for the second
+	// task.
+	want(t, e.tick(), "stop S", "send S Continue with your task "+t1)
+	e.ok(e.svc.ConfigSet(e.human, "roles.implementer.max_sessions", "2"))
+	want(t, e.tick(), "create happiest/implementer new1")
 }
 
 func TestSessionLimitStopsTheSession(t *testing.T) {
@@ -769,4 +775,47 @@ func TestProviderLimitResumesTheSessions(t *testing.T) {
 		t.Fatalf("the limit after a request that passed: %v", v.ModelLimitUntil)
 	}
 	want(t, e.tick())
+}
+
+// One task for each session: the dispatcher stops the session of an implementer after its task, starts a new session
+// for the next task, and wakes the stopped session when its own task comes back.
+func TestOneTaskForEachSessionOfAnImplementer(t *testing.T) {
+	e := setup(t)
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": funnel.PushOff})
+	e.ok(e.svc.ConfigSet(e.human, "roles.implementer.tasks_per_session", "1"))
+	t1 := e.ready("one", funnel.RoleImplementer)
+	want(t, e.tick(), "create happiest/implementer new1")
+	a := e.session("new1", funnel.RoleImplementer)
+	if got := e.claim(a); got != t1 {
+		t.Fatalf("claimed %s", got)
+	}
+	t2 := e.ready("two", funnel.RoleImplementer)
+	want(t, e.tick()) // max_sessions 1: the second task waits
+	e.op(a, funnel.OpSubmit, map[string]any{"task": t1, "branch": "happiest/" + t1, "commit": "abc1234", "tests": "ok"})
+	// The session did its task: stop. A new session for the second task, and a verifier for the first.
+	want(t, e.tick(), "stop new1", "create happiest/implementer new2", "create happiest/verifier new3")
+	e.svc.SessionGone("new1")
+	b := e.session("new2", funnel.RoleImplementer)
+	if got := e.claim(b); got != t2 {
+		t.Fatalf("the second session claimed %s", got)
+	}
+	v := e.session("new3", funnel.RoleVerifier)
+	if n := e.op(v, funnel.OpNextItem, nil).(funnel.Next); n.Next == nil || n.Next.Task.ID != t1 {
+		t.Fatalf("the verifier got %+v", n.Next)
+	}
+	e.op(v, funnel.OpReject, map[string]any{"task": t1, "findings": []string{"no test"}})
+	// The reject: the task goes back to the session that did it. The dispatcher wakes that stopped session; it
+	// starts no new one.
+	got := e.tick()
+	want(t, got, "stop new3", "send new1 Your task "+t1+" of the work funnel is ready again")
+	e.svc.SessionGone("new3")
+	e.svc.SessionRegistered("new1")
+	if n := e.op(a, funnel.OpNextItem, nil).(funnel.Next); n.Next == nil || n.Next.Task.ID != t1 {
+		t.Fatalf("the woken session got %+v", n.Next)
+	}
+	e.op(a, funnel.OpHeartbeat, map[string]any{"task": t1})
+	// While it works on its task again, the dispatcher does not stop it.
+	want(t, e.tick())
+	e.op(a, funnel.OpSubmit, map[string]any{"task": t1, "branch": "happiest/" + t1, "commit": "abc1235", "tests": "ok"})
+	want(t, e.tick(), "stop new1", "create happiest/verifier new4")
 }

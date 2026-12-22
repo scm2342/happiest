@@ -36,7 +36,13 @@ func (t *tx) releaseAllows(task *Task) bool {
 // held says if a ready task is kept for the session that had it before (default 15 minutes). sess is the session
 // that asks.
 func (t *tx) held(task *Task, sess string) bool {
-	if task.LastSession == "" || task.LastSession == sess || !t.s.registered[task.LastSession] {
+	if task.LastSession == "" || task.LastSession == sess {
+		return false
+	}
+	// A session that is not registered went away, and the task does not wait for it. With tasks_per_session the
+	// dispatcher stops a session after its task and wakes it for this task: then the task waits also (if the wake
+	// fails, for the hold time).
+	if !t.s.registered[task.LastSession] && t.cfg().Roles[task.Role].TasksPerSession == 0 {
 		return false
 	}
 	return t.now.Sub(task.ReadyAt) < t.cfg().duration(t.cfg().Leases.Hold)
@@ -121,12 +127,13 @@ func (t *tx) sorted(tasks []*Task) []*Task {
 //  3. a ready task of the role, by the order of the releases, the priority, then the oldest first.
 func (t *tx) pick() *Task {
 	role, sess := t.c.Role, t.c.Session
-	if limit := t.cfg().Roles[role].TasksPerSession; limit > 0 && t.countHeld(sess) >= limit {
-		return nil
-	}
+	// A session at tasks_per_session gets no new task. A task that it had before does not count: it comes back to
+	// the session that knows it (after a reject, or after an answer of the user).
+	limit := t.cfg().Roles[role].TasksPerSession
+	atLimit := limit > 0 && t.countHeld(sess) >= limit
 	groups := make([][]*Task, groupNone)
 	for _, task := range t.st.tasks {
-		if g := t.candidate(task, role, sess); g != groupNone {
+		if g := t.candidate(task, role, sess); g != groupNone && (!atLimit || g == groupHad) {
 			groups[g] = append(groups[g], task)
 		}
 	}

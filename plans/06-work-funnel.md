@@ -410,7 +410,7 @@ Limits:
 - A project can set a severity. `next_item` then gives each finding of this severity or higher before all other
   tasks of the same release.
 - A ready task that a registered session had before is kept for this session for 15 minutes.
-- A session that reached `tasks_per_session` gets no task.
+- A session that reached `tasks_per_session` gets no new task. It gets a ready task that it had before.
 
 ### Questions
 
@@ -549,8 +549,17 @@ The design:
 - **Loop guard.** The service counts the blocks of a session without another call between them. After 3 it lets
   the session stop.
 - **Tasks for each session.** A role has the option `tasks_per_session`. The context of a session grows with each
-  task. Default: 1 for `verifier`, because a verifier must start without the context of other work; no limit for
-  the other roles. The dispatcher starts the next session.
+  task. Default: 1 for `verifier`, because a verifier must start without the context of other work. Default: 1 for
+  `implementer` also (the user, 2026-12-22: a new context for each task; before, there was no limit, and one session
+  did tasks for 4 hours). No limit for `spec`. The dispatcher starts the next session.
+  - **Its own task does not count.** A task that comes back (after a reject, or after an answer of the user) goes
+    to the session that had it, also when that session is at its limit. Thus a task has one session, with the
+    context of the work. The dispatcher stops the session when it holds no task, and wakes it for its task
+    (`happier session send` after the stop; Happier loads the session again).
+  - A task that comes back waits for its session for the hold time (15 minutes), also when that session is not
+    registered. If the wake fails, another session gets the task after that time.
+  - A project that existed before this change keeps its value. Set it with
+    `happiest-funnel config set roles.implementer.tasks_per_session 1`.
 - **Sub-agents** (spike F0-1). The review skills of Magrathea start 5 sub-agents in one turn (07). The adapter keeps
   the Agent tool. A sub-agent runs in the background; the main turn continues at once. The Stop hook fires only for
   the main agent, with the running sub-agents in `background_tasks`; a sub-agent gets `SubagentStop`. A block of the
@@ -596,7 +605,8 @@ sessions through Happier, not harness processes. Spike F0-3 passed in a VM on 20
   label: Happier permits two sessions with the same tag, and then refuses `send` to the tag.
 - **The start rule.** For each role: while the role has more work than sessions that can take it, the dispatcher
   starts a session, up to `max_sessions` of the role (default: 1). A session that reached `tasks_per_session` does
-  not count.
+  not count when it holds no task. A session that holds a task counts, also at its limit (2026-12-22; before, a
+  role with one task for each session got a new session for each ready task, without a limit).
 - **Messages.** It sends a message to a session when a task that this session had is ready again, and after a
   rollout of the daemon pod. A session whose turn ended gets the message at once.
 - **A session whose backend ended** (the session pod ended; a rollout). Happier does not notice this: the session

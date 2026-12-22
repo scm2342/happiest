@@ -271,6 +271,10 @@ the target branch. A task can name more checks.
 3. **Let it run.** The dispatcher starts the sessions of the roles `implementer` and `verifier` itself. You see them
    in the app and can read or stop each of them. They run without permission requests: the sandbox and the tools of
    the role are their limits.
+   Each task gets its own session, with a new context. When a task comes back (the verifier rejects it, or you
+   answer its question), the session that did it continues. `roles.<role>.max_sessions` is the number of sessions
+   of a role that work at the same time (default 1). A project from before 2026-12-22 needs
+   `happiest-funnel config set roles.implementer.tasks_per_session 1` for this.
 4. **Answer.** Your phone tells you about a new question that blocks a task. Ask your `inbox` session "what is open?",
    or use the terminal:
 
