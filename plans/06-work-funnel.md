@@ -268,6 +268,25 @@ Step F3 (04) built the dispatcher. The values below are the defaults of the agen
   session socket). A daily limit stops each start, wake and message of all roles until 00:00 UTC; the dispatcher
   sends one notification. A session that reached its own limit gets no more work; the dispatcher stops it when it
   holds no task and the dispatcher started it.
+- **The usage limit of the provider** (built 2026-12-22: the sessions stopped at the limit of the subscription and
+  did not continue). The limits above are limits of happiest. The provider has its own: it answers 429 to a model
+  request.
+  - The proxy passes the answer to the session, and it tells the service the reason `limit_upstream`, the session
+    and the reset time. The reset time is the header `anthropic-ratelimit-unified-reset` (seconds since 1970), else
+    `Retry-After`, else 15 minutes from now. The proxy writes the limit headers of the answer into its log.
+  - The service stops each start, wake and message of all roles until the reset time, as for the daily limit. The
+    session that was refused is marked (`limit_wait`). Its lease does not end for "no call" before the reset time
+    plus the idle time: the session keeps its task while it waits.
+  - After the reset time the dispatcher sends each marked session that holds a task one message: continue with
+    your task. The turn of such a session ended with the refusal, and no other rule starts a new turn for a
+    registered session that holds a task.
+  - A model request of the session that passes, or a call of a tool of the funnel, removes the mark. A request that
+    passes also ends the stop of the roles: the limit is over, also before the reset time.
+  - If the provider refuses the session again, the stop starts again with the new reset time.
+  - The dispatcher sends one notification when the reset time is 5 minutes or more away, and not more than one in
+    an hour.
+  - The header name is the one that Claude Code 2.1 reads for its message "limit reached". Not tested: a real
+    refusal of the provider. If the header is not there, the fallback of 15 minutes operates.
 - **The end of a session.** A session that the dispatcher started, that reached `tasks_per_session` and that holds
   no task, gets `stop`. This frees its pod. The dispatcher never stops a session of the user that runs.
 - **The Happier CLI** runs with a timeout of 2 minutes for each command.

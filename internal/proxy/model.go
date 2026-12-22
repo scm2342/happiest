@@ -7,6 +7,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,6 +54,76 @@ type Model struct {
 	perSession map[string]int
 	day        string
 	today      int
+	// refused has the session keys whose last model request the provider refused with 429 (the usage limit).
+	refused map[string]bool
+}
+
+// The reasons of OnLimit for a refusal of the provider (not a limit of happiest).
+const (
+	// LimitUpstream: the provider answered 429 to a model request. until is the reset time that the provider gave.
+	LimitUpstream = "limit_upstream"
+	// LimitCleared: a model request of a session that was refused before passed.
+	LimitCleared = "limit_cleared"
+	// upstreamRetry is the time to the next try when the provider gave no reset time.
+	upstreamRetry = 15 * time.Minute
+)
+
+// upstreamReset reads the time when the provider takes requests again from the headers of a 429 answer: the reset
+// time of the usage limit (seconds since 1970), else Retry-After (seconds), else now + upstreamRetry. The result is
+// between 30 s and 8 days from now.
+func upstreamReset(h http.Header, now time.Time) time.Time {
+	until := now.Add(upstreamRetry)
+	if n, err := strconv.ParseInt(strings.TrimSpace(h.Get("Anthropic-Ratelimit-Unified-Reset")), 10, 64); err == nil && n > 0 {
+		until = time.Unix(n, 0)
+	} else if n, err := strconv.ParseFloat(strings.TrimSpace(h.Get("Retry-After")), 64); err == nil && n >= 0 {
+		until = now.Add(time.Duration(n * float64(time.Second)))
+	}
+	if lo := now.Add(30 * time.Second); until.Before(lo) {
+		until = lo
+	}
+	if hi := now.Add(8 * 24 * time.Hour); until.After(hi) {
+		until = hi
+	}
+	return until.UTC()
+}
+
+// upstreamAnswer looks at the status of a model request of a session: a 429 is a refusal of the provider, and a
+// success after a refusal ends it. It tells OnLimit.
+func (m *Model) upstreamAnswer(entry *Entry, resp *http.Response) {
+	now := time.Now().UTC()
+	if m.Now != nil {
+		now = m.Now().UTC()
+	}
+	switch {
+	case resp.StatusCode == http.StatusTooManyRequests:
+		until := upstreamReset(resp.Header, now)
+		var limits []string
+		for k, v := range resp.Header {
+			if lk := strings.ToLower(k); strings.HasPrefix(lk, "anthropic-ratelimit-") || lk == "retry-after" {
+				limits = append(limits, lk+"="+strings.Join(v, ","))
+			}
+		}
+		slices.Sort(limits)
+		m.Log.Warn("model: the provider refused the request (429)", "pod", entry.Pod, "until", until.Format(time.RFC3339),
+			"headers", strings.Join(limits, " "))
+		m.mu.Lock()
+		if m.refused == nil {
+			m.refused = map[string]bool{}
+		}
+		m.refused[entry.Key] = true
+		m.mu.Unlock()
+		if m.OnLimit != nil {
+			m.OnLimit(LimitUpstream, entry, until)
+		}
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		m.mu.Lock()
+		was := m.refused[entry.Key]
+		delete(m.refused, entry.Key)
+		m.mu.Unlock()
+		if was && m.OnLimit != nil {
+			m.OnLimit(LimitCleared, entry, time.Time{})
+		}
+	}
 }
 
 // Limits are budgets of model requests (POST /v1/messages). They count since the start of the proxy (each session)
@@ -224,6 +295,9 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ModifyResponse: func(resp *http.Response) error {
 			m.Log.Info("model", "pod", entry.Pod, "path", path, "status", resp.StatusCode, "ms", time.Since(start).Milliseconds())
 			m.Metrics.Inc("happiest_model_requests_total", "result", strconv.Itoa(resp.StatusCode))
+			if path == LimitPath {
+				m.upstreamAnswer(entry, resp)
+			}
 			return nil
 		},
 		FlushInterval: -1, // streaming responses (SSE)

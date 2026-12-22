@@ -7,7 +7,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -266,5 +269,100 @@ func TestModelHello(t *testing.T) {
 	case s := <-got:
 		t.Fatalf("/api/hello reached the upstream: %+v", s)
 	default:
+	}
+}
+
+// The usage limit of the provider: a 429 answer goes to the session as it is, and OnLimit gets the reset time. A
+// request that passes after it ends the limit for that session.
+func TestModelProviderLimit(t *testing.T) {
+	now := time.Date(2026, 12, 22, 14, 0, 0, 0, time.UTC)
+	reset := now.Add(3 * time.Hour)
+	var mode atomic.Value
+	mode.Store("reset")
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch mode.Load() {
+		case "reset":
+			w.Header().Set("anthropic-ratelimit-unified-status", "rejected")
+			w.Header().Set("anthropic-ratelimit-unified-reset", strconv.FormatInt(reset.Unix(), 10))
+			w.Header().Set("retry-after", "10800")
+		case "retry-after":
+			w.Header().Set("retry-after", "600")
+		case "plain":
+		default:
+			_, _ = io.WriteString(w, "{}")
+			return
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"limit"}}`)
+	}))
+	defer upstream.Close()
+	reg, sock := startRegistry(t)
+	a, err := Register(sock, Registration{Key: "ka", Pod: "pa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := Register(sock, Registration{Key: "kb", Pod: "pb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	u, _ := url.Parse(upstream.URL)
+	type call struct {
+		reason, key string
+		until       time.Time
+	}
+	var mu sync.Mutex
+	var calls []call
+	m := &Model{Registry: reg, Upstream: u, Paths: DefaultModelPaths, Log: quiet(), Now: func() time.Time { return now },
+		OnLimit: func(reason string, e *Entry, until time.Time) {
+			mu.Lock()
+			defer mu.Unlock()
+			calls = append(calls, call{reason, e.Key, until})
+		}}
+	m.SetClaudeToken("tok")
+	front := httptest.NewServer(Handler(reg, m, quiet()))
+	defer front.Close()
+	msg := front.URL + "/model/v1/messages"
+	take := func() []call {
+		mu.Lock()
+		defer mu.Unlock()
+		c := calls
+		calls = nil
+		return c
+	}
+
+	code, body := post(t, msg, a.Token, nil)
+	if code != http.StatusTooManyRequests || !strings.Contains(body, "rate_limit_error") {
+		t.Fatalf("the session does not get the answer of the provider: %d %s", code, body)
+	}
+	if c := take(); len(c) != 1 || c[0].reason != LimitUpstream || c[0].key != "ka" || !c[0].until.Equal(reset) {
+		t.Fatalf("the reset time of the provider: %+v", c)
+	}
+	mode.Store("retry-after")
+	post(t, msg, a.Token, nil)
+	if c := take(); len(c) != 1 || !c[0].until.Equal(now.Add(10*time.Minute)) {
+		t.Fatalf("Retry-After: %+v", c)
+	}
+	mode.Store("plain")
+	post(t, msg, a.Token, nil)
+	if c := take(); len(c) != 1 || !c[0].until.Equal(now.Add(upstreamRetry)) {
+		t.Fatalf("no time from the provider: %+v", c)
+	}
+	// Another path (count_tokens) does not count.
+	post(t, front.URL+"/model/v1/messages/count_tokens", a.Token, nil)
+	if c := take(); len(c) != 0 {
+		t.Fatalf("count_tokens: %+v", c)
+	}
+	// A request passes: only the session that was refused gets "cleared", one time.
+	mode.Store("ok")
+	post(t, msg, b.Token, nil)
+	if c := take(); len(c) != 0 {
+		t.Fatalf("a session that was not refused: %+v", c)
+	}
+	post(t, msg, a.Token, nil)
+	post(t, msg, a.Token, nil)
+	if c := take(); len(c) != 1 || c[0].reason != LimitCleared || c[0].key != "ka" {
+		t.Fatalf("after the limit: %+v", c)
 	}
 }

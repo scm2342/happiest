@@ -87,7 +87,10 @@ type Service struct {
 	lastSeen   map[string]time.Time
 	// idleAt: the time of the last Stop hook of a session of the role inbox, when nothing came after it (no prompt,
 	// no tool call, no start). The dispatcher sends new questions only to such a session.
-	idleAt    map[string]time.Time
+	idleAt map[string]time.Time
+	// limitWait: the provider refused a model request of the session (the usage limit), and no request or call of
+	// the session passed after it. The dispatcher sends such a session a message when the limit is over.
+	limitWait map[string]bool
 	delivered map[string]map[string]bool
 	// blocks counts the Stop blocks of a session since its last other call (the loop guard).
 	blocks map[string]int
@@ -120,7 +123,7 @@ func New(stateDir string, clock Clock) *Service {
 	}
 	return &Service{stateDir: stateDir, clock: clock, projects: map[string]*store{}, started: clock.Now(),
 		registered: map[string]bool{}, goneAt: map[string]time.Time{}, lastSeen: map[string]time.Time{},
-		idleAt:    map[string]time.Time{},
+		idleAt: map[string]time.Time{}, limitWait: map[string]bool{},
 		delivered: map[string]map[string]bool{}, blocks: map[string]int{}, info: map[string]SessionInfo{},
 		toolCalls: map[string]int{}, limitSessions: map[string]bool{}, changed: make(chan struct{}),
 		tickets: map[string]ticket{}}
@@ -219,6 +222,7 @@ func (s *Service) do(c Caller, op string, fn func(t *tx) error) error {
 		s.signOfLife(c.Session)
 		delete(s.blocks, c.Session)
 		delete(s.idleAt, c.Session)
+		delete(s.limitWait, c.Session)
 		if c.Role != RoleHuman && op != OpSweep {
 			s.toolCalls[c.Session]++
 		}
@@ -391,7 +395,12 @@ func (s *Service) leaseOver(cfg Config, l *Lease, now time.Time) (bool, string) 
 	if g, ok := s.goneAt[l.Session]; ok && now.Sub(g) >= cfg.duration(cfg.Leases.Grace) {
 		return true, "the session went away"
 	}
-	if now.Sub(s.seen(l.Session, l)) >= cfg.duration(cfg.Leases.Idle) {
+	// A session that waits for the end of a limit of the provider makes no call: its idle time starts at that end.
+	seen := s.seen(l.Session, l)
+	if s.limitWait[l.Session] && s.limitUntil.After(seen) {
+		seen = s.limitUntil
+	}
+	if now.Sub(seen) >= cfg.duration(cfg.Leases.Idle) {
 		return true, "the session made no call"
 	}
 	return false, ""

@@ -67,6 +67,9 @@ const (
 	// time and the first of the questions is known for this time. Thus some questions in sequence give one message,
 	// and a user who types the next prompt is not interrupted at once.
 	PushSettle = 20 * time.Second
+	// LimitNotifyMin: a refusal of the provider gives a notification when its reset time is this far away. A shorter
+	// one is a rate limit of some seconds.
+	LimitNotifyMin = 5 * time.Minute
 	// IdleSettle: the dispatcher tells the user that no work runs when this was so for this time. The time between
 	// two tasks is shorter.
 	IdleSettle = time.Minute
@@ -79,8 +82,10 @@ const (
 const (
 	msgStart = "You are a session of the work funnel of happiest with the role %s. Call the tool next_item of the " +
 		"MCP server funnel and follow its answer and your brief."
-	msgReady  = "A task of the work funnel is ready for your role. Call the tool next_item."
-	msgAgain  = "Your task %s of the work funnel is ready again. Call the tool next_item."
+	msgReady     = "A task of the work funnel is ready for your role. Call the tool next_item."
+	msgAgain     = "Your task %s of the work funnel is ready again. Call the tool next_item."
+	msgLimitOver = "The usage limit of the model provider is over. Continue with your task %s of the work funnel: " +
+		"call heartbeat for it, then continue the work."
 	msgResume = "Continue with your task %s of the work funnel: call heartbeat for it, then continue the work."
 )
 
@@ -145,6 +150,8 @@ type Dispatcher struct {
 	failures  map[key]int
 	paused    map[key]time.Time
 	limitSent time.Time
+	// upstreamSent is the time of the last notification about the usage limit of the provider.
+	upstreamSent time.Time
 	// pushSeen is the time when the dispatcher first saw questions of a project that no session got.
 	pushSeen map[string]time.Time
 	activity map[string]*activity
@@ -586,8 +593,18 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 	if now.Before(v.ModelLimitUntil) {
 		if !d.limitSent.Equal(v.ModelLimitUntil) {
 			d.limitSent = v.ModelLimitUntil
-			d.notify(ctx, "happiest: the daily limit of model requests is reached",
-				"The dispatcher starts and wakes no session until "+v.ModelLimitUntil.Format(time.RFC3339)+".")
+			until := v.ModelLimitUntil.Format(time.RFC3339)
+			switch {
+			case v.ModelLimitReason != funnel.LimitUpstream:
+				d.notify(ctx, "happiest: the daily limit of model requests is reached",
+					"The dispatcher starts and wakes no session until "+until+".")
+			case v.ModelLimitUntil.Sub(now) >= LimitNotifyMin && now.Sub(d.upstreamSent) >= time.Hour:
+				// One notification in an hour: without a reset time of the provider the limit is a guess that
+				// repeats.
+				d.upstreamSent = now
+				d.notify(ctx, "happiest: the usage limit of the model provider is reached",
+					"The sessions wait. The dispatcher continues them at "+until+".")
+			}
 		}
 		return errors.Join(errs...)
 	}
@@ -652,6 +669,22 @@ func (d *Dispatcher) role(ctx context.Context, v funnel.DispatchView, role strin
 		}
 		s := d.get(id, v.Project, role)
 		if err := d.send(ctx, id, s, false, fmt.Sprintf(msgResume, sv.Holds[0]), sv.ToolCalls); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	// 2b. A session that holds a task and that the provider refused (the usage limit): the limit is over, so the
+	// session continues. Its turn ended with the refusal, and nothing else starts a new turn.
+	for _, id := range ids {
+		sv := byID[id]
+		if !sv.Registered || !sv.LimitWait || len(sv.Holds) == 0 || sv.Role != role || sv.LimitReached || pending(id) {
+			continue
+		}
+		s := d.get(id, v.Project, role)
+		if s.dead || s.finished {
+			continue
+		}
+		if err := d.send(ctx, id, s, true, fmt.Sprintf(msgLimitOver, sv.Holds[0]), sv.ToolCalls); err != nil {
 			errs = append(errs, err)
 		}
 	}

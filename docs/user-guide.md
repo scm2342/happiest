@@ -430,7 +430,9 @@ Check in this order:
 4. A notification "a role stopped": the dispatcher could not start a session two times (often: the Claude token is
    missing or old). It tries again after one hour. Check step 4 and step 7 of this guide.
 5. A limit of model requests for the day: the work goes on after 00:00 UTC.
-6. If all this is fine: tell the admin, who can read the log of the dispatcher.
+6. The usage limit of your Claude subscription: you get a notification with the time when the limit resets. The
+   sessions keep their tasks, and happiest continues them by itself at that time.
+7. If all this is fine: tell the admin, who can read the log of the dispatcher.
 
 ### "A task comes back again and again"
 

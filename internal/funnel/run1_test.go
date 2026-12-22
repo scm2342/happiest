@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The faults of the first run with a real model (2026-12-22).
@@ -354,5 +355,31 @@ func TestActivity(t *testing.T) {
 	e.ok(err)
 	if a := act(); a.Busy() || len(a.Blocking) != 1 || a.Open != 2 {
 		t.Fatalf("a parked task: %+v", a)
+	}
+}
+
+// A session that waits for the end of a limit of the provider keeps its lease: the idle time starts at the reset.
+func TestProviderLimitKeepsTheLease(t *testing.T) {
+	e := setup(t)
+	id := e.ready(TaskSpec{Title: "one"})
+	c := e.caller(RoleImplementer, "i1")
+	_, err := e.s.NextItem(c)
+	e.ok(err)
+	holds := func() bool {
+		t.Helper()
+		e.ok(e.s.Sweep(e.human))
+		v, err := e.s.GetItem(e.human, id)
+		e.ok(err)
+		return v.(Task).Lease != nil
+	}
+	reset := e.clk.Now().Add(4 * time.Hour)
+	e.s.SetModelLimit(LimitUpstream, "i1", reset)
+	e.clk.advance(5 * time.Hour)
+	if !holds() {
+		t.Fatal("the lease ended while the session waited for the limit (idle time 2 hours)")
+	}
+	e.clk.advance(time.Hour + time.Minute)
+	if holds() {
+		t.Fatal("the lease did not end 2 hours after the reset")
 	}
 }

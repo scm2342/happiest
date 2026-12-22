@@ -59,6 +59,8 @@ type SessionView struct {
 	// IdleSince: the last turn of a session of the role inbox ended then, and nothing came after it. Zero: a turn
 	// runs, or the service does not know (after its restart, until the next turn ends).
 	IdleSince time.Time `json:"idle_since,omitzero"`
+	// LimitWait: the provider refused a model request of the session, and nothing of the session passed after it.
+	LimitWait bool `json:"limit_wait,omitempty"`
 	// LimitReached: happiest-proxy refused a model request of this session (the limit of each session).
 	LimitReached bool `json:"limit_reached,omitempty"`
 }
@@ -157,6 +159,12 @@ func (s *Service) WaitChange(ctx context.Context, since uint64) uint64 {
 	}
 }
 
+// The reasons of SetModelLimit for the provider (happiest-proxy, LimitUpstream and LimitCleared there).
+const (
+	LimitUpstream = "limit_upstream"
+	LimitCleared  = "limit_cleared"
+)
+
 // SetModelLimit records a refusal of happiest-proxy because of a limit of the model requests: limit_day stops all
 // roles until until; limit_session marks the session.
 func (s *Service) SetModelLimit(reason, session string, until time.Time) {
@@ -170,6 +178,21 @@ func (s *Service) SetModelLimit(reason, session string, until time.Time) {
 	case "limit_session":
 		if session != "" {
 			s.limitSessions[session] = true
+		}
+	case LimitUpstream:
+		// The provider refused a request (the usage limit of the subscription): all roles stop until the reset time.
+		// The last answer of the provider counts, also when it is earlier.
+		if s.limitReason != "limit_day" || !s.now().Before(s.limitUntil) {
+			s.limitUntil, s.limitReason = until, reason
+		}
+		if session != "" {
+			s.limitWait[session] = true
+		}
+	case LimitCleared:
+		// A request passed: the limit of the provider is over, also before the reset time that it gave.
+		delete(s.limitWait, session)
+		if s.limitReason == LimitUpstream {
+			s.limitUntil, s.limitReason = time.Time{}, ""
 		}
 	default:
 		return
@@ -220,7 +243,7 @@ func (s *Service) DispatchView(c Caller) (DispatchView, error) {
 		if !ok {
 			sv = &SessionView{ID: id, Role: role, Registered: s.registered[id], GoneAt: s.goneAt[id],
 				LastSeen: s.lastSeen[id], ToolCalls: s.toolCalls[id], Held: t.countHeld(id),
-				LimitReached: s.limitSessions[id], IdleSince: s.idleAt[id]}
+				LimitReached: s.limitSessions[id], IdleSince: s.idleAt[id], LimitWait: s.limitWait[id]}
 			sessions[id] = sv
 		}
 		if sv.Role == "" {

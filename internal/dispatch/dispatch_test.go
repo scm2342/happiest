@@ -711,3 +711,62 @@ func TestTaskDoneAndQuestionModes(t *testing.T) {
 	e.clk.advance(time.Minute)
 	want(t, e.tick())
 }
+
+// The usage limit of the provider (the subscription): the sessions keep their tasks, the dispatcher starts nothing,
+// and at the reset time it tells each session that was refused to continue.
+func TestProviderLimitResumesTheSessions(t *testing.T) {
+	e := setup(t)
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": funnel.PushOff})
+	e.ok(e.svc.ConfigSet(e.human, "roles.implementer.max_sessions", "2"))
+	a := e.session("A", funnel.RoleImplementer)
+	b := e.session("B", funnel.RoleImplementer)
+	t1 := e.ready("one", funnel.RoleImplementer)
+	t2 := e.ready("two", funnel.RoleImplementer)
+	e.tick()
+	e.h.take()
+	if got := e.claim(a); got != t1 {
+		t.Fatalf("A claimed %s", got)
+	}
+	if got := e.claim(b); got != t2 {
+		t.Fatalf("B claimed %s", got)
+	}
+	e.ready("three", funnel.RoleImplementer)
+	want(t, e.tick())
+	// The provider refuses a request of A; the reset is in 3 hours (more than the idle time of a lease, 2 hours).
+	reset := e.clk.Now().Add(3 * time.Hour)
+	e.svc.SetModelLimit(funnel.LimitUpstream, "A", reset)
+	want(t, e.tick(), "notify happiest: the usage limit of the model provider is reached")
+	e.svc.SetModelLimit(funnel.LimitUpstream, "B", reset)
+	want(t, e.tick())
+	// B works again before the reset (a call of a tool).
+	e.clk.advance(time.Hour)
+	e.op(b, funnel.OpHeartbeat, map[string]any{"task": t2})
+	e.clk.advance(90 * time.Minute)
+	e.op(b, funnel.OpHeartbeat, map[string]any{"task": t2})
+	e.clk.advance(30*time.Minute - time.Second)
+	want(t, e.tick())
+	// The reset: A holds its task and gets the message. B gets none.
+	e.clk.advance(time.Second)
+	want(t, e.tick(), "send A The usage limit of the model provider is over. Continue with your task "+t1)
+	want(t, e.tick())
+	v, err := e.svc.DispatchView(e.human)
+	e.ok(err)
+	for _, sv := range v.Sessions {
+		if sv.ID == "A" && (len(sv.Holds) != 1 || !sv.LimitWait) {
+			t.Fatalf("A after the reset: %+v", sv)
+		}
+	}
+	// A continues: no more message.
+	e.op(a, funnel.OpHeartbeat, map[string]any{"task": t1})
+	e.clk.advance(10 * time.Minute)
+	want(t, e.tick())
+
+	// A request that passes ends the limit before its reset time.
+	e.svc.SetModelLimit(funnel.LimitUpstream, "A", e.clk.Now().Add(4*time.Hour))
+	want(t, e.tick(), "notify happiest: the usage limit of the model provider is reached")
+	e.svc.SetModelLimit(funnel.LimitCleared, "A", time.Time{})
+	if v, _ := e.svc.DispatchView(e.human); !v.ModelLimitUntil.IsZero() {
+		t.Fatalf("the limit after a request that passed: %v", v.ModelLimitUntil)
+	}
+	want(t, e.tick())
+}
