@@ -280,7 +280,8 @@ func TestSetPush(t *testing.T) {
 	in := e.caller(RoleInbox, "in1")
 	v, err := e.s.Dispatch(in, OpSetPush, json.RawMessage(`{}`))
 	e.ok(err)
-	def := map[string]string{PushIdle: PushBoth, PushQuestions: PushSession, PushBlocking: PushNotify, PushTaskDone: PushOff}
+	def := map[string]string{PushIdle: PushBoth, PushQuestions: PushSession, PushBlocking: PushNotify, PushTaskDone: PushOff,
+		PushBudget: PushNotify}
 	if p := v.(Pushes).Push; len(p) != len(def) {
 		t.Fatalf("the defaults: %v", p)
 	} else {

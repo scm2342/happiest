@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/scm2342/happiest/internal/funnel"
 	"github.com/scm2342/happiest/internal/workspace"
 )
 
@@ -158,9 +159,9 @@ func (r *Registry) checkCall(ctx context.Context, e *Entry, allowed map[string]b
 	}
 	switch spec.class {
 	case classRead:
-		return false, r.checkTarget(ctx, e, args["sessionId"], false)
+		return false, r.checkTarget(ctx, e, args["sessionId"], false, true)
 	case classControl:
-		return false, r.checkTarget(ctx, e, args["sessionId"], spec.notOwn)
+		return false, r.checkTarget(ctx, e, args["sessionId"], spec.notOwn, false)
 	case classSpawn:
 		return r.checkSpawn(ctx, e, name, args)
 	}
@@ -170,7 +171,10 @@ func (r *Registry) checkCall(ctx context.Context, e *Entry, allowed map[string]b
 // checkTarget checks the session that a tool names. Empty is the own session (Happier then uses the session of the
 // MCP server). Another session must not have a role of the work funnel now (the registry) or before (the service);
 // a prefix of such a session is refused too.
-func (r *Registry) checkTarget(ctx context.Context, e *Entry, v any, notOwn bool) string {
+//
+// One exception, only for a tool that reads (read): a session of the role inbox reads the sessions that have or
+// had a role in its own project, and no other session.
+func (r *Registry) checkTarget(ctx context.Context, e *Entry, v any, notOwn, read bool) string {
 	if v == nil {
 		v = ""
 	}
@@ -185,7 +189,11 @@ func (r *Registry) checkTarget(ctx context.Context, e *Entry, v any, notOwn bool
 		}
 		return ""
 	}
-	if role := r.roleOfTarget(id); role != "" {
+	inbox := read && e != nil && e.Role == funnel.RoleInbox && e.Project != ""
+	if role, project := r.roleOfTarget(id); role != "" {
+		if inbox && project == e.Project {
+			return ""
+		}
 		return fmt.Sprintf("its target is a session with the role %s of the work funnel", role)
 	}
 	if r.SessionRole != nil {
@@ -194,22 +202,30 @@ func (r *Registry) checkTarget(ctx context.Context, e *Entry, v any, notOwn bool
 			return "the work funnel did not say whether the target had a role: " + err.Error()
 		}
 		if role != "" {
+			if inbox && r.SessionProject != nil {
+				if project, err := r.SessionProject(ctx, id); err == nil && project == e.Project {
+					return ""
+				}
+			}
 			return fmt.Sprintf("its target is a session that had the role %s of the work funnel", role)
 		}
+	}
+	if inbox {
+		return "its target is not a session of the project " + e.Project + " (the tool sessions of the work funnel lists them)"
 	}
 	return ""
 }
 
-// roleOfTarget is the role of a registered session whose ID is id or starts with id.
-func (r *Registry) roleOfTarget(id string) string {
+// roleOfTarget is the role and the project of a registered session whose ID is id or starts with id.
+func (r *Registry) roleOfTarget(id string) (role, project string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, e := range r.byPod {
 		if e.Role != "" && strings.HasPrefix(e.ID, id) {
-			return e.Role
+			return e.Role, e.Project
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // checkSpawn checks a tool of classSpawn: the target backends, the session of a run, and it removes the fields of
@@ -252,7 +268,7 @@ func (r *Registry) checkSpawn(ctx context.Context, e *Entry, name string, args m
 			}
 		}
 		if v, ok := args["resume"]; ok && v != nil && v != "" {
-			if reason := r.checkTarget(ctx, e, v, false); reason != "" {
+			if reason := r.checkTarget(ctx, e, v, false, false); reason != "" {
 				return false, "resume: " + reason
 			}
 		}
@@ -277,7 +293,7 @@ func (r *Registry) checkSpawn(ctx context.Context, e *Entry, name string, args m
 	}
 	if name != "session_spawn_new" {
 		// The run belongs to a session: the own session, or one without a role.
-		if reason := r.checkTarget(ctx, e, args["sessionId"], false); reason != "" {
+		if reason := r.checkTarget(ctx, e, args["sessionId"], false, false); reason != "" {
 			return false, reason
 		}
 	}

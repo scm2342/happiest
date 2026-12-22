@@ -1,0 +1,339 @@
+package funnel
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"sort"
+	"time"
+)
+
+// The stop of the agents (plan 06, "Stop the agents" and "The budget"): the pause of the user, the budget of the
+// usage of the subscription, and the list of the sessions of a project.
+
+// UsageWindow is the usage of one window of the provider ("5h", "7d"), as happiest-proxy read it from the last
+// answer of the provider.
+type UsageWindow struct {
+	// Percent is the used part of the window.
+	Percent float64 `json:"percent"`
+	// Reset is the time when the window starts again (zero: the provider did not say).
+	Reset time.Time `json:"reset,omitzero"`
+	// At is the time of the answer.
+	At time.Time `json:"at"`
+}
+
+// BudgetStop says that the agents of a project are stopped because the usage reached the budget.
+type BudgetStop struct {
+	Window  string    `json:"window"`
+	Percent int       `json:"percent"`
+	Limit   int       `json:"limit"`
+	Until   time.Time `json:"until"`
+}
+
+// usageAge is the time for which a usage without a reset time stops the agents.
+const usageAge = time.Hour
+
+// The reasons of a stop of the sessions of a role (DispatchView.Halt).
+const (
+	HaltPause  = "pause"
+	HaltBudget = "budget"
+)
+
+// SetUsage records the usage of the windows of the provider (happiest-proxy, from the headers of a model answer).
+func (s *Service) SetUsage(u map[string]UsageWindow) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	for _, w := range BudgetWindows {
+		n, ok := u[w]
+		if !ok {
+			continue
+		}
+		if n.At.IsZero() {
+			n.At = s.now()
+		}
+		old, had := s.usage[w]
+		if !had || math.Floor(old.Percent) != math.Floor(n.Percent) || !old.Reset.Equal(n.Reset) {
+			changed = true
+		}
+		s.usage[w] = n
+	}
+	if changed {
+		s.bump()
+	}
+}
+
+// budgetStop says if the usage reached the budget of the project: the window with the latest end, or nil. The stop
+// ends at the reset time of the window; the first model answer after it gives the new usage.
+func (s *Service) budgetStop(st *store, now time.Time) *BudgetStop {
+	var out *BudgetStop
+	for _, w := range BudgetWindows {
+		limit := st.cfg.Budget[w]
+		u, ok := s.usage[w]
+		if limit <= 0 || !ok || u.Percent < float64(limit) {
+			continue
+		}
+		until := u.Reset
+		if until.IsZero() {
+			until = u.At.Add(usageAge)
+		}
+		if now.Before(until) && (out == nil || until.After(out.Until)) {
+			out = &BudgetStop{Window: w, Percent: int(u.Percent), Limit: limit, Until: until}
+		}
+	}
+	return out
+}
+
+// frozen says if the dispatcher stops the sessions of a worker role, and why (HaltPause, HaltBudget). The leases
+// of such sessions do not end.
+func (s *Service) frozen(st *store, role string, now time.Time) string {
+	if !slices.Contains(WorkerRoles, role) {
+		return ""
+	}
+	if rc := st.cfg.Roles[role]; rc.Paused && rc.Stopped {
+		return HaltPause
+	}
+	if s.budgetStop(st, now) != nil {
+		return HaltBudget
+	}
+	return ""
+}
+
+// thaw starts the clocks of the leases again for each role whose stop ended since the last sweep: the grace time
+// and the idle time count from now, so that the dispatcher can wake the sessions.
+func (s *Service) thaw(st *store, now time.Time) {
+	for _, role := range WorkerRoles {
+		k := st.cfg.Project + "/" + role
+		is := s.frozen(st, role, now) != ""
+		if s.wasFrozen[k] && !is {
+			for _, task := range st.tasks {
+				var ids []string
+				if task.Lease != nil && task.Role == role {
+					ids = append(ids, task.Lease.Session)
+				}
+				if task.ReviewLease != nil && role == RoleVerifier {
+					ids = append(ids, task.ReviewLease.Session)
+				}
+				for _, id := range ids {
+					s.lastSeen[id] = now
+					if _, gone := s.goneAt[id]; gone {
+						s.goneAt[id] = now
+					}
+				}
+			}
+		}
+		s.wasFrozen[k] = is
+	}
+}
+
+// Paused is the answer of pause: the state of each worker role (runs, paused, stopped).
+type Paused struct {
+	Roles  map[string]string `json:"roles"`
+	Budget *BudgetStop       `json:"budget,omitempty"`
+	Note   string            `json:"note,omitempty"`
+}
+
+// The modes of pause.
+const (
+	PauseOn  = "on"  // no new task and no new session; a running session finishes its task
+	PauseNow = "now" // as on, and the dispatcher stops the running sessions; each task stays with its session
+	PauseOff = "off" // the roles run again
+)
+
+// SetPause is the tool pause: it stops or starts the work of a worker role, or of all worker roles (role "" or
+// "all"), and gives the state of each role. Without a mode it only gives the state. The user and the role inbox.
+func (s *Service) SetPause(c Caller, mode, role string) (Paused, error) {
+	out := Paused{Roles: map[string]string{}}
+	err := s.do(c, OpPause, func(t *tx) error {
+		cfg := t.cfg()
+		if mode != "" {
+			roles := []string{role}
+			switch {
+			case role == "" || role == "all":
+				roles = WorkerRoles
+			case !slices.Contains(WorkerRoles, role):
+				return refused("role %q: one of %v, or all", role, WorkerRoles)
+			}
+			if mode != PauseOn && mode != PauseNow && mode != PauseOff {
+				return refused("mode %q: on (the running sessions finish their task), now (the running sessions stop) "+
+					"or off", mode)
+			}
+			next := map[string]RoleConfig{}
+			for k, v := range cfg.Roles {
+				next[k] = v
+			}
+			for _, r := range roles {
+				rc := next[r]
+				rc.Paused, rc.Stopped = mode != PauseOff, mode == PauseNow
+				next[r] = rc
+			}
+			cfg.Roles = next
+			t.st.cfg = cfg
+			t.ids = append(t.ids, "config")
+			if err := t.st.writeConfig(); err != nil {
+				return err
+			}
+			switch mode {
+			case PauseOn:
+				out.Note = "The roles get no new task and no new session. A running session finishes its task."
+			case PauseNow:
+				out.Note = "The dispatcher stops the running sessions now. Each task stays with its session, and the " +
+					"session continues it after pause with the mode off."
+			case PauseOff:
+				out.Note = "The roles run again. A stopped session continues its task."
+			}
+		}
+		for _, r := range WorkerRoles {
+			rc := cfg.Roles[r]
+			switch {
+			case rc.Paused && rc.Stopped:
+				out.Roles[r] = "stopped"
+			case rc.Paused:
+				out.Roles[r] = "paused"
+			default:
+				out.Roles[r] = "runs"
+			}
+		}
+		out.Budget = t.s.budgetStop(t.st, t.now)
+		return nil
+	})
+	return out, err
+}
+
+// Budgets is the answer of budget: the budget of the project, the usage that happiest-proxy read, and the stop.
+type Budgets struct {
+	Budget  map[string]int         `json:"budget"`
+	Usage   map[string]UsageWindow `json:"usage"`
+	Stopped *BudgetStop            `json:"stopped,omitempty"`
+	Note    string                 `json:"note,omitempty"`
+}
+
+// SetBudget is the tool budget: it sets the percent of a usage window of the provider (5h, 7d) at which the agents
+// of the project stop until the window starts again, and gives the budget and the usage. percent 0 removes the
+// budget of the window. Without a window it only gives them. The user and the role inbox.
+func (s *Service) SetBudget(c Caller, window string, percent int) (Budgets, error) {
+	out := Budgets{Budget: map[string]int{}, Usage: map[string]UsageWindow{}}
+	err := s.do(c, OpSetBudget, func(t *tx) error {
+		cfg := t.cfg()
+		if window != "" {
+			if !slices.Contains(BudgetWindows, window) {
+				return refused("window %q: one of %v", window, BudgetWindows)
+			}
+			if percent < 0 || percent > 100 {
+				return refused("percent %d: from 1 to 100, or 0 for no budget", percent)
+			}
+			next := map[string]int{}
+			for k, v := range cfg.Budget {
+				next[k] = v
+			}
+			if percent == 0 {
+				delete(next, window)
+			} else {
+				next[window] = percent
+			}
+			if len(next) == 0 {
+				next = nil
+			}
+			cfg.Budget = next
+			t.st.cfg = cfg
+			t.ids = append(t.ids, "config")
+			if err := t.st.writeConfig(); err != nil {
+				return err
+			}
+		}
+		for k, v := range cfg.Budget {
+			out.Budget[k] = v
+		}
+		for k, v := range t.s.usage {
+			out.Usage[k] = v
+		}
+		out.Stopped = t.s.budgetStop(t.st, t.now)
+		out.Note = "The usage is the used part of a window of the subscription (5h: five hours, 7d: seven days), from " +
+			"the last model answer. At the budget of a window the dispatcher stops the sessions of the agents until " +
+			"the window starts again; the session of the user continues."
+		if len(out.Usage) == 0 {
+			out.Note += " No usage is known yet (no model answer since the start of the service)."
+		}
+		return nil
+	})
+	return out, err
+}
+
+// SessionRow is one session of a project in the answer of sessions.
+type SessionRow struct {
+	ID   string `json:"id"`
+	Role string `json:"role"`
+	// Tasks are the tasks that the session held, in the order of their IDs; Holds are the tasks it holds now.
+	Tasks []string `json:"tasks,omitempty"`
+	Holds []string `json:"holds,omitempty"`
+	// Running: the backend of the session runs now.
+	Running bool `json:"running"`
+}
+
+// SessionList is the answer of sessions.
+type SessionList struct {
+	Sessions []SessionRow `json:"sessions"`
+	Note     string       `json:"note,omitempty"`
+}
+
+// Sessions is the tool sessions: the sessions of the project with their roles and their tasks, so that the user
+// can find the session that did a task and read it (a retrospective). task limits the list to the sessions of one
+// task. The user and the role inbox.
+func (s *Service) Sessions(c Caller, task string) (SessionList, error) {
+	var out SessionList
+	err := s.do(c, OpSessions, func(t *tx) error {
+		if task != "" {
+			if _, ok := t.st.tasks[task]; !ok {
+				return refused("no task %s", task)
+			}
+		}
+		rows := map[string]*SessionRow{}
+		row := func(id, role string) *SessionRow {
+			r, ok := rows[id]
+			if !ok {
+				if bound := t.st.roles[id]; bound != "" {
+					role = bound
+				}
+				r = &SessionRow{ID: id, Role: role, Running: t.s.registered[id]}
+				rows[id] = r
+			}
+			if r.Role == "" {
+				r.Role = role
+			}
+			return r
+		}
+		if task == "" {
+			for id, role := range t.st.roles {
+				row(id, role)
+			}
+		}
+		for _, id := range sortedKeys(t.st.tasks) {
+			tk := t.st.tasks[id]
+			if task != "" && id != task {
+				continue
+			}
+			for _, sess := range tk.Sessions {
+				r := row(sess, "")
+				if !slices.Contains(r.Tasks, id) {
+					r.Tasks = append(r.Tasks, id)
+				}
+			}
+			if tk.Lease != nil {
+				r := row(tk.Lease.Session, tk.Role)
+				r.Holds = append(r.Holds, id)
+			}
+			if tk.ReviewLease != nil {
+				r := row(tk.ReviewLease.Session, RoleVerifier)
+				r.Holds = append(r.Holds, id)
+			}
+		}
+		for _, id := range sortedKeys(rows) {
+			out.Sessions = append(out.Sessions, *rows[id])
+		}
+		sort.SliceStable(out.Sessions, func(i, j int) bool { return out.Sessions[i].Role < out.Sessions[j].Role })
+		out.Note = fmt.Sprintf("%d sessions. Read a session with the tools of Happier: session_transcript_get or "+
+			"session_history_get with its id as sessionId.", len(out.Sessions))
+		return nil
+	})
+	return out, err
+}

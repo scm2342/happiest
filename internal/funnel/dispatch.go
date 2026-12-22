@@ -126,6 +126,10 @@ type DispatchView struct {
 	// ModelLimitUntil: happiest-proxy refused a model request because of the daily limit; no session starts before.
 	ModelLimitUntil  time.Time `json:"model_limit_until,omitzero"`
 	ModelLimitReason string    `json:"model_limit_reason,omitempty"`
+	// Halt has the worker roles whose running sessions the dispatcher stops, with the reason (HaltPause,
+	// HaltBudget). Budget is the stop because of the budget.
+	Halt   map[string]string `json:"halt,omitempty"`
+	Budget *BudgetStop       `json:"budget,omitempty"`
 }
 
 // bump changes the generation (the mutex is held).
@@ -317,6 +321,15 @@ func (s *Service) DispatchView(c Caller) (DispatchView, error) {
 	}
 	if now.Before(s.limitUntil) {
 		v.ModelLimitUntil, v.ModelLimitReason = s.limitUntil, s.limitReason
+	}
+	v.Budget = s.budgetStop(st, now)
+	for _, r := range WorkerRoles {
+		if why := s.frozen(st, r, now); why != "" {
+			if v.Halt == nil {
+				v.Halt = map[string]string{}
+			}
+			v.Halt[r] = why
+		}
 	}
 	return v, nil
 }

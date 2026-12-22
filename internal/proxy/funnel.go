@@ -57,6 +57,7 @@ type funnelEvent struct {
 	project string
 	reason  string    // limit: limit_day or limit_session
 	until   time.Time // limit: the end of the daily limit
+	usage   map[string]Usage
 }
 
 func (f *Funnel) init() {
@@ -75,6 +76,7 @@ func (f *Funnel) Attach() {
 	f.Registry.Bind = f.bind
 	f.Registry.Model = f.model
 	f.Registry.SessionRole = f.sessionRole
+	f.Registry.SessionProject = f.sessionProject
 	f.Registry.IsProject = f.isProject
 	f.Registry.OnRegister = func(e *Entry) {
 		f.queue(funnelEvent{what: "registered", session: e.ID, role: e.Role, project: e.Project})
@@ -91,6 +93,12 @@ func (f *Funnel) Limit(reason string, e *Entry, until time.Time) {
 		ev.session = e.ID
 	}
 	f.queue(ev)
+}
+
+// Usage tells the service the usage of the windows of the subscription (the budget).
+func (f *Funnel) Usage(u map[string]Usage) {
+	f.init()
+	f.queue(funnelEvent{what: "usage", usage: u})
 }
 
 func (f *Funnel) queue(ev funnelEvent) {
@@ -122,6 +130,15 @@ func (f *Funnel) sessionRole(ctx context.Context, id string) (string, error) {
 	}
 	err := f.ask(ctx, "/sessions/role", map[string]string{"session": id}, &out)
 	return out.Role, err
+}
+
+// sessionProject asks the service for the project of a session that has or had a role ("" for none).
+func (f *Funnel) sessionProject(ctx context.Context, id string) (string, error) {
+	var out struct {
+		Project string `json:"project"`
+	}
+	err := f.ask(ctx, "/sessions/role", map[string]string{"session": id}, &out)
+	return out.Project, err
 }
 
 // isProject asks the service whether a workspace is a project (question 80).
@@ -232,9 +249,12 @@ func (f *Funnel) Run(ctx context.Context) {
 			return
 		case ev := <-f.events:
 			var err error
-			if ev.what == "limit" {
+			switch ev.what {
+			case "limit":
 				err = f.post("/limit", map[string]any{"reason": ev.reason, "session": ev.session, "until": ev.until})
-			} else {
+			case "usage":
+				err = f.post("/usage", map[string]any{"usage": ev.usage})
+			default:
 				err = f.post("/sessions/"+ev.what, map[string]string{"session": ev.session, "role": ev.role,
 					"project": ev.project})
 			}

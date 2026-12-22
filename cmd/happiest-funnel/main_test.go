@@ -43,6 +43,31 @@ func TestCLI(t *testing.T) {
 	if got := run1("config", "get", "roles.implementer.paused"); strings.TrimSpace(got) == "true" {
 		t.Fatalf("resume: %q", got)
 	}
+	if got := run1("pause", "--now", "implementer"); !strings.Contains(got, "implementer  stopped") ||
+		!strings.Contains(got, "verifier     paused") {
+		t.Fatalf("pause --now implementer: %q", got)
+	}
+	if got := run1("config", "get", "roles.implementer.stopped"); strings.TrimSpace(got) != "true" {
+		t.Fatalf("pause --now: stopped is %q", got)
+	}
+	if got := run1("pause", "--show"); !strings.Contains(got, "implementer  stopped") {
+		t.Fatalf("pause --show: %q", got)
+	}
+	if got := run1("resume"); !strings.Contains(got, "implementer  runs") {
+		t.Fatalf("resume: %q", got)
+	}
+	if got := run1("budget"); !strings.Contains(got, "5h  no budget") || !strings.Contains(got, "usage not known") {
+		t.Fatalf("budget: %q", got)
+	}
+	if got := run1("budget", "5h", "80%"); !strings.Contains(got, "5h  budget 80 %") {
+		t.Fatalf("budget 5h 80%%: %q", got)
+	}
+	if got := run1("budget", "5h", "off"); !strings.Contains(got, "5h  no budget") {
+		t.Fatalf("budget 5h off: %q", got)
+	}
+	if got := run1("sessions"); strings.TrimSpace(got) != "" {
+		t.Fatalf("sessions of a new project: %q", got)
+	}
 	if got := run1("push"); !strings.Contains(got, "idle       both") || !strings.Contains(got, "task_done  off") {
 		t.Fatalf("push:\n%s", got)
 	}

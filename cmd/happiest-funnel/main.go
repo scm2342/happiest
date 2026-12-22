@@ -72,7 +72,13 @@ const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket 
   init PROJECT [--owner USER]          make a project (its state repository)
   config get [KEY]                     show the configuration, or one key (dotted, for example roles.verifier)
   config set KEY VALUE                 change one key (VALUE is JSON, or a string)
-  pause [ROLE…] / resume [ROLE…]       stop or start the work of roles (default: spec, implementer, verifier)
+  pause [--now] [ROLE…]                stop the work of roles (default: spec, implementer, verifier): no new task;
+                                       with --now the running sessions stop also and keep their tasks.
+                                       pause --show: only the state
+  resume [ROLE…]                       start the work of the roles again
+  budget [WINDOW PERCENT]              show the usage of the subscription and the budget, or set it: the agents
+                                       stop at PERCENT of the WINDOW (5h or 7d) until it starts again; 0 is off
+  sessions [TASK]                      the sessions of the project with their roles and tasks (or of one task)
   push [EVENT MODE]                    show what happiest tells you by itself, or set it: EVENT is idle, questions,
                                        blocking or task_done; MODE is off, notify, session, both or default
   model [ROLE MODEL]                   show the model of each role, or set it: ROLE is a role or all, MODEL is an
@@ -214,18 +220,105 @@ func run(args []string, out io.Writer) error {
 	case "config":
 		return configCmd(be, rest, out)
 	case "pause", "resume":
-		// pause [ROLE…]: the roles get no task and no new session; a running session finishes its task. Without a
-		// role: the roles of the dispatcher (spec, implementer, verifier).
-		roles := rest
-		if len(roles) == 0 {
-			roles = []string{funnel.RoleSpec, funnel.RoleImplementer, funnel.RoleVerifier}
+		// pause [--now] [ROLE…]: the roles get no task and no new session; a running session finishes its task.
+		// With --now the dispatcher also stops the running sessions; each task stays with its session. Without a
+		// role: the roles of the dispatcher (spec, implementer, verifier). pause --show: only the state.
+		mode, roles := funnel.PauseOn, []string{}
+		if cmd == "resume" {
+			mode = funnel.PauseOff
 		}
-		value := strconv.FormatBool(cmd == "pause")
+		for _, r := range rest {
+			switch {
+			case r == "--now" && cmd == "pause":
+				mode = funnel.PauseNow
+			case r == "--show" && cmd == "pause":
+				mode = ""
+			case strings.HasPrefix(r, "-"):
+				return errUsage
+			default:
+				roles = append(roles, r)
+			}
+		}
+		if len(roles) == 0 {
+			roles = []string{"all"}
+		}
+		var ps funnel.Paused
 		for _, r := range roles {
-			if err := be.call(funnel.OpConfigSet, funnel.Args{Key: "roles." + r + ".paused", Value: value}, nil); err != nil {
+			if err := be.call(funnel.OpPause, funnel.Args{Mode: mode, Role: r}, &ps); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "%s %s\n", r, map[bool]string{true: "paused", false: "resumed"}[cmd == "pause"])
+		}
+		for _, r := range funnel.WorkerRoles {
+			fmt.Fprintf(out, "%-12s %s\n", r, ps.Roles[r])
+		}
+		if b := ps.Budget; b != nil {
+			fmt.Fprintf(out, "stopped by the budget until %s (window %s: %d %%, budget %d %%)\n",
+				b.Until.Format(time.RFC3339), b.Window, b.Percent, b.Limit)
+		}
+		if ps.Note != "" {
+			fmt.Fprintln(out, ps.Note)
+		}
+		return nil
+	case "budget":
+		// budget: the budget and the usage. budget WINDOW PERCENT: the agents stop at PERCENT of the window (5h, 7d)
+		// until the window starts again; PERCENT 0 or off removes the budget.
+		if len(rest) != 0 && len(rest) != 2 {
+			return errUsage
+		}
+		a := funnel.Args{}
+		if len(rest) == 2 {
+			a.Window = rest[0]
+			if v := strings.TrimSuffix(rest[1], "%"); v != "off" {
+				n, err := strconv.Atoi(v)
+				if err != nil || n < 0 {
+					return errUsage
+				}
+				a.Percent = n
+			}
+		}
+		var bs funnel.Budgets
+		if err := be.call(funnel.OpSetBudget, a, &bs); err != nil {
+			return err
+		}
+		for _, w := range funnel.BudgetWindows {
+			budget, usage := "no budget", "usage not known"
+			if n := bs.Budget[w]; n > 0 {
+				budget = fmt.Sprintf("budget %d %%", n)
+			}
+			if u, ok := bs.Usage[w]; ok {
+				usage = fmt.Sprintf("usage %.0f %%", u.Percent)
+				if !u.Reset.IsZero() {
+					usage += ", starts again at " + u.Reset.Format(time.RFC3339)
+				}
+			}
+			fmt.Fprintf(out, "%-3s %-13s %s\n", w, budget, usage)
+		}
+		if b := bs.Stopped; b != nil {
+			fmt.Fprintf(out, "the agents are stopped until %s (window %s)\n", b.Until.Format(time.RFC3339), b.Window)
+		}
+		if bs.Note != "" {
+			fmt.Fprintln(out, bs.Note)
+		}
+		return nil
+	case "sessions":
+		// sessions [TASK]: the sessions of the project with their roles and their tasks.
+		if len(rest) > 1 {
+			return errUsage
+		}
+		a := funnel.Args{}
+		if len(rest) == 1 {
+			a.Task = rest[0]
+		}
+		var sl funnel.SessionList
+		if err := be.call(funnel.OpSessions, a, &sl); err != nil {
+			return err
+		}
+		for _, r := range sl.Sessions {
+			state := "ended"
+			if r.Running {
+				state = "runs"
+			}
+			fmt.Fprintf(out, "%-12s %-6s %s  %s\n", r.Role, state, r.ID, strings.Join(r.Tasks, " "))
 		}
 		return nil
 	case "model":

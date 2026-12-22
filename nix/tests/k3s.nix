@@ -861,6 +861,17 @@ pkgs.testers.runNixOSTest {
         check("not permitted" in rep[4] and "implementer" in rep[4],
               f"MCP: a message to a session that had a role (the service knows it) is refused: {rep[4][:160]}")
         check("not permitted" in rep[5], f"MCP: a read of a session that had a role is refused: {rep[5][:160]}")
+        # Question 97: the session of the user reads a session that had a role in its project, and only reads it.
+        u2 = launch("Sess_U", ['mcp hostmcp session_transcript_get {"sessionId":"Sess_I"}',
+                               'mcp hostmcp session_message_send {"sessionId":"Sess_I","message":"x"}',
+                               'mcp funnel sessions {}'],
+                    "--mcp-http hostmcp=http://127.0.0.1:47999/mcp")
+        rep = u2.get("replies", []) + [""] * 3
+        print(f"inbox reads: {rep}")
+        check(rep[0] != "" and "not permitted" not in rep[0] and not rep[0].startswith("ERR"),
+              f"MCP: the role inbox reads a session of its project: {rep[0][:160]}")
+        check("not permitted" in rep[1], f"MCP: the role inbox sends no message to a session with a role: {rep[1][:160]}")
+        check("Sess_I" in rep[2] and "implementer" in rep[2], f"the tool sessions lists the sessions: {rep[2][:200]}")
         roles = machine.execute("kubectl -n ${ns} exec deploy/happier-daemon-${user} -c funnel -- "
                                 "cat /var/lib/happiest-funnel/p1/sessions/roles.json")[1]
         print(f"roles: {roles}")

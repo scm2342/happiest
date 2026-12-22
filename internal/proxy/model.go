@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -38,6 +39,9 @@ type Model struct {
 	// OnLimit gets each refusal because of a limit (the work funnel: the dispatcher stops). until is the end of the
 	// daily limit (00:00 UTC of the next day) for limit_day.
 	OnLimit func(reason string, e *Entry, until time.Time)
+	// OnUsage gets the usage of the windows of the subscription when an answer of the provider changes it (the
+	// work funnel: the budget).
+	OnUsage func(map[string]Usage)
 	// Now is the clock of the limits (tests replace it).
 	Now func() time.Time
 
@@ -56,6 +60,77 @@ type Model struct {
 	today      int
 	// refused has the session keys whose last model request the provider refused with 429 (the usage limit).
 	refused map[string]bool
+	// usage is the last usage that OnUsage got.
+	usage map[string]Usage
+}
+
+// Usage is the usage of one window of the subscription ("5h", "7d"), from the headers of a model answer.
+type Usage struct {
+	// Percent is the used part of the window.
+	Percent float64 `json:"percent"`
+	// Reset is the time when the window starts again (zero: the provider did not say).
+	Reset time.Time `json:"reset,omitzero"`
+	At    time.Time `json:"at"`
+}
+
+// UsageWindows are the windows of the subscription that the provider reports.
+var UsageWindows = []string{"5h", "7d"}
+
+// upstreamUsage reads the usage from the headers of a model answer: for each window the header
+// anthropic-ratelimit-unified-<window>-utilization (a fraction, 1 is the full window) and
+// anthropic-ratelimit-unified-<window>-reset (seconds since 1970). An answer for an API key has no such headers.
+func upstreamUsage(h http.Header, now time.Time) map[string]Usage {
+	var out map[string]Usage
+	for _, w := range UsageWindows {
+		f, err := strconv.ParseFloat(strings.TrimSpace(h.Get("Anthropic-Ratelimit-Unified-"+w+"-Utilization")), 64)
+		if err != nil || f < 0 || f > 100 {
+			continue
+		}
+		u := Usage{Percent: math.Round(f*1000) / 10, At: now}
+		if n, err := strconv.ParseInt(strings.TrimSpace(h.Get("Anthropic-Ratelimit-Unified-"+w+"-Reset")), 10, 64); err == nil && n > 0 {
+			u.Reset = time.Unix(n, 0).UTC()
+		}
+		if out == nil {
+			out = map[string]Usage{}
+		}
+		out[w] = u
+	}
+	return out
+}
+
+// upstreamWindows tells OnUsage the usage of an answer, when the full percent or the reset time of a window
+// changed.
+func (m *Model) upstreamWindows(resp *http.Response, now time.Time) {
+	u := upstreamUsage(resp.Header, now)
+	if len(u) == 0 {
+		return
+	}
+	m.mu.Lock()
+	changed := false
+	if m.usage == nil {
+		m.usage = map[string]Usage{}
+	}
+	for w, n := range u {
+		old, ok := m.usage[w]
+		if !ok || int(old.Percent) != int(n.Percent) || !old.Reset.Equal(n.Reset) {
+			changed = true
+		}
+		m.usage[w] = n
+	}
+	m.mu.Unlock()
+	if !changed {
+		return
+	}
+	var parts []string
+	for _, w := range UsageWindows {
+		if n, ok := u[w]; ok {
+			parts = append(parts, w+"="+strconv.Itoa(int(n.Percent))+"%")
+		}
+	}
+	m.Log.Info("model: usage of the subscription", "windows", strings.Join(parts, " "))
+	if m.OnUsage != nil {
+		m.OnUsage(u)
+	}
 }
 
 // The reasons of OnLimit for a refusal of the provider (not a limit of happiest).
@@ -94,6 +169,7 @@ func (m *Model) upstreamAnswer(entry *Entry, resp *http.Response) {
 	if m.Now != nil {
 		now = m.Now().UTC()
 	}
+	m.upstreamWindows(resp, now)
 	switch {
 	case resp.StatusCode == http.StatusTooManyRequests:
 		until := upstreamReset(resp.Header, now)

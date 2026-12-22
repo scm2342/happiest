@@ -22,6 +22,12 @@ import (
 // change_title only changes the title of its own session.
 var DefaultMCPTools = []string{"change_title"}
 
+// InboxReadTools are the tools of Happier that a session of the role inbox (a session of the user in a project)
+// can call also: they read a session. The target is a session with a role in the same project (checkTarget), so
+// that the user can look at the work of the agents, for example for a retrospective.
+var InboxReadTools = []string{"session_transcript_get", "session_history_get", "session_messages_recent_get",
+	"session_status_get", "session_activity_get", "session_events_get"}
+
 // maxMCPBody limits the size of an MCP request that the filter reads.
 const maxMCPBody = 4 << 20
 

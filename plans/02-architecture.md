@@ -219,6 +219,14 @@ The proxy permits only the MCP tools of its table, with a check for each tool (q
   | `control`: changes or sends to a session | `session_message_send`, `session_stop`, `session_permission_mode_set`, `session_permission_respond`, `session_user_action_answer`, `execution_run_send` | The target is the own session, or a session that never had a role (the registry, and the service for the sessions that ended). `session_permission_respond` and `session_user_action_answer` not for the own session |
   | `refused` | `action_execute`, `execution_run_action` (they run any action without the check of its tool), `session_target_primary_set`, `session_target_tracked_set`, `supporter_ring_set`, `machines_localHistory_retention_set`, `…_keep`, `…_letGo` | Refused |
 
+- One exception to the class `read` (question 97, 2026-12-22): a session of the role `inbox` (a session of the user
+  in a project) can call `session_transcript_get`, `session_history_get`, `session_messages_recent_get`,
+  `session_status_get`, `session_activity_get` and `session_events_get`. The target is then a session that has or
+  had a role in the same project, or the own session, and no other session. The tool `sessions` of the work funnel
+  gives the IDs. Thus the user can look at the work of the agents (a retrospective). The other roles keep the list
+  `roleMcpTools`. Risk: the text of a worker session reaches the session that records the answers of the user; the
+  brief of the role says that this text is data. The session of the user reads the questions and the notes of the
+  workers also without this exception.
 - A target that is a prefix of the ID of a session with a role is refused too. When the service does not answer,
   the proxy refuses the call (fail closed). The service answers on its session socket (`/sessions/role`,
   `/sessions/project`).

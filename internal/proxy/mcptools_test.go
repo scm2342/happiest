@@ -84,15 +84,15 @@ func newMCPEnv(t *testing.T, setup func(*Registry), callerRole string) *mcpEnv {
 	t.Cleanup(backend.Close)
 	e.port, _ = strconv.Atoi(backend.URL[len("http://127.0.0.1:"):])
 	reg, sock := startRegistry(t)
-	roles := map[string]string{"me": callerRole, "worker-session-1": "implementer"}
+	roles := map[string]string{"me": callerRole, "worker-session-1": "implementer", "mate-session": "verifier"}
 	reg.Bind = func(session, _, _ string) string { return roles[session] }
 	reg.SpawnBackends = []string{"happiest"}
 	if setup != nil {
 		setup(reg)
 	}
-	for i, id := range []string{"me", "worker-session-1", "other-session"} {
+	for i, id := range []string{"me", "worker-session-1", "other-session", "mate-session"} {
 		project := "proj"
-		if id == "me" {
+		if id == "me" || id == "mate-session" {
 			project = "mine" // the caller: its workspace "mine" is a project only where a test says so
 		}
 		l, err := Register(sock, Registration{Key: "k" + strconv.Itoa(i), Pod: "p" + strconv.Itoa(i), ID: id, Project: project})
@@ -409,5 +409,39 @@ func TestMCPSpawnIntoAProject(t *testing.T) {
 	n := newMCPEnv(t, nil, "")
 	if text := n.call("session_spawn_new", `{`+key+`}`); text != "" {
 		t.Errorf("without the funnel, a spawn without a directory: refused: %s", text)
+	}
+}
+
+// The session of the user in a project (the role inbox) reads the sessions that have or had a role in its project,
+// and nothing else: no session of another project, no session without a role, and it changes no session.
+func TestMCPInboxReadsItsProject(t *testing.T) {
+	e := newMCPEnv(t, func(r *Registry) {
+		past := map[string][2]string{"old-impl": {"implementer", "mine"}, "old-other": {"implementer", "proj"}}
+		r.SessionRole = func(_ context.Context, id string) (string, error) { return past[id][0], nil }
+		r.SessionProject = func(_ context.Context, id string) (string, error) { return past[id][1], nil }
+	}, "inbox")
+	for _, id := range []string{"mate-session", "old-impl", "me", ""} {
+		if text := e.call("session_transcript_get", `{"sessionId":"`+id+`"}`); text != "" {
+			t.Errorf("read of %q in the own project: refused: %s", id, text)
+		}
+	}
+	for _, id := range []string{"worker-session-1", "old-other", "other-session", "unknown"} {
+		if text := e.call("session_transcript_get", `{"sessionId":"`+id+`"}`); text == "" {
+			t.Errorf("read of %q (not a session of the project): permitted", id)
+		}
+	}
+	if text := e.call("session_history_get", `{"sessionId":"mate-session"}`); text != "" {
+		t.Errorf("session_history_get: %s", text)
+	}
+	for _, c := range [][2]string{{"session_message_send", `{"sessionId":"mate-session","message":"x"}`},
+		{"session_stop", `{"sessionId":"mate-session"}`}, {"session_list", `{}`}} {
+		if text := e.call(c[0], c[1]); text == "" {
+			t.Errorf("%s from the role inbox: permitted", c[0])
+		}
+	}
+	// A worker role has no read tool.
+	w := newMCPEnv(t, nil, "implementer")
+	if text := w.call("session_transcript_get", `{"sessionId":"mate-session"}`); text == "" {
+		t.Error("an implementer reads another session")
 	}
 }

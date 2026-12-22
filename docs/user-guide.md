@@ -385,9 +385,54 @@ meantime only if it has another branch.
 happiest-funnel pause             # spec, implementer and verifier; or name roles: pause implementer
 ```
 
-No role gets a new task, and the dispatcher starts no new session. A session that works on a task finishes it. To
-stop at once, also stop the sessions in the Happier app; their tasks stay on their branches and go back to the queue
-after about 15 minutes. To go on: `happiest-funnel resume`.
+No role gets a new task, and the dispatcher starts no new session. A session that works on a task finishes it.
+
+```sh
+happiest-funnel pause --now       # also stop the sessions that run
+happiest-funnel pause --show      # the state of each role
+happiest-funnel resume            # go on
+```
+
+With `--now` the dispatcher stops the running sessions at once. Each task stays with its session. After `resume`
+the dispatcher wakes these sessions, and each one continues its task with what it knows. Changes that an agent did
+not commit stay in the worktree of the task.
+
+Or tell your `inbox` session: "pause the agents now", "continue".
+
+### "I want to keep a part of my subscription for myself"
+
+Each answer of the model says how much of your subscription is used: of the window of five hours (`5h`) and of the
+window of seven days (`7d`). happiest reads this. You can set a budget: at that percent the agents stop, and they
+continue when the window starts again.
+
+```sh
+happiest-funnel budget            # the usage now, and the budget
+happiest-funnel budget 5h 80      # the agents stop at 80 % of the 5-hour window
+happiest-funnel budget 7d 90
+happiest-funnel budget 5h off
+```
+
+Or tell your `inbox` session: "stop the agents at 80 percent of the 5-hour window".
+
+- At the budget the agents stop as with `pause --now`, and you get one notification. Your own `inbox` session
+  continues to work.
+- The budget is a setting of each project. Give the less important project a lower percent: it stops first.
+- The usage is known after the first answer of the model since the last start of happiest.
+- With an API key instead of a subscription there is no such usage, and the budget does nothing.
+
+### "I want to look at what an agent did"
+
+For example for a retrospective: why did a task come back three times? Tell your `inbox` session: "look at the
+session that did T-0012, and tell me where it lost time". The session finds the sessions of the task and reads
+them.
+
+```sh
+happiest-funnel sessions          # the sessions of the project: role, state, ID, tasks
+happiest-funnel sessions T-0012   # only the sessions of one task
+```
+
+Your `inbox` session can read the sessions of the agents of its own project, and only read them. It cannot read
+the sessions of another project. In the Happier app you can open each session yourself.
 
 ### "Tell me when the agents stop"
 
@@ -399,6 +444,7 @@ happiest tells you by itself, you do not have to ask "status?":
 | `questions` | `session` | A new question |
 | `blocking` | `notify` | A new question that blocks a task |
 | `task_done` | `off` | A task is done |
+| `budget` | `notify` | The agents stopped because the budget is reached |
 
 `notify` is a notification of Happier on your devices. `session` is a message to your `inbox` session when it is
 open and idle; the session then tells you the state. `both` is the two. `idle` comes once, about one minute after

@@ -166,7 +166,25 @@ func (s *Server) SessionHandler() http.Handler {
 	mux.HandleFunc("POST /hook/{event}", s.hook)
 	mux.HandleFunc("POST /sessions/{what}", s.sessions)
 	mux.HandleFunc("POST /limit", s.limit)
+	mux.HandleFunc("POST /usage", s.usage)
 	return mux
+}
+
+// usage takes the usage of the windows of the subscription from happiest-proxy (the budget).
+func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var ev struct {
+		Usage map[string]funnel.UsageWindow `json:"usage"`
+	}
+	if err := json.Unmarshal(body, &ev); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	s.Svc.SetUsage(ev.Usage)
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 // limit takes a refusal of happiest-proxy because of a limit of the model requests (step F3).
@@ -283,12 +301,12 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		return
 	case "role":
 		// Question 69: happiest-proxy asks whether a target of a tool of Happier had a role (also a prefix).
-		role, err := s.Svc.SessionRole(ev.Session)
+		role, project, err := s.Svc.SessionRoleIn(ev.Session)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		writeJSON(w, map[string]string{"role": role})
+		writeJSON(w, map[string]string{"role": role, "project": project})
 		return
 	case "project":
 		// Question 80: happiest-proxy refuses a spawn of a tool of Happier into a project.

@@ -366,3 +366,63 @@ func TestModelProviderLimit(t *testing.T) {
 		t.Fatalf("after the limit: %+v", c)
 	}
 }
+
+// The answers of the provider carry the usage of the windows of the subscription: the proxy tells OnUsage when the
+// full percent or the reset time changes.
+func TestModelUsage(t *testing.T) {
+	now := time.Date(2026, 12, 22, 14, 0, 0, 0, time.UTC)
+	reset := now.Add(2 * time.Hour)
+	var five atomic.Value
+	five.Store("0.415")
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if v := five.Load().(string); v != "" {
+			w.Header().Set("anthropic-ratelimit-unified-status", "allowed")
+			w.Header().Set("anthropic-ratelimit-unified-5h-utilization", v)
+			w.Header().Set("anthropic-ratelimit-unified-5h-reset", strconv.FormatInt(reset.Unix(), 10))
+			w.Header().Set("anthropic-ratelimit-unified-7d-utilization", "0.07")
+		}
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer upstream.Close()
+	reg, sock := startRegistry(t)
+	a, err := Register(sock, Registration{Key: "ka", Pod: "pa"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	u, _ := url.Parse(upstream.URL)
+	var mu sync.Mutex
+	var got []map[string]Usage
+	m := &Model{Registry: reg, Upstream: u, Paths: DefaultModelPaths, Log: quiet(), Now: func() time.Time { return now },
+		OnUsage: func(u map[string]Usage) {
+			mu.Lock()
+			defer mu.Unlock()
+			got = append(got, u)
+		}}
+	m.SetClaudeToken("tok")
+	front := httptest.NewServer(Handler(reg, m, quiet()))
+	defer front.Close()
+	msg := front.URL + "/model/v1/messages"
+	post(t, msg, a.Token, nil)
+	post(t, msg, a.Token, nil) // the same usage: no second call
+	five.Store("0.419")
+	post(t, msg, a.Token, nil) // the same full percent
+	five.Store("0.83")
+	post(t, msg, a.Token, nil)
+	five.Store("")
+	post(t, msg, a.Token, nil) // an answer without the headers (an API key)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 {
+		t.Fatalf("OnUsage calls: %+v", got)
+	}
+	if u := got[0]["5h"]; int(u.Percent) != 41 || !u.Reset.Equal(reset) || !u.At.Equal(now) {
+		t.Errorf("5h: %+v", u)
+	}
+	if u := got[0]["7d"]; int(u.Percent) != 7 || !u.Reset.IsZero() {
+		t.Errorf("7d: %+v", u)
+	}
+	if u := got[1]["5h"]; int(u.Percent) != 83 {
+		t.Errorf("5h after the change: %+v", u)
+	}
+}

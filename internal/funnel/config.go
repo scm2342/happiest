@@ -21,6 +21,9 @@ type RoleConfig struct {
 	// Paused: next_item gives the role no task, and the dispatcher starts and wakes no session of the role. A
 	// running session finishes the task that it holds (docs/user-guide.md, "Stop the agents").
 	Paused bool `json:"paused"`
+	// Stopped (only with Paused): the dispatcher also stops the running sessions of the role. A task stays with its
+	// session, and the session continues it when the role runs again (docs/user-guide.md, "Stop the agents").
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // Template is a task that the service makes for each release: When is "active" (before the tag) or "released"
@@ -60,6 +63,9 @@ type Config struct {
 	// Push says how the dispatcher tells the user about an event (plan 06, "What happiest tells the user"): the
 	// event to its mode. A missing event has its default (PushEvents).
 	Push map[string]string `json:"push,omitempty"`
+	// Budget is the usage of the subscription, in percent of a window of the provider ("5h", "7d"), at which the
+	// agents of the project stop until the window starts again (plan 06, "The budget"). No entry: no stop.
+	Budget map[string]int `json:"budget,omitempty"`
 }
 
 // The modes of an event of Config.Push.
@@ -80,7 +86,12 @@ const (
 	PushIdle = "idle"
 	// PushTaskDone: a task is done.
 	PushTaskDone = "task_done"
+	// PushBudget: the usage of the subscription reached the budget of the project, and the agents stopped.
+	PushBudget = "budget"
 )
+
+// BudgetWindows are the usage windows of the provider that a budget can name.
+var BudgetWindows = []string{"5h", "7d"}
 
 // PushEvent is one event that the dispatcher can tell the user about.
 type PushEvent struct {
@@ -97,6 +108,7 @@ var PushEvents = []PushEvent{
 	{PushQuestions, PushSession, []string{PushOff, PushSession}, "a new question, blocking or not"},
 	{PushBlocking, PushNotify, []string{PushOff, PushNotify}, "a new blocking question"},
 	{PushTaskDone, PushOff, []string{PushOff, PushNotify, PushSession, PushBoth}, "a task is done"},
+	{PushBudget, PushNotify, []string{PushOff, PushNotify}, "the agents stopped because the budget is reached"},
 }
 
 func pushEvent(name string) (PushEvent, bool) {
@@ -166,6 +178,11 @@ func (c Config) Validate() error {
 		}
 		if c.FirstNumbers[t] < 1 {
 			return fmt.Errorf("config: first_numbers.%s must be 1 or more", t)
+		}
+	}
+	for w, p := range c.Budget {
+		if !slices.Contains(BudgetWindows, w) || p < 1 || p > 100 {
+			return fmt.Errorf("config: budget.%s %d: a window of %v and a percent from 1 to 100", w, p, BudgetWindows)
 		}
 	}
 	for _, d := range []string{c.Leases.Grace, c.Leases.Idle, c.Leases.Hold} {

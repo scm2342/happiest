@@ -56,6 +56,8 @@ const (
 	// FailedStarts is the number of failed starts of a role, in sequence, after which the dispatcher stops for the
 	// role.
 	FailedStarts = 2
+	// HaltRepeat is the time after which the dispatcher stops a session of a stopped role again, when it still runs.
+	HaltRepeat = time.Minute
 	// RolePause is the time that the dispatcher stops for a role after the failed starts.
 	RolePause = time.Hour
 	// PendingTimeout: a session that the dispatcher started or woke and that made no call in this time is a failed
@@ -133,6 +135,8 @@ type sess struct {
 	dead bool
 	// finished: the session reached tasks_per_session, and the dispatcher stopped it.
 	finished bool
+	// haltAt is the time of the last stop because the role is stopped (a pause, the budget).
+	haltAt time.Time
 }
 
 // Dispatcher is happiest-funnel dispatch.
@@ -155,6 +159,8 @@ type Dispatcher struct {
 	// pushSeen is the time when the dispatcher first saw questions of a project that no session got.
 	pushSeen map[string]time.Time
 	activity map[string]*activity
+	// budgetSent is the end of the stop because of the budget that the user got a notification for.
+	budgetSent map[string]time.Time
 }
 
 func (d *Dispatcher) init() {
@@ -168,6 +174,9 @@ func (d *Dispatcher) init() {
 	}
 	if d.activity == nil {
 		d.activity = map[string]*activity{}
+	}
+	if d.budgetSent == nil {
+		d.budgetSent = map[string]time.Time{}
 	}
 	if d.Now == nil {
 		d.Now = func() time.Time { return time.Now().UTC() }
@@ -487,6 +496,9 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 	}
 	mode = v.PushModes[funnel.PushIdle]
 	text := idleText(v.Activity)
+	if b := v.Budget; b != nil {
+		text += " The budget stops the agents until " + b.Until.Format(time.RFC3339) + "."
+	}
 	if !a.notified {
 		a.notified = true
 		if notifyMode(mode) {
@@ -574,6 +586,14 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 				errs = append(errs, err)
 			}
 		}
+		// The role is stopped (a pause with the mode now, or the budget): its running sessions stop. Each keeps its
+		// task (the service holds the lease), and rule 2 wakes it when the role runs again.
+		if v.Halt[sv.Role] != "" && sv.Registered && now.Sub(s.haltAt) >= HaltRepeat {
+			s.haltAt = now
+			if err := d.stop(ctx, sv.ID, s); err != nil {
+				errs = append(errs, err)
+			}
+		}
 		rc := v.Roles[sv.Role]
 		if s.managed && sv.Registered && len(sv.Holds) == 0 && s.actionAt.IsZero() && !wakes[sv.ID] &&
 			(sv.LimitReached || (rc.TasksPerSession > 0 && sv.Held >= rc.TasksPerSession)) {
@@ -591,6 +611,15 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 		if _, ok := byID[id]; !ok && now.Sub(s.actionAt) >= PendingTimeout {
 			s.actionAt, s.dead = time.Time{}, true
 			d.failed(ctx, v.Project, s.role, "the session did not register in "+PendingTimeout.String())
+		}
+	}
+
+	if b := v.Budget; b != nil && !d.budgetSent[v.Project].Equal(b.Until) {
+		d.budgetSent[v.Project] = b.Until
+		if notifyMode(v.PushModes[funnel.PushBudget]) {
+			d.notify(ctx, "happiest: the budget is reached ("+v.Project+")",
+				fmt.Sprintf("The usage of the window %s is %d %% (budget %d %%). The sessions of the agents stop. They "+
+					"continue at %s.", b.Window, b.Percent, b.Limit, b.Until.Format(time.RFC3339)))
 		}
 	}
 
@@ -628,7 +657,7 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 func (d *Dispatcher) role(ctx context.Context, v funnel.DispatchView, role string,
 	byID map[string]funnel.SessionView) error {
 	rc := v.Roles[role]
-	if rc.Paused {
+	if rc.Paused || v.Halt[role] != "" {
 		return nil
 	}
 	maxSessions := rc.MaxSessions

@@ -146,27 +146,33 @@ func (s *Service) RoleOf(project, session string) string {
 // SessionRole gives the role that a session has or had in any project, also for a prefix of the session ID
 // (question 69: happiest-proxy refuses a tool of Happier whose target is such a session). "" for none.
 func (s *Service) SessionRole(id string) (string, error) {
+	role, _, err := s.SessionRoleIn(id)
+	return role, err
+}
+
+// SessionRoleIn is SessionRole with the project of the session.
+func (s *Service) SessionRoleIn(id string) (role, project string, err error) {
 	if id == "" {
-		return "", errors.New("no session ID")
+		return "", "", errors.New("no session ID")
 	}
 	projects, err := s.Projects()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range projects {
 		st, err := s.open(p)
 		if err != nil {
-			return "", fmt.Errorf("project %s: %w", p, err)
+			return "", "", fmt.Errorf("project %s: %w", p, err)
 		}
 		for _, sess := range sortedKeys(st.roles) {
 			if strings.HasPrefix(sess, id) && st.roles[sess] != "" {
-				return st.roles[sess], nil
+				return st.roles[sess], p, nil
 			}
 		}
 	}
-	return "", nil
+	return "", "", nil
 }
 
 func (st *store) loadRoles() error {

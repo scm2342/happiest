@@ -49,6 +49,9 @@ const (
 	OpConfig            = "config"
 	OpSetModel          = "set_model"
 	OpSetPush           = "set_push"
+	OpPause             = "pause"
+	OpSetBudget         = "budget"
+	OpSessions          = "sessions"
 	OpSweep             = "sweep"
 )
 
@@ -61,9 +64,10 @@ var May = map[string][]string{
 		OpGetItem, OpListItems},
 	RoleSpec: append(slices.Clone(workerTools), OpCreateItem, OpUpdateItem, OpMarkReady),
 	RoleInbox: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpInbox,
-		OpRoadmap, OpSetModel, OpSetPush},
+		OpRoadmap, OpSetModel, OpSetPush, OpPause, OpSetBudget, OpSessions},
 	RoleHuman: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpConfig,
-		OpSweep, OpNotified, OpPushed, OpInbox, OpRoadmap, OpSetModel, OpSetPush},
+		OpSweep, OpNotified, OpPushed, OpInbox, OpRoadmap, OpSetModel, OpSetPush, OpPause,
+		OpSetBudget, OpSessions},
 }
 
 // ErrRefused is the error of an operation that the role of the caller may not do, or that the state refuses.
@@ -103,8 +107,12 @@ type Service struct {
 	limitUntil    time.Time
 	limitReason   string
 	limitSessions map[string]bool
-	gen           uint64
-	changed       chan struct{}
+	// usage is the last usage of each window of the provider that happiest-proxy read (the budget).
+	usage map[string]UsageWindow
+	// wasFrozen: the roles of a project (project/role) whose sessions were stopped at the last sweep.
+	wasFrozen map[string]bool
+	gen       uint64
+	changed   chan struct{}
 	// tickets of the dispatcher (roles.go), only in memory: a lost ticket is a failed start.
 	tickets map[string]ticket
 }
@@ -126,7 +134,7 @@ func New(stateDir string, clock Clock) *Service {
 		idleAt: map[string]time.Time{}, limitWait: map[string]bool{},
 		delivered: map[string]map[string]bool{}, blocks: map[string]int{}, info: map[string]SessionInfo{},
 		toolCalls: map[string]int{}, limitSessions: map[string]bool{}, changed: make(chan struct{}),
-		tickets: map[string]ticket{}}
+		tickets: map[string]ticket{}, usage: map[string]UsageWindow{}, wasFrozen: map[string]bool{}}
 }
 
 func (s *Service) now() time.Time { return s.clock.Now().UTC() }
@@ -247,6 +255,8 @@ func (s *Service) do(c Caller, op string, fn func(t *tx) error) error {
 		_ = st.rollback()
 		return err
 	}
+	// The operation can end a stop of the sessions (pause with the mode off): the times of the leases start now.
+	s.thaw(st, t.now)
 	return nil
 }
 
@@ -391,7 +401,11 @@ func (s *Service) seen(sess string, l *Lease) time.Time {
 }
 
 // leaseOver says if a lease ended, and why.
-func (s *Service) leaseOver(cfg Config, l *Lease, now time.Time) (bool, string) {
+func (s *Service) leaseOver(cfg Config, l *Lease, now time.Time, frozen bool) (bool, string) {
+	// The sessions of the role are stopped (a pause of the user, or the budget): the lease waits.
+	if frozen {
+		return false, ""
+	}
 	if g, ok := s.goneAt[l.Session]; ok && now.Sub(g) >= cfg.duration(cfg.Leases.Grace) {
 		return true, "the session went away"
 	}
@@ -410,11 +424,12 @@ func (s *Service) sweep(st *store) error {
 	now := s.now()
 	c := Caller{User: st.cfg.Owner, Session: "happiest-funnel", Role: "service", Project: st.cfg.Project}
 	t := &tx{s: s, st: st, c: c, now: now}
+	s.thaw(st, now)
 	for _, id := range sortedKeys(st.tasks) {
 		task := st.tasks[id]
 		changed := false
 		if task.Lease != nil {
-			if over, why := s.leaseOver(st.cfg, task.Lease, now); over {
+			if over, why := s.leaseOver(st.cfg, task.Lease, now, s.frozen(st, task.Role, now) != ""); over {
 				note := fmt.Sprintf("%s: the lease of %s ended (%s)", now.Format(time.RFC3339), task.Lease.Session, why)
 				task.Notes = append(task.Notes, note)
 				task.LastSession = task.Lease.Session
@@ -427,7 +442,7 @@ func (s *Service) sweep(st *store) error {
 			}
 		}
 		if task.ReviewLease != nil {
-			if over, why := s.leaseOver(st.cfg, task.ReviewLease, now); over {
+			if over, why := s.leaseOver(st.cfg, task.ReviewLease, now, s.frozen(st, RoleVerifier, now) != ""); over {
 				task.Notes = append(task.Notes, fmt.Sprintf("%s: the review lease of %s ended (%s)",
 					now.Format(time.RFC3339), task.ReviewLease.Session, why))
 				task.ReviewLease = nil

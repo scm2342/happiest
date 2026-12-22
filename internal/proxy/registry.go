@@ -78,6 +78,8 @@ type Registry struct {
 	// SessionRole gives the role that a session had in the work funnel (it can have ended), also for a prefix of
 	// its ID; "" for none. nil: no work funnel (only the registry knows roles). An error refuses the tool call.
 	SessionRole func(ctx context.Context, id string) (string, error)
+	// SessionProject gives the project of a session that has or had a role in the work funnel ("" for none).
+	SessionProject func(ctx context.Context, id string) (string, error)
 	// IsProject tells whether a workspace is a project of the work funnel (question 80: a session that a tool starts
 	// there would get the role inbox, thus the proxy refuses the spawn). nil: no work funnel, no check.
 	IsProject func(ctx context.Context, workspace string) (bool, error)
@@ -127,12 +129,21 @@ func (r *Registry) toolsFor(e *Entry) map[string]bool {
 	if e == nil || e.Role == "" {
 		return r.MCPTools
 	}
-	if r.RoleMCPTools != nil {
-		return r.RoleMCPTools
-	}
 	m := map[string]bool{}
-	for _, t := range DefaultMCPTools {
-		m[t] = true
+	if r.RoleMCPTools != nil {
+		for t := range r.RoleMCPTools {
+			m[t] = true
+		}
+	} else {
+		for _, t := range DefaultMCPTools {
+			m[t] = true
+		}
+	}
+	// The session of the user reads the sessions of its project (mcpfilter.go, InboxReadTools).
+	if e.Role == funnel.RoleInbox {
+		for _, t := range InboxReadTools {
+			m[t] = true
+		}
 	}
 	return m
 }

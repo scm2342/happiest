@@ -819,3 +819,66 @@ func TestOneTaskForEachSessionOfAnImplementer(t *testing.T) {
 	e.op(a, funnel.OpSubmit, map[string]any{"task": t1, "branch": "happiest/" + t1, "commit": "abc1235", "tests": "ok"})
 	want(t, e.tick(), "stop new1", "create happiest/verifier new4")
 }
+
+// pause with the mode now: the dispatcher stops the running sessions of the roles and starts none. After pause
+// with the mode off it wakes the stopped session, which holds its task.
+func TestPauseNowStopsAndResumesTheSessions(t *testing.T) {
+	e := setup(t)
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": funnel.PushOff})
+	a := e.session("A", funnel.RoleImplementer)
+	t1 := e.ready("one", funnel.RoleImplementer)
+	e.tick()
+	e.h.take()
+	if got := e.claim(a); got != t1 {
+		t.Fatalf("A claimed %s", got)
+	}
+	e.ready("two", funnel.RoleImplementer)
+	want(t, e.tick())
+	e.op(e.human, funnel.OpPause, map[string]any{"mode": funnel.PauseNow})
+	want(t, e.tick(), "stop A")
+	// The session still runs in the next run: no second stop within HaltRepeat.
+	want(t, e.tick())
+	// The backend ended: the stop that each ended session gets, and no wake while the role is stopped.
+	e.svc.SessionGone("A")
+	e.clk.advance(3 * time.Hour)
+	want(t, e.tick(), "stop A")
+	want(t, e.tick())
+	e.op(e.human, funnel.OpPause, map[string]any{"mode": funnel.PauseOff})
+	want(t, e.tick(), "send A")
+	v, err := e.svc.DispatchView(e.human)
+	e.ok(err)
+	for _, sv := range v.Sessions {
+		if sv.ID == "A" && (len(sv.Holds) != 1 || sv.Holds[0] != t1) {
+			t.Fatalf("A after the pause: %+v", sv)
+		}
+	}
+}
+
+// The budget: at the percent of a usage window the user gets one notification, the dispatcher stops the sessions
+// of the agents, and it wakes them when the window starts again.
+func TestBudgetStopsAndResumesTheSessions(t *testing.T) {
+	e := setup(t)
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": funnel.PushOff})
+	e.op(e.human, funnel.OpSetBudget, map[string]any{"window": "5h", "percent": 80})
+	a := e.session("A", funnel.RoleImplementer)
+	in := e.session("U", funnel.RoleInbox)
+	_ = in
+	t1 := e.ready("one", funnel.RoleImplementer)
+	e.tick()
+	e.h.take()
+	if got := e.claim(a); got != t1 {
+		t.Fatalf("A claimed %s", got)
+	}
+	now := e.clk.Now()
+	reset := now.Add(2 * time.Hour)
+	e.svc.SetUsage(map[string]funnel.UsageWindow{"5h": {Percent: 79, Reset: reset, At: now}})
+	want(t, e.tick())
+	e.svc.SetUsage(map[string]funnel.UsageWindow{"5h": {Percent: 81, Reset: reset, At: now}})
+	want(t, e.tick(), "stop A", "notify happiest: the budget is reached (p)")
+	e.svc.SessionGone("A")
+	e.clk.advance(time.Hour)
+	e.svc.SetUsage(map[string]funnel.UsageWindow{"5h": {Percent: 84, Reset: reset, At: e.clk.Now()}})
+	want(t, e.tick())
+	e.clk.advance(time.Hour + time.Second)
+	want(t, e.tick(), "send A")
+}

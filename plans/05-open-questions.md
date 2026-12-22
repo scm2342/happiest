@@ -760,3 +760,25 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     - C. No copy for now.
     Recommendation: A.
     **Decision (user, 2026-12-20):** A, one time each day.
+97. ~~**Can a session look into the sessions of the agents?**~~ (02, "MCP"; 06, "Configuration"; question 69)
+    The proxy refused each read of a session with a role, and a session with a role had only `change_title`. The
+    user wants to read the sessions of the agents from the session of the user, to learn from them.
+    - A. The role `inbox` gets the read tools of Happier; the target is a session with a role in the same project.
+      Risk: the text of a worker session reaches the session that records the answers of the user.
+    - B. Each session without a role can read each session. Risk: a session outside a project reads the work of
+      all projects.
+    - C. No change: the user reads the sessions in the Happier app.
+    Recommendation: A.
+    **Decision (user, 2026-12-22):** the user asked for the function; built as A, the smallest of the options.
+98. **Does a project get a budget of tokens?** (06, "Configuration", "The budget")
+    Built on 2026-12-22: a stop of the agents at a percent of a usage window of the subscription. The user also
+    asked for a budget "per workspace per token increment". The proxy can count the tokens of each session from
+    the model answers, and the service knows the project of each session.
+    - A. A budget of tokens for each project. The agents of the project stop when it is used; the user gives the
+      next amount (`happiest-funnel budget tokens +5M`). Risk: tokens of different kinds have different costs (a
+      cached input token is cheap, an output token is expensive); the count needs weights to mean something.
+    - B. As A, but the unit is the cost at the list prices of the provider (a number of dollars), also with a
+      subscription. Risk: a table of prices in happiest that becomes old.
+    - C. Only the count: `happiest-funnel budget` shows the tokens of each project and each task; no stop.
+    - D. No token budget; the percent of the usage windows is sufficient.
+    Recommendation: B with the count of C; the weights of A are the same table as the prices of B.

@@ -160,6 +160,7 @@ func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pa
 		fl = &proxy.Funnel{Socket: funnelSocket, User: os.Getenv("HAPPIEST_USER"), Registry: reg, Log: log, Metrics: mx}
 		fl.Attach()
 		model.OnLimit = fl.Limit
+		model.OnUsage = fl.Usage
 		go fl.Run(ctx)
 		mx.Counter("happiest_funnel_requests_total", "Requests of session pods to /funnel, by route and result.")
 	}

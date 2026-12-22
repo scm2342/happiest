@@ -127,8 +127,9 @@ Parts of the funnel specification that this plan does not take (the user, questi
 ## Configuration
 
 Only the service writes the state repository, also its configuration. No session can change it. There is one
-exception: the role `inbox` can set the model of a role (the tool `set_model`) and what happiest tells the user
-(the tool `set_push`), when the user says so.
+exception: the role `inbox` can set the model of a role (the tool `set_model`), what happiest tells the user
+(the tool `set_push`), the stop of the agents (the tool `pause`) and the budget (the tool `budget`), when the user
+says so.
 
 - `config/project.yaml` in the state repository of a project. Its keys:
   - the ID formats and the first free numbers;
@@ -149,6 +150,41 @@ exception: the role `inbox` can set the model of a role (the tool `set_model`) a
   the pod. Thus a change applies to each session that starts or resumes after it, not to a pod that runs.
   A session without a role is not changed: the manifest option `sessionEnv` can set `ANTHROPIC_MODEL` for all
   sessions, and the model of a role replaces it.
+- **Stop the agents** (2026-12-22). `happiest-funnel pause [--now] [role…]` and `resume [role…]`; the tool `pause`
+  of the roles `inbox` and `human` with the mode `on`, `now` or `off`. The keys are `roles.<role>.paused` and
+  `roles.<role>.stopped`.
+  - `on`: `next_item` gives the role no task, and the dispatcher starts and wakes no session of the role. A running
+    session finishes its task.
+  - `now`: as `on`, and the dispatcher stops the running sessions of the role (`session stop`). The service does not
+    end the lease of a stopped session: each task stays with its session.
+  - `off`: the roles run again. The grace time and the idle time of the leases start at this moment, and the
+    dispatcher wakes each stopped session that holds a task (the rule for a session whose backend ended). The
+    session continues with its context.
+  - A stop ends the turn of the agent. Changes that are not committed stay in the worktree of the task.
+- **The budget** (2026-12-22). The provider gives no interface for the usage of a subscription. But each model
+  answer has the usage of two windows in its headers: `anthropic-ratelimit-unified-5h-utilization` and
+  `…-7d-utilization` (a fraction; 1 is the full window), and `…-5h-reset` and `…-7d-reset` (the time when the
+  window starts again). happiest-proxy reads them from each answer to `/v1/messages` and tells the service when a
+  full percent or a reset time changes (`POST /usage` on the session socket). The service keeps the last usage in
+  memory.
+  - The configuration has `budget`: a window (`5h`, `7d`) to a percent from 1 to 100. `happiest-funnel budget`
+    shows the usage and the budget; `happiest-funnel budget <window> <percent|off>` sets it; the tool `budget` of
+    the roles `inbox` and `human` does the same. The default is no budget.
+  - When the usage of a window is at its budget or above, the agents of the project stop as with `pause --now`,
+    until the reset time of the window. Without a reset time the stop lasts 1 hour after the last answer. The user
+    gets one notification (the event `budget`: `notify` or `off`).
+  - The session of the user (the role `inbox`) continues: the budget keeps a part of the subscription for the
+    user. Its model answers also give the service the new usage.
+  - The usage is one value for the user, and the budget is a value of each project. Thus a project with a lower
+    budget stops first.
+  - After the reset time the dispatcher wakes the sessions. The first model answer gives the new usage.
+  - Unverified: the names and the values of the headers come from the program text of Claude Code 2.1, not from an
+    answer of the provider in a test. `happiest-funnel budget` shows what the proxy read. An API key has no such
+    headers; then no usage is known, and the budget does nothing.
+  - Not built: a budget of tokens for each project (question 98).
+- **The sessions of a project** (2026-12-22, question 97). `happiest-funnel sessions [task]` and the tool
+  `sessions` of the roles `inbox` and `human` list the sessions with their roles and the tasks that each one held.
+  A session of the role `inbox` can then read such a session with the read tools of Happier (02, "MCP").
 - Not here: the limits of the model requests. They are the manifest option `modelLimits` (02, "Limits").
 
 ## Files of the state (defaults of step F1)
@@ -691,6 +727,7 @@ session with the role `inbox` (question 54).
   | `questions` | `session` | `off`, `session` | A new question, blocking or not (above) |
   | `blocking` | `notify` | `off`, `notify` | A new blocking question (step F3) |
   | `task_done` | `off` | all | A task is done |
+  | `budget` | `notify` | `off`, `notify` | The usage reached the budget, and the agents stopped ("Configuration") |
 
   - The user sets a mode with `happiest-funnel push <event> <mode|default>`, or tells the inbox session (the tool
     `set_push`, for the roles `inbox` and `human`). `happiest-funnel push` shows the modes.
