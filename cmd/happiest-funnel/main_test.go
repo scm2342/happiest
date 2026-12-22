@@ -43,6 +43,15 @@ func TestCLI(t *testing.T) {
 	if got := run1("config", "get", "roles.implementer.paused"); strings.TrimSpace(got) == "true" {
 		t.Fatalf("resume: %q", got)
 	}
+	if got := run1("push"); !strings.Contains(got, "idle       both") || !strings.Contains(got, "task_done  off") {
+		t.Fatalf("push:\n%s", got)
+	}
+	if got := run1("push", "task_done", "notify"); !strings.Contains(got, "task_done  notify") {
+		t.Fatalf("push task_done notify:\n%s", got)
+	}
+	if got := run1("config", "get", "push.task_done"); strings.TrimSpace(got) != `"notify"` {
+		t.Fatalf("the mode in the configuration: %q", got)
+	}
 	if got := run1("model", "all", "opus"); strings.Count(got, "opus") < 4 {
 		t.Fatalf("model all opus:\n%s", got)
 	}

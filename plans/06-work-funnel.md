@@ -127,7 +127,8 @@ Parts of the funnel specification that this plan does not take (the user, questi
 ## Configuration
 
 Only the service writes the state repository, also its configuration. No session can change it. There is one
-exception: the role `inbox` can set the model of a role with the tool `set_model`, when the user says so.
+exception: the role `inbox` can set the model of a role (the tool `set_model`) and what happiest tells the user
+(the tool `set_push`), when the user says so.
 
 - `config/project.yaml` in the state repository of a project. Its keys:
   - the ID formats and the first free numbers;
@@ -239,7 +240,8 @@ Step F3 (04) built the dispatcher. The values below are the defaults of the agen
 - **The view** has, for each worker role: the work (the tasks that a new session can get with `next_item`), the
   sessions of the project (registered or not, the tasks that each one holds, its tool calls), the ready tasks that a
   known session had before, the open blocking questions without a notification, the open questions that no
-  session of the user got (refer to "The inbox"), and the end of a daily model limit.
+  session of the user got, the activity of the project and the done tasks (refer to "The inbox"), and the end of
+  a daily model limit.
 - **The role and the project of a session.** The service gives the role at the bind and keeps it in the state of
   the project (questions 80 and 81, below). The proxy also sends the role and the project with the event
   "registered" and with the full list.
@@ -650,6 +652,31 @@ session with the role `inbox` (question 54).
   - `roles.inbox.paused` switches the messages off.
   - Risk: a prompt of the user and the message can cross within the 30 s of a run of the dispatcher. Then Happier
     puts the message after the turn of the user.
+- **What happiest tells the user by itself** (built 2026-12-22, after the second run with a real model: the user
+  asked "status?" and "are we done?"). The configuration has `push`: an event to its mode. The modes are `off`,
+  `notify` (a notification of Happier), `session` (a message to the idle session of the user, as above) and `both`.
+
+  | Event | Default | Modes | When |
+  |-------|---------|-------|------|
+  | `idle` | `both` | all | No work runs any more: no session holds a task, and no session can start one |
+  | `questions` | `session` | `off`, `session` | A new question, blocking or not (above) |
+  | `blocking` | `notify` | `off`, `notify` | A new blocking question (step F3) |
+  | `task_done` | `off` | all | A task is done |
+
+  - The user sets a mode with `happiest-funnel push <event> <mode|default>`, or tells the inbox session (the tool
+    `set_push`, for the roles `inbox` and `human`). `happiest-funnel push` shows the modes.
+  - **idle.** The view of the dispatcher has the activity of the project: the tasks that a session holds, the tasks
+    that a session can get, and what waits (the open blocking questions, the ready tasks of the user, the tasks in
+    draft, the paused roles with a ready task). The dispatcher tells the user when work ran and then no work ran
+    for 1 minute; the time between two tasks is shorter. The text says "All tasks are done", or what waits. It
+    comes once for each stop of the work. The message to the session waits for an idle session; new work cancels
+    it. The dispatcher keeps this in memory: after its restart it says nothing until work ran again.
+  - **task_done.** The dispatcher remembers the done tasks of the last view. The done tasks of its first view are
+    known, not new. Some tasks give one message to the session.
+  - With the mode `off` of `questions` or `blocking`, the dispatcher records the questions as told. Thus a later
+    change of the mode does not send old questions.
+  - Not an event of this table: the notifications "a role stopped" and "the daily limit" (step F3). They are faults,
+    and they always come.
 - **This session is an agent.** It can record an answer that the user did not give. Today an agent also writes
   the decisions of the user into the questions file; the trust is the same. The service records the session of
   each answer. A permission request of Happier for `answer` is not a control: Happier approves all requests in

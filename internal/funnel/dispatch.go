@@ -79,6 +79,31 @@ type NotifyQuestion struct {
 	Text string `json:"text"`
 }
 
+// DoneTask is a task in the state done.
+type DoneTask struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// Activity says if work runs in a project, and what waits when no work runs.
+type Activity struct {
+	// Running counts the tasks that a session holds; Startable the tasks that a session can get with next_item.
+	// No work runs when the two are 0.
+	Running   int `json:"running"`
+	Startable int `json:"startable"`
+	// Open counts the tasks that are not done and not cancelled.
+	Open int `json:"open"`
+	// Blocking are the open blocking questions; Human the ready tasks of the user; Draft counts the tasks in draft
+	// (also the queued tasks); PausedRoles are the paused roles that have a ready task.
+	Blocking    []string `json:"blocking,omitempty"`
+	Human       []string `json:"human,omitempty"`
+	Draft       int      `json:"draft,omitempty"`
+	PausedRoles []string `json:"paused_roles,omitempty"`
+}
+
+// Busy says if work runs or can start.
+func (a Activity) Busy() bool { return a.Running > 0 || a.Startable > 0 }
+
 // DispatchView is the state of one project for the dispatcher.
 type DispatchView struct {
 	Gen     uint64                `json:"gen"`
@@ -91,6 +116,11 @@ type DispatchView struct {
 	Questions []NotifyQuestion `json:"questions,omitempty"`
 	// Push are the open questions that no session of the role inbox got a message for.
 	Push []NotifyQuestion `json:"push,omitempty"`
+	// PushModes is the mode of each event (Config.PushModes).
+	PushModes map[string]string `json:"push_modes"`
+	// Activity is for the event idle; Done are the tasks in the state done, for the event task_done.
+	Activity Activity   `json:"activity"`
+	Done     []DoneTask `json:"done,omitempty"`
 	// ModelLimitUntil: happiest-proxy refused a model request because of the daily limit; no session starts before.
 	ModelLimitUntil  time.Time `json:"model_limit_until,omitzero"`
 	ModelLimitReason string    `json:"model_limit_reason,omitempty"`
@@ -224,10 +254,39 @@ func (s *Service) DispatchView(c Caller) (DispatchView, error) {
 	for _, id := range sortedKeys(sessions) {
 		v.Sessions = append(v.Sessions, *sessions[id])
 	}
+	v.PushModes = st.cfg.PushModes()
+	for _, r := range WorkerRoles {
+		v.Activity.Startable += v.Work[r]
+	}
+	for _, id := range sortedKeys(st.tasks) {
+		task := st.tasks[id]
+		switch task.State {
+		case StateDone:
+			v.Done = append(v.Done, DoneTask{ID: task.ID, Title: task.Title})
+			continue
+		case StateCancelled:
+			continue
+		}
+		v.Activity.Open++
+		if task.Lease != nil || task.ReviewLease != nil {
+			v.Activity.Running++
+		}
+		switch {
+		case task.State == StateDraft:
+			v.Activity.Draft++
+		case task.State == StateReady && task.Role == RoleHuman:
+			v.Activity.Human = append(v.Activity.Human, task.ID)
+		case task.State == StateReady && st.cfg.Roles[task.Role].Paused && !slices.Contains(v.Activity.PausedRoles, task.Role):
+			v.Activity.PausedRoles = append(v.Activity.PausedRoles, task.Role)
+		}
+	}
 	for _, id := range sortedKeys(st.questions) {
 		q := st.questions[id]
 		if q.State == QOpen && q.Blocking && !q.Notified {
 			v.Questions = append(v.Questions, NotifyQuestion{ID: q.ID, Item: q.Item, Text: q.Text})
+		}
+		if q.State == QOpen && q.Blocking {
+			v.Activity.Blocking = append(v.Activity.Blocking, q.ID)
 		}
 		if q.State == QOpen && !q.Pushed {
 			v.Push = append(v.Push, NotifyQuestion{ID: q.ID, Item: q.Item, Text: q.Text})

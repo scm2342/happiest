@@ -73,6 +73,8 @@ const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket 
   config get [KEY]                     show the configuration, or one key (dotted, for example roles.verifier)
   config set KEY VALUE                 change one key (VALUE is JSON, or a string)
   pause [ROLE…] / resume [ROLE…]       stop or start the work of roles (default: spec, implementer, verifier)
+  push [EVENT MODE]                    show what happiest tells you by itself, or set it: EVENT is idle, questions,
+                                       blocking or task_done; MODE is off, notify, session, both or default
   model [ROLE MODEL]                   show the model of each role, or set it: ROLE is a role or all, MODEL is an
                                        alias of Claude Code (opus, sonnet, haiku), a model ID, or default
   create task --title T [options]      make a task in the state draft (create task -h: the options)
@@ -248,6 +250,26 @@ func run(args []string, out io.Writer) error {
 		}
 		if ms.Note != "" {
 			fmt.Fprintln(out, ms.Note)
+		}
+		return nil
+	case "push":
+		// push: what happiest tells the user by itself. push EVENT MODE: set the mode of an event.
+		if len(rest) != 0 && len(rest) != 2 {
+			return errUsage
+		}
+		a := funnel.Args{}
+		if len(rest) == 2 {
+			a.Event, a.Mode = rest[0], rest[1]
+		}
+		var ps funnel.Pushes
+		if err := be.call(funnel.OpSetPush, a, &ps); err != nil {
+			return err
+		}
+		for _, e := range funnel.PushEvents {
+			fmt.Fprintf(out, "%-10s %-8s %s (modes: %s)\n", e.Name, ps.Push[e.Name], e.Text, strings.Join(e.Modes, ", "))
+		}
+		if ps.Note != "" {
+			fmt.Fprintln(out, ps.Note)
 		}
 		return nil
 	case "create":

@@ -3,6 +3,7 @@ package funnel
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,6 +57,67 @@ type Config struct {
 	ReleaseTemplates     []Template `json:"release_templates"`
 	PublishDir           string     `json:"publish_dir,omitempty"`
 	Leases               Durations  `json:"leases"`
+	// Push says how the dispatcher tells the user about an event (plan 06, "What happiest tells the user"): the
+	// event to its mode. A missing event has its default (PushEvents).
+	Push map[string]string `json:"push,omitempty"`
+}
+
+// The modes of an event of Config.Push.
+const (
+	PushOff     = "off"
+	PushNotify  = "notify"  // a notification of Happier (the phone)
+	PushSession = "session" // a message to the idle session of the user (the role inbox)
+	PushBoth    = "both"
+)
+
+// The events of Config.Push.
+const (
+	// PushQuestions: a new question, blocking or not.
+	PushQuestions = "questions"
+	// PushBlocking: a new blocking question.
+	PushBlocking = "blocking"
+	// PushIdle: no work runs any more, and no session can start a task: all is done, or the rest waits.
+	PushIdle = "idle"
+	// PushTaskDone: a task is done.
+	PushTaskDone = "task_done"
+)
+
+// PushEvent is one event that the dispatcher can tell the user about.
+type PushEvent struct {
+	Name    string
+	Default string
+	Modes   []string
+	Text    string
+}
+
+// PushEvents are the events, in the order of the command `happiest-funnel push`.
+var PushEvents = []PushEvent{
+	{PushIdle, PushBoth, []string{PushOff, PushNotify, PushSession, PushBoth},
+		"no work runs any more: all is done, or the rest waits for the user"},
+	{PushQuestions, PushSession, []string{PushOff, PushSession}, "a new question, blocking or not"},
+	{PushBlocking, PushNotify, []string{PushOff, PushNotify}, "a new blocking question"},
+	{PushTaskDone, PushOff, []string{PushOff, PushNotify, PushSession, PushBoth}, "a task is done"},
+}
+
+func pushEvent(name string) (PushEvent, bool) {
+	for _, e := range PushEvents {
+		if e.Name == name {
+			return e, true
+		}
+	}
+	return PushEvent{}, false
+}
+
+// PushModes gives the mode of each event, with the defaults.
+func (c Config) PushModes() map[string]string {
+	out := map[string]string{}
+	for _, e := range PushEvents {
+		out[e.Name] = e.Default
+		if m := c.Push[e.Name]; slices.Contains(e.Modes, m) {
+			out[e.Name] = m
+		}
+	}
+	return out
 }
 
 // Severities in ascending order.
@@ -109,6 +171,15 @@ func (c Config) Validate() error {
 	for _, d := range []string{c.Leases.Grace, c.Leases.Idle, c.Leases.Hold} {
 		if _, err := time.ParseDuration(d); err != nil {
 			return fmt.Errorf("config: leases: %w", err)
+		}
+	}
+	for k, m := range c.Push {
+		e, ok := pushEvent(k)
+		if !ok {
+			return fmt.Errorf("config: push: no event %q", k)
+		}
+		if !slices.Contains(e.Modes, m) {
+			return fmt.Errorf("config: push.%s: the mode %q is not one of %v", k, m, e.Modes)
 		}
 	}
 	for _, t := range c.ReleaseTemplates {

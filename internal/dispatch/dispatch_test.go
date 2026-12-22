@@ -535,3 +535,179 @@ func TestNewQuestionsGoToTheIdleSessionOfTheUser(t *testing.T) {
 		t.Fatalf("questions that wait for a message: %+v", v.Push)
 	}
 }
+
+// done brings a task to done: a verifier approves and integrates it.
+func (e *env) done(impl funnel.Caller, task, verifier string) {
+	e.t.Helper()
+	e.op(impl, funnel.OpSubmit, map[string]any{"task": task, "branch": "happiest/" + task, "commit": "abc1234",
+		"tests": "ok"})
+	v := e.session(verifier, funnel.RoleVerifier)
+	if n := e.op(v, funnel.OpNextItem, nil).(funnel.Next); n.Next == nil || n.Next.Task.ID != task {
+		e.t.Fatalf("the verifier got %+v", n.Next)
+	}
+	e.op(v, funnel.OpApprove, map[string]any{"task": task, "commit": "abc1234"})
+	e.op(v, funnel.OpIntegrated, map[string]any{"task": task, "commit": "def5678"})
+	e.svc.SessionGone(verifier)
+}
+
+func (e *env) inboxIdle(id string) funnel.Caller {
+	e.t.Helper()
+	in := e.session(id, funnel.RoleInbox)
+	if block, _, err := e.svc.HookStop(in, funnel.StopInput{}); err != nil || block {
+		e.t.Fatalf("the Stop hook of the inbox: %v %v", block, err)
+	}
+	return in
+}
+
+// The event idle: work ran, and now no session holds a task and none can start one. The user gets one notification
+// and one message to the idle session of the user (the default mode both), after the settle time.
+func TestNoWorkRunsIsToldOnce(t *testing.T) {
+	e := setup(t)
+	e.inboxIdle("IN")
+	// No work ran yet: nothing is told.
+	e.clk.advance(5 * time.Minute)
+	want(t, e.tick())
+	c := e.session("S", funnel.RoleImplementer)
+	t1 := e.ready("first", funnel.RoleImplementer)
+	want(t, e.tick(), "send S A task of the work funnel is ready")
+	e.claim(c)
+	e.clk.advance(5 * time.Minute)
+	want(t, e.tick())
+	e.op(c, funnel.OpHeartbeat, map[string]any{"task": t1})
+	// The task is done. The time between two tasks is shorter than the settle time: nothing yet.
+	e.done(c, t1, "V1")
+	want(t, e.tick(), "stop V1")
+	e.clk.advance(IdleSettle - time.Second)
+	want(t, e.tick())
+	e.clk.advance(time.Second)
+	got := e.tick()
+	want(t, got, "notify happiest: no work runs (p)", "send IN [happiest] No work runs in the work funnel of the project p now. All tasks are done.")
+	// Once.
+	e.clk.advance(10 * time.Minute)
+	want(t, e.tick())
+
+	// Work again, then all that is left waits for the user: a blocking question and a task of the user.
+	t2 := e.ready("second", funnel.RoleImplementer)
+	e.ready("test on the phone", funnel.RoleHuman)
+	want(t, e.tick(), "send S A task of the work funnel is ready")
+	if got := e.claim(c); got != t2 {
+		t.Fatalf("claimed %s", got)
+	}
+	q := e.op(c, funnel.OpAsk, map[string]any{"item": t2, "question": "which way?", "options": []string{"a", "b"},
+		"guess": "a", "blocking": true}).(funnel.Asked).Question.ID
+	want(t, e.tick(), "notify happiest: question "+q)
+	e.clk.advance(PushSettle)
+	want(t, e.tick(), "send IN [happiest] The work funnel has 1 new question")
+	e.clk.advance(IdleSettle)
+	got = e.tick()
+	want(t, got, "notify happiest: no work runs (p)", "send IN [happiest] No work runs")
+	for _, word := range []string{"2 tasks are not done", "1 blocking question (" + q + ")", "1 task of the user (T-0003)"} {
+		if !strings.Contains(got[1], word) {
+			t.Errorf("the message has no %q: %s", word, got[1])
+		}
+	}
+}
+
+// The message to the session waits for an idle session of the user; new work cancels it. The modes of the event.
+func TestNoWorkRunsModes(t *testing.T) {
+	e := setup(t)
+	c := e.session("S", funnel.RoleImplementer)
+	round := func(verifier string) {
+		t.Helper()
+		id := e.ready("a task", funnel.RoleImplementer)
+		e.tick()
+		e.claim(c)
+		e.done(c, id, verifier)
+		e.tick()
+		e.h.take()
+		e.clk.advance(IdleSettle)
+	}
+	// No idle session of the user: the notification comes, the message waits.
+	round("V1")
+	want(t, e.tick(), "notify happiest: no work runs (p)")
+	e.clk.advance(time.Minute)
+	want(t, e.tick())
+	in := e.inboxIdle("IN")
+	e.clk.advance(PushSettle)
+	want(t, e.tick(), "send IN [happiest] No work runs")
+	// New work before a session is idle: the message is cancelled.
+	e.svc.HookPrompt(in)
+	round("V2")
+	want(t, e.tick(), "notify happiest: no work runs (p)")
+	id := e.ready("more", funnel.RoleImplementer)
+	want(t, e.tick(), "send S A task of the work funnel is ready")
+	e.claim(c)
+	e.inboxIdle("IN")
+	e.clk.advance(10 * time.Minute)
+	want(t, e.tick())
+	e.op(c, funnel.OpHeartbeat, map[string]any{"task": id})
+	e.done(c, id, "V3")
+	e.tick()
+	e.h.take()
+	e.clk.advance(IdleSettle)
+	want(t, e.tick(), "notify happiest: no work runs (p)", "send IN [happiest] No work runs")
+
+	// The modes.
+	for mode, calls := range map[string][]string{
+		funnel.PushOff:     {},
+		funnel.PushNotify:  {"notify happiest: no work runs (p)"},
+		funnel.PushSession: {"send IN [happiest] No work runs"},
+	} {
+		e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": mode})
+		round("V-" + mode)
+		want(t, e.tick(), calls...)
+	}
+	// A dispatcher that starts while no work runs says nothing.
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": "default"})
+	e.newDispatcher()
+	e.clk.advance(10 * time.Minute)
+	for _, call := range e.tick() {
+		if !strings.HasPrefix(call, "stop ") { // the stop of each session whose backend ended
+			t.Errorf("a new dispatcher without work: %s", call)
+		}
+	}
+	e.clk.advance(10 * time.Minute)
+	want(t, e.tick())
+}
+
+// The event task_done (off by default), and the events of the questions with the mode off.
+func TestTaskDoneAndQuestionModes(t *testing.T) {
+	e := setup(t)
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": funnel.PushOff})
+	c := e.session("S", funnel.RoleImplementer)
+	e.inboxIdle("IN")
+	t1 := e.ready("first", funnel.RoleImplementer)
+	e.tick()
+	e.claim(c)
+	e.done(c, t1, "V1")
+	want(t, e.tick(), "stop V1") // task_done is off
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushTaskDone, "mode": funnel.PushBoth})
+	e.clk.advance(time.Minute)
+	want(t, e.tick()) // the old done task is not told
+	t2 := e.ready("second", funnel.RoleImplementer)
+	e.tick()
+	e.claim(c)
+	e.done(c, t2, "V2")
+	want(t, e.tick(), "notify happiest: "+t2+" is done (p)", "send IN [happiest] Done in the work funnel: "+t2+" \"second\".",
+		"stop V2")
+	// A new dispatcher knows the done tasks of its first view.
+	e.newDispatcher()
+	want(t, e.tick(), "stop V1", "stop V2") // only the stop of each session whose backend ended
+
+	// questions and blocking with the mode off: nothing is sent, also not later.
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushQuestions, "mode": funnel.PushOff})
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushBlocking, "mode": funnel.PushOff})
+	t3 := e.ready("third", funnel.RoleImplementer)
+	e.tick()
+	e.h.take()
+	e.claim(c)
+	e.op(c, funnel.OpAsk, map[string]any{"item": t3, "question": "which way?", "options": []string{"a", "b"},
+		"guess": "a", "blocking": true})
+	want(t, e.tick())
+	e.clk.advance(time.Minute)
+	want(t, e.tick())
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushQuestions, "mode": "default"})
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushBlocking, "mode": "default"})
+	e.clk.advance(time.Minute)
+	want(t, e.tick())
+}

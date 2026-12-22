@@ -106,6 +106,11 @@ var Tools = []Tool{
 		"model is an alias of Claude Code (opus, sonnet, haiku) or a model ID; default removes the setting. Without " +
 		"role the tool only shows the models. A session uses the model from its next start. Call it only when the " +
 		"user asks for it.", obj(nil, map[string]any{"role": str, "model": str})},
+	{OpSetPush, "Show or set what happiest tells the user by itself. event is idle (no work runs any more), " +
+		"questions (a new question), blocking (a new blocking question) or task_done (a task is done). mode is off, " +
+		"notify (a notification of Happier), session (a message to this session when it is idle), both, or default. " +
+		"questions has only off and session; blocking has only off and notify. Without event the tool only shows " +
+		"the modes. Call it only when the user asks for it.", obj(nil, map[string]any{"event": str, "mode": str})},
 	{OpRoadmap, "Show the releases in order, with the tasks by state, the open blocking questions and the tasks of " +
 		"the user; then the backlog.", obj(nil, map[string]any{})},
 }
@@ -165,6 +170,8 @@ type Args struct {
 	Release  string            `json:"release"`
 	Role     string            `json:"role"`
 	Model    string            `json:"model"`
+	Event    string            `json:"event"`
+	Mode     string            `json:"mode"`
 	Kind     string            `json:"kind"`
 	Fields   map[string]string `json:"fields"`
 	ADRs     map[string]string `json:"adrs"`
@@ -311,6 +318,8 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		return Done{true}, s.Init(c, a.Project, a.Owner)
 	case OpSetModel:
 		return s.SetModel(c, a.Role, a.Model)
+	case OpSetPush:
+		return s.SetPush(c, a.Event, a.Mode)
 	case OpConfigGet:
 		v, err := s.ConfigGet(c, a.Key)
 		return map[string]string{"value": v}, err

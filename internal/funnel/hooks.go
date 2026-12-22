@@ -62,7 +62,9 @@ var DefaultBriefs = map[string]string{
 		"is not clear. You can also make releases and tasks, change the order of the work, and show the roadmap. " +
 		"When the user wants another model for a role (for example opus for the verifier), call set_model. " +
 		"A message that starts with [happiest] comes from the dispatcher, not from the user: it tells you that " +
-		"there are new questions. Show them as a batch, and wait for the answer of the user.",
+		"there are new questions, that tasks are done, or that no work runs. Do what it says (show the questions " +
+		"as a batch, or tell the user the state), and wait for the answer of the user. When the user wants more or " +
+		"fewer of these messages, call set_push.",
 }
 
 // HookStart is the hook SessionStart: the brief of the role, the tasks that the session holds, and the answers that

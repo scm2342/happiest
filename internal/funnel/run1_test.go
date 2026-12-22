@@ -273,3 +273,86 @@ func TestUpdateItemListsAndQueued(t *testing.T) {
 		t.Error("queued=true is accepted (mark_ready does this)")
 	}
 }
+
+func TestSetPush(t *testing.T) {
+	e := setup(t)
+	in := e.caller(RoleInbox, "in1")
+	v, err := e.s.Dispatch(in, OpSetPush, json.RawMessage(`{}`))
+	e.ok(err)
+	def := map[string]string{PushIdle: PushBoth, PushQuestions: PushSession, PushBlocking: PushNotify, PushTaskDone: PushOff}
+	if p := v.(Pushes).Push; len(p) != len(def) {
+		t.Fatalf("the defaults: %v", p)
+	} else {
+		for k, m := range def {
+			if p[k] != m {
+				t.Errorf("default of %s: %q, want %q", k, p[k], m)
+			}
+		}
+	}
+	p, err := e.s.SetPush(in, PushTaskDone, PushSession)
+	e.ok(err)
+	if p.Push[PushTaskDone] != PushSession || p.Push[PushIdle] != PushBoth {
+		t.Errorf("after task_done=session: %v", p.Push)
+	}
+	view, err := e.s.DispatchView(e.human)
+	e.ok(err)
+	if view.PushModes[PushTaskDone] != PushSession || view.PushModes[PushBlocking] != PushNotify {
+		t.Errorf("the view: %v", view.PushModes)
+	}
+	p, err = e.s.SetPush(e.human, PushTaskDone, "default")
+	e.ok(err)
+	if p.Push[PushTaskDone] != PushOff {
+		t.Errorf("after default: %v", p.Push)
+	}
+	for _, bad := range [][2]string{{"nothing", "off"}, {PushQuestions, PushNotify}, {PushBlocking, PushSession},
+		{PushIdle, "loud"}} {
+		if _, err := e.s.SetPush(in, bad[0], bad[1]); err == nil {
+			t.Errorf("%v is accepted", bad)
+		}
+	}
+	if err := e.s.ConfigSet(e.human, "push.idle", "loud"); err == nil {
+		t.Error("config set push.idle loud is accepted")
+	}
+	e.ok(e.s.ConfigSet(e.human, "push.idle", "off"))
+	_, err = e.s.SetPush(e.caller(RoleImplementer, "i1"), PushIdle, PushOff)
+	e.refused(err)
+}
+
+// The activity of a project for the event idle.
+func TestActivity(t *testing.T) {
+	e := setup(t)
+	act := func() Activity {
+		t.Helper()
+		v, err := e.s.DispatchView(e.human)
+		e.ok(err)
+		return v.Activity
+	}
+	if a := act(); a.Busy() || a.Open != 0 {
+		t.Fatalf("an empty project: %+v", a)
+	}
+	id := e.ready(TaskSpec{Title: "one"})
+	_, err := e.s.CreateTask(e.human, TaskSpec{Title: "later", Role: RoleImplementer})
+	e.ok(err)
+	if a := act(); !a.Busy() || a.Startable != 1 || a.Running != 0 || a.Open != 2 || a.Draft != 1 {
+		t.Fatalf("a ready task: %+v", a)
+	}
+	e.ok(e.s.ConfigSet(e.human, "roles.implementer.paused", "true"))
+	if a := act(); a.Busy() || len(a.PausedRoles) != 1 {
+		t.Fatalf("a paused role: %+v", a)
+	}
+	e.ok(e.s.ConfigSet(e.human, "roles.implementer.paused", "false"))
+	c := e.caller(RoleImplementer, "i1")
+	n, err := e.s.NextItem(c)
+	e.ok(err)
+	if n == nil || n.Task.ID != id {
+		t.Fatalf("next_item: %+v", n)
+	}
+	if a := act(); !a.Busy() || a.Running != 1 || a.Startable != 0 {
+		t.Fatalf("a claimed task: %+v", a)
+	}
+	_, _, err = e.s.Ask(c, AskSpec{Item: id, Text: "which?", Options: []string{"a", "b"}, Guess: "a", Blocking: true})
+	e.ok(err)
+	if a := act(); a.Busy() || len(a.Blocking) != 1 || a.Open != 2 {
+		t.Fatalf("a parked task: %+v", a)
+	}
+}

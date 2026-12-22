@@ -306,6 +306,51 @@ func (s *Service) SetModel(c Caller, role, model string) (Models, error) {
 	return out, err
 }
 
+// Pushes is the answer of set_push: the mode of each event, and what the events and the modes are.
+type Pushes struct {
+	Push map[string]string `json:"push"`
+	Note string            `json:"note,omitempty"`
+}
+
+// SetPush is the tool set_push: it sets how the dispatcher tells the user about an event, and gives the mode of
+// each event. Without an event it only gives them. The mode "default" (or "") removes the setting. The user and the
+// role inbox.
+func (s *Service) SetPush(c Caller, event, mode string) (Pushes, error) {
+	var out Pushes
+	err := s.do(c, OpSetPush, func(t *tx) error {
+		cfg := t.cfg()
+		if event != "" {
+			e, ok := pushEvent(event)
+			if !ok {
+				return refused("no event %q: one of idle, questions, blocking, task_done", event)
+			}
+			next := map[string]string{}
+			for k, v := range cfg.Push {
+				next[k] = v
+			}
+			switch {
+			case mode == "" || mode == "default":
+				delete(next, event)
+			case slices.Contains(e.Modes, mode):
+				next[event] = mode
+			default:
+				return refused("the event %s has the modes %v (or default), not %q", event, e.Modes, mode)
+			}
+			cfg.Push = next
+			t.st.cfg = cfg
+			t.ids = append(t.ids, "config")
+			if err := t.st.writeConfig(); err != nil {
+				return err
+			}
+		}
+		out.Push = cfg.PushModes()
+		out.Note = "notify is a notification of Happier; session is a message to the idle session of the user; both " +
+			"is the two."
+		return nil
+	})
+	return out, err
+}
+
 // ModelOf gives the model of a role in a project ("" is the default of Claude Code, also on an error).
 func (s *Service) ModelOf(project, role string) string {
 	if project == "" || role == "" {

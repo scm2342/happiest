@@ -67,6 +67,9 @@ const (
 	// time and the first of the questions is known for this time. Thus some questions in sequence give one message,
 	// and a user who types the next prompt is not interrupted at once.
 	PushSettle = 20 * time.Second
+	// IdleSettle: the dispatcher tells the user that no work runs when this was so for this time. The time between
+	// two tasks is shorter.
+	IdleSettle = time.Minute
 	// TicketEnv is the variable that gives a session of the dispatcher its ticket (question 80). The backend entry
 	// must not set it: a variable of the entry wins over `--env` (spike F0-3).
 	TicketEnv = "HAPPIEST_FUNNEL_TICKET"
@@ -85,7 +88,28 @@ const (
 const msgPush = "[happiest] The work funnel has %d new %s for the user: %s. Call the tool inbox with limit 5 and " +
 	"show the batch to the user. Do not answer a question yourself."
 
+// The messages of the other events to an idle session of the role inbox.
+const (
+	msgIdle = "[happiest] No work runs in the work funnel of the project %s now. %s Tell the user in a few lines " +
+		"what is done and what waits for the user (the tool roadmap has the state). Do not start work yourself."
+	msgDone = "[happiest] Done in the work funnel: %s. Tell the user in one line for each task."
+)
+
 type key struct{ project, role string }
+
+// activity is what the dispatcher remembers about the work of a project, for the events idle and task_done.
+type activity struct {
+	// busy: work ran since the last message "no work runs". idleSince is when the dispatcher first saw no work.
+	busy      bool
+	idleSince time.Time
+	// notified and sent: the notification and the session message of this idle time are out.
+	notified, sent bool
+	// done are the done tasks that the dispatcher knows; known is false before the first view. toSend are the
+	// done tasks that wait for an idle session of the user.
+	done   map[string]bool
+	known  bool
+	toSend []funnel.DoneTask
+}
 
 // sess is what the dispatcher remembers about a session.
 type sess struct {
@@ -123,6 +147,7 @@ type Dispatcher struct {
 	limitSent time.Time
 	// pushSeen is the time when the dispatcher first saw questions of a project that no session got.
 	pushSeen map[string]time.Time
+	activity map[string]*activity
 }
 
 func (d *Dispatcher) init() {
@@ -133,6 +158,9 @@ func (d *Dispatcher) init() {
 	}
 	if d.pushSeen == nil {
 		d.pushSeen = map[string]time.Time{}
+	}
+	if d.activity == nil {
+		d.activity = map[string]*activity{}
 	}
 	if d.Now == nil {
 		d.Now = func() time.Time { return time.Now().UTC() }
@@ -277,23 +305,10 @@ func (d *Dispatcher) send(ctx context.Context, id string, s *sess, registered bo
 	return nil
 }
 
-// push sends the new questions to one session of the user (the role inbox), when that session is idle: registered,
-// its last turn ended, and nothing came after it. Of some idle sessions, the one that the user used last gets the
-// message. Without an idle session the questions wait; the notification of a blocking question does not wait.
-// `roles.inbox.paused` switches this off.
-func (d *Dispatcher) push(ctx context.Context, v funnel.DispatchView, now time.Time) error {
-	if len(v.Push) == 0 || v.Roles[funnel.RoleInbox].Paused {
-		delete(d.pushSeen, v.Project)
-		return nil
-	}
-	seen, ok := d.pushSeen[v.Project]
-	if !ok {
-		seen = now
-		d.pushSeen[v.Project] = now
-	}
-	if now.Sub(seen) < PushSettle {
-		return nil
-	}
+// idleInbox gives the session of the user (the role inbox) that can get a message: registered, its last turn
+// ended, and nothing came after it for PushSettle. Of some such sessions, the one that the user used last. "" when
+// there is none.
+func idleInbox(v funnel.DispatchView, now time.Time) string {
 	var to *funnel.SessionView
 	for i, sv := range v.Sessions {
 		if sv.Role != funnel.RoleInbox || !sv.Registered || sv.IdleSince.IsZero() || now.Sub(sv.IdleSince) < PushSettle {
@@ -304,11 +319,43 @@ func (d *Dispatcher) push(ctx context.Context, v funnel.DispatchView, now time.T
 		}
 	}
 	if to == nil {
+		return ""
+	}
+	return to.ID
+}
+
+// sessionMode and notifyMode tell if the mode of an event has the message to the session, or the notification.
+func sessionMode(m string) bool { return m == funnel.PushSession || m == funnel.PushBoth }
+func notifyMode(m string) bool  { return m == funnel.PushNotify || m == funnel.PushBoth }
+
+// push sends the new questions to one session of the user (the role inbox), when that session is idle (idleInbox).
+// Without an idle session the questions wait; the notification of a blocking question does not wait.
+// `roles.inbox.paused` stops this for a time. With the mode off of the event questions, the questions are recorded
+// as sent, so that a later change of the mode does not send the old questions.
+func (d *Dispatcher) push(ctx context.Context, v funnel.DispatchView, now time.Time) error {
+	if len(v.Push) == 0 || v.Roles[funnel.RoleInbox].Paused {
+		delete(d.pushSeen, v.Project)
 		return nil
 	}
 	ids := make([]string, 0, len(v.Push))
 	for _, q := range v.Push {
 		ids = append(ids, q.ID)
+	}
+	if !sessionMode(v.PushModes[funnel.PushQuestions]) {
+		delete(d.pushSeen, v.Project)
+		return d.Funnel.MarkPushed(v.Project, ids)
+	}
+	seen, ok := d.pushSeen[v.Project]
+	if !ok {
+		seen = now
+		d.pushSeen[v.Project] = now
+	}
+	if now.Sub(seen) < PushSettle {
+		return nil
+	}
+	to := idleInbox(v, now)
+	if to == "" {
+		return nil
 	}
 	word, list := "questions", ids
 	if len(ids) == 1 {
@@ -317,12 +364,139 @@ func (d *Dispatcher) push(ctx context.Context, v funnel.DispatchView, now time.T
 	if len(list) > 10 {
 		list = append(slices.Clone(list[:10]), "…")
 	}
-	if err := d.Happier.Send(ctx, to.ID, fmt.Sprintf(msgPush, len(ids), word, strings.Join(list, ", "))); err != nil {
-		return fmt.Errorf("push of the questions to %s: %w", to.ID, err)
+	if err := d.Happier.Send(ctx, to, fmt.Sprintf(msgPush, len(ids), word, strings.Join(list, ", "))); err != nil {
+		return fmt.Errorf("push of the questions to %s: %w", to, err)
 	}
 	delete(d.pushSeen, v.Project)
-	d.Log.Info("dispatch: new questions to the session of the user", "session", to.ID, "questions", len(ids))
+	d.Log.Info("dispatch: new questions to the session of the user", "session", to, "questions", len(ids))
 	return d.Funnel.MarkPushed(v.Project, ids)
+}
+
+// idleText says in one or two sentences why no work runs.
+func idleText(a funnel.Activity) string {
+	if a.Open == 0 {
+		return "All tasks are done."
+	}
+	var parts []string
+	if n := len(a.Blocking); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d blocking %s (%s)", n, plural(n, "question"), short(a.Blocking)))
+	}
+	if n := len(a.Human); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s of the user (%s)", n, plural(n, "task"), short(a.Human)))
+	}
+	if a.Draft > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s in draft", a.Draft, plural(a.Draft, "task")))
+	}
+	if len(a.PausedRoles) > 0 {
+		parts = append(parts, "paused: "+strings.Join(a.PausedRoles, ", "))
+	}
+	out := fmt.Sprintf("%d %s not done, and no session can start one.", a.Open, plural(a.Open, "task is", "tasks are"))
+	if len(parts) > 0 {
+		out += " Waiting: " + strings.Join(parts, "; ") + "."
+	}
+	return out
+}
+
+func plural(n int, one string, many ...string) string {
+	switch {
+	case n == 1:
+		return one
+	case len(many) > 0:
+		return many[0]
+	}
+	return one + "s"
+}
+
+func short(ids []string) string {
+	if len(ids) > 5 {
+		return strings.Join(ids[:5], ", ") + ", …"
+	}
+	return strings.Join(ids, ", ")
+}
+
+// tell handles the events idle and task_done (plan 06, "What happiest tells the user").
+//
+// idle: work ran, and now no session holds a task and no session can start one, for IdleSettle. The user gets one
+// notification and one message to the idle session of the user, as the mode says. The message waits for an idle
+// session; new work cancels it. After a restart the dispatcher says nothing until work ran again.
+//
+// task_done: a task that is done now and was not done in the last view. The tasks that are done in the first view
+// after a start are known, not new.
+func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.Time) error {
+	a := d.activity[v.Project]
+	if a == nil {
+		a = &activity{done: map[string]bool{}}
+		d.activity[v.Project] = a
+	}
+	var errs []error
+	to := idleInbox(v, now)
+
+	// task_done
+	mode := v.PushModes[funnel.PushTaskDone]
+	for _, t := range v.Done {
+		if a.done[t.ID] {
+			continue
+		}
+		a.done[t.ID] = true
+		if !a.known {
+			continue
+		}
+		if notifyMode(mode) {
+			d.notify(ctx, fmt.Sprintf("happiest: %s is done (%s)", t.ID, v.Project), shorten(t.Title, 200))
+		}
+		if sessionMode(mode) {
+			a.toSend = append(a.toSend, t)
+		}
+	}
+	a.known = true
+	if !sessionMode(mode) {
+		a.toSend = nil
+	}
+	if len(a.toSend) > 0 && to != "" {
+		var list []string
+		for _, t := range a.toSend {
+			list = append(list, fmt.Sprintf("%s %q", t.ID, shorten(t.Title, 80)))
+		}
+		if err := d.Happier.Send(ctx, to, fmt.Sprintf(msgDone, strings.Join(list, ", "))); err != nil {
+			errs = append(errs, fmt.Errorf("message about done tasks to %s: %w", to, err))
+		} else {
+			a.toSend, to = nil, "" // one message to the session in one run
+		}
+	}
+
+	// idle
+	if v.Activity.Busy() {
+		a.busy, a.idleSince, a.notified, a.sent = true, time.Time{}, false, false
+		return errors.Join(errs...)
+	}
+	if !a.busy {
+		return errors.Join(errs...)
+	}
+	if a.idleSince.IsZero() {
+		a.idleSince = now
+	}
+	if now.Sub(a.idleSince) < IdleSettle {
+		return errors.Join(errs...)
+	}
+	mode = v.PushModes[funnel.PushIdle]
+	text := idleText(v.Activity)
+	if !a.notified {
+		a.notified = true
+		if notifyMode(mode) {
+			d.notify(ctx, "happiest: no work runs ("+v.Project+")", text)
+		}
+	}
+	if !a.sent && sessionMode(mode) && !v.Roles[funnel.RoleInbox].Paused {
+		if to == "" {
+			return errors.Join(errs...) // the message waits for an idle session
+		}
+		if err := d.Happier.Send(ctx, to, fmt.Sprintf(msgIdle, v.Project, text)); err != nil {
+			return errors.Join(append(errs, fmt.Errorf("message \"no work runs\" to %s: %w", to, err))...)
+		}
+		d.Log.Info("dispatch: no work runs: message to the session of the user", "session", to)
+	}
+	a.busy, a.sent = false, true
+	return errors.Join(errs...)
 }
 
 func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
@@ -336,9 +510,12 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 		if q.Item != "" {
 			title += " (" + q.Item + ")"
 		}
-		if err := d.Happier.Notify(ctx, title, shorten(q.Text, 200)); err != nil {
-			errs = append(errs, fmt.Errorf("notify %s: %w", q.ID, err))
-			continue
+		// With the mode off the question is recorded as told, so that a later change does not send old questions.
+		if notifyMode(v.PushModes[funnel.PushBlocking]) {
+			if err := d.Happier.Notify(ctx, title, shorten(q.Text, 200)); err != nil {
+				errs = append(errs, fmt.Errorf("notify %s: %w", q.ID, err))
+				continue
+			}
 		}
 		notified = append(notified, q.ID)
 	}
@@ -349,6 +526,9 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 	}
 
 	if err := d.push(ctx, v, now); err != nil {
+		errs = append(errs, err)
+	}
+	if err := d.tell(ctx, v, now); err != nil {
 		errs = append(errs, err)
 	}
 

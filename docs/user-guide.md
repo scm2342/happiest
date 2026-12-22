@@ -326,7 +326,8 @@ configuration and pause the agents.
 You do not have to ask. When your `inbox` session is open and idle (its last turn ended), happiest sends it a
 message about each new question, blocking or not, after about 20 to 50 seconds. The session then shows the batch
 and waits for your answer. Some new questions give one message, and each question comes once. While a turn runs in
-the session, nothing interrupts it. To switch this off: `happiest-funnel config set roles.inbox.paused true`.
+the session, nothing interrupts it. To switch this off: `happiest-funnel push questions off` (refer to "Tell me
+when the agents stop").
 
 A question that does not block does not send a notification. The agent works on with its recommendation, and the
 question waits in the inbox. If your answer is different, the verifier is told, or a new task fixes it.
@@ -383,6 +384,29 @@ happiest-funnel pause             # spec, implementer and verifier; or name role
 No role gets a new task, and the dispatcher starts no new session. A session that works on a task finishes it. To
 stop at once, also stop the sessions in the Happier app; their tasks stay on their branches and go back to the queue
 after about 15 minutes. To go on: `happiest-funnel resume`.
+
+### "Tell me when the agents stop"
+
+happiest tells you by itself, you do not have to ask "status?":
+
+| Event | Default | When |
+|-------|---------|------|
+| `idle` | `both` | No work runs any more: all tasks are done, or the rest waits (for your answer, for one of your tasks, for a paused role) |
+| `questions` | `session` | A new question |
+| `blocking` | `notify` | A new question that blocks a task |
+| `task_done` | `off` | A task is done |
+
+`notify` is a notification of Happier on your devices. `session` is a message to your `inbox` session when it is
+open and idle; the session then tells you the state. `both` is the two. `idle` comes once, about one minute after
+the work stopped.
+
+```sh
+happiest-funnel push                     # the events and their modes
+happiest-funnel push task_done notify    # off, notify, session, both, or default
+happiest-funnel push idle off
+```
+
+Or tell your `inbox` session: "also tell me when a task is done".
 
 ### "I want another model for the agents"
 
