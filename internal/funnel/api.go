@@ -39,9 +39,10 @@ var (
 // Tools are the operations that a session can see in tools/list (filtered by its `may` list). The operations only
 // for the role human (init, config, sweep) are not MCP tools; inbox and roadmap are for the role inbox too (F5).
 var Tools = []Tool{
-	{OpNextItem, "Take the next task for your role. The answer has the task, the branch, the base, the path of the " +
-		"worktree, the commands setup (run it first, as it is), integrate and cleanup (verifier), and the checks to " +
-		"run; null when no task is ready. Call heartbeat with the task ID after setup.",
+	{OpNextItem, "Take the next task for your role. The answer has the task, its body (the description), the branch, " +
+		"the base, the path of the worktree, the commands setup (run it first, as it is), integrate and cleanup " +
+		"(verifier), the checks to run, and the answers to the questions of the task; null when no task is ready. " +
+		"Call heartbeat with the task ID after setup.",
 		obj(nil, map[string]any{})},
 	{OpHeartbeat, "Keep the lease of a task alive and leave a progress note. The first heartbeat of a claimed task " +
 		"starts the work. The answer has the answers to your questions that arrived.",
@@ -62,7 +63,9 @@ var Tools = []Tool{
 		obj([]string{"task", "findings"}, map[string]any{"task": str, "findings": strList})},
 	{OpIntegrated, "Report the new commit of an approved task on its target branch. The answer has your next task.",
 		obj([]string{"task", "commit"}, map[string]any{"task": str, "commit": str})},
-	{OpIntegrationFailed, "Report that an approved task does not go onto its target branch (for example a conflict).",
+	{OpIntegrationFailed, "Report a conflict: the changes of an approved task do not go onto its target branch. The " +
+		"task goes back to its implementer. For each other failure of the command integrate (the command says that " +
+		"it is not a conflict), use ask with the task as item and blocking true: the task stays approved.",
 		obj([]string{"task", "reason"}, map[string]any{"task": str, "reason": str})},
 	{OpReportCheck, "Report the result of a task of the kind check: the commit, passed or failed, and a summary.",
 		obj([]string{"task", "commit", "passed", "summary"}, map[string]any{"task": str, "commit": str,
@@ -264,7 +267,8 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		n, err := s.ReportCheck(c, task, a.Commit, a.Passed, a.Summary)
 		return Next{n}, err
 	case OpGetItem:
-		return s.GetItem(c, a.ID)
+		v, err := s.GetItem(c, a.ID)
+		return withBody(v), err
 	case OpListItems:
 		return s.ListItems(c, Filter{Type: a.Type, State: a.State, Release: a.Release, Role: a.Role, Kind: a.Kind})
 	case OpCreateItem:

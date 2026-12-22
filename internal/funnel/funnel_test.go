@@ -73,14 +73,14 @@ func (e *env) task(id string) Task {
 	e.t.Helper()
 	v, err := e.s.GetItem(e.human, id)
 	e.ok(err)
-	return v.(TaskView).Task
+	return v.(Task)
 }
 
 func (e *env) release(id string) Release {
 	e.t.Helper()
 	v, err := e.s.GetItem(e.human, id)
 	e.ok(err)
-	return v.(ReleaseItemView).Release
+	return v.(Release)
 }
 
 func (e *env) state(id, want string) {
@@ -170,7 +170,7 @@ func TestInitAndOneCommitForEachOperation(t *testing.T) {
 	s2 := New(filepath.Dir(e.dir), e.clk)
 	v, err := s2.GetItem(e.human, task.ID)
 	e.ok(err)
-	if v.(TaskView).Title != "x" {
+	if v.(Task).Title != "x" {
 		t.Fatal("state not read back")
 	}
 }
@@ -391,7 +391,7 @@ func TestTransitions(t *testing.T) {
 		e.ok(e.s.Cancel(e.human, b, "the answer makes it obsolete"))
 		v, err := e.s.GetItem(e.human, q.ID)
 		e.ok(err)
-		if v.(QuestionView).State != QWithdrawn {
+		if v.(Question).State != QWithdrawn {
 			t.Fatal("the question was not withdrawn")
 		}
 		e.ready(TaskSpec{Title: "p"})
@@ -479,7 +479,7 @@ func TestLeases(t *testing.T) {
 		e.ok(s2.Sweep(e.human))
 		v, err := s2.GetItem(e.human, id)
 		e.ok(err)
-		if v.(TaskView).State != StateReady {
+		if v.(Task).State != StateReady {
 			t.Fatalf("%+v", v)
 		}
 	})
@@ -663,17 +663,18 @@ func TestQuestions(t *testing.T) {
 		}
 		e.state(id, StateInProgress)
 	})
-	t.Run("blocking ask needs in_progress and the lease", func(t *testing.T) {
+	t.Run("ask needs the lease", func(t *testing.T) {
 		e := setup(t)
 		e.ready(TaskSpec{Title: "x"})
 		a, err := e.s.NextItem(e.caller(RoleImplementer, "i1"))
 		e.ok(err)
-		_, _, err = e.s.Ask(e.caller(RoleImplementer, "i1"), AskSpec{Item: a.Task.ID, Text: "?", Options: []string{"a", "b"},
-			Guess: "a", Blocking: true})
-		e.refused(err)
 		_, _, err = e.s.Ask(e.caller(RoleImplementer, "i2"), AskSpec{Item: a.Task.ID, Text: "?", Options: []string{"a", "b"},
 			Guess: "a"})
 		e.refused(err)
+		_, _, err = e.s.Ask(e.caller(RoleImplementer, "i2"), AskSpec{Item: a.Task.ID, Text: "?", Options: []string{"a", "b"},
+			Guess: "a", Blocking: true})
+		e.refused(err)
+		e.state(a.Task.ID, StateClaimed)
 	})
 	t.Run("answer against the guess: flag in review, finding when done", func(t *testing.T) {
 		e := setup(t)

@@ -27,7 +27,8 @@ var DefaultBriefs = map[string]string{
 		"in the worktree, on the branch of the task; never change the main checkout of the workspace. If the task " +
 		"has findings, fix them first; for a finding \"integration failed\", run git rebase with the target branch " +
 		"of the answer in the worktree and resolve the conflicts. Run the commands of checks of the answer. Never " +
-		"ask the user in the text of a turn: use the tool ask, with options and your recommendation. When the work " +
+		"ask the user in the text of a turn: use the tool ask, with options and your recommendation. The answer of " +
+		"next_item has the body of the task (its description) and the answers to its questions: read them. When the work " +
 		"is committed and the checks pass, call submit with the branch, the commit (git rev-parse HEAD) and a " +
 		"summary of the tests. Then continue with the task in the answer.",
 	RoleVerifier: "You are a verifier of the work funnel of happiest. Call next_item to take a task. For a task in " +
@@ -36,9 +37,13 @@ var DefaultBriefs = map[string]string{
 		"600000 ms. Check the commit against the acceptance criteria, and run the commands of checks. Do not change " +
 		"the branch. Then call reject with findings, or approve with the commit. After approve: run the command " +
 		"integrate of the answer as it is (it puts the commit onto the target branch and prints the new commit), " +
-		"then run cleanup, then call integrated with the new commit. If integrate reports a conflict, do not run " +
-		"cleanup (the implementer needs the worktree): call integration_failed with the reason that integrate " +
-		"printed. A task of " +
+		"then run cleanup, then call integrated with the new commit. A task whose state in the answer is approved " +
+		"had its review already: do not review it again and do not call approve; read the answers in the answer, " +
+		"run setup, then integrate, cleanup and integrated. If integrate reports a conflict (exit code 3), do not " +
+		"run cleanup (the implementer needs the worktree): call integration_failed with the reason that integrate " +
+		"printed. If integrate fails for another reason (it says that this is not a conflict, or the command " +
+		"itself fails), do not call integration_failed: the implementer cannot repair that. Call ask with the task " +
+		"as item and blocking true; the task stays approved, and a verifier continues after the answer. A task of " +
 		"the kind check: run setup (it prints the commit), happiest-env-load in the worktree, the commands of " +
 		"checks, then cleanup, then report_check with the commit and the result. Never ask in the text: use the " +
 		"tool ask.",

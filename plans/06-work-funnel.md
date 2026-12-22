@@ -341,14 +341,14 @@ The service checks it when a task goes from `draft` to `ready`, not at the other
 | draft | ready | `mark_ready`: the user, or a session with the role `spec` or `inbox` | The Definition of Ready passes |
 | ready | claimed | `next_item` of a session with the role of the task | Atomic; sets a lease. The answer has the branch, the base and the path of the worktree |
 | claimed | in\_progress | The first `heartbeat` of the session for the task | The session made the worktree |
-| in\_progress | blocked | `ask` with `blocking: true` | The lease ends. The answer of the tool has the next task |
+| claimed, in\_progress | blocked | `ask` with `blocking: true` | The lease ends. The answer of the tool has the next task. From `claimed`: the setup command failed, and the session asks before its first heartbeat |
 | blocked | ready | The last open blocking question of the task gets an answer | The branch, the worktree and the notes stay |
 | in\_progress | review | `submit` with the branch, the commit ID and a summary of the tests | The lease ends |
 | review | review, with a review lease | `next_item` of a verifier | Atomic. Not the session that submitted |
 | review | approved | `approve` with the commit ID that the verifier checked | Only the session with the review lease; the lease stays |
 | review | ready | `reject` with findings | Only the session with the review lease |
 | approved | done | `integrated` with the new commit ID on the target branch | The answer has the next task |
-| approved | ready | `integration_failed` with the reason (a conflict) | A finding goes to the task |
+| approved | ready | `integration_failed` with the reason (a conflict) | A finding goes to the task. Only for a conflict: for each other failure of the integration the verifier asks a blocking question, and the task stays `approved` |
 | claimed, in\_progress | ready | The lease ends | The work on the branch stays |
 | review, approved | the same state, without a lease | The review lease ends | Another verifier takes the task |
 | ready | done | `complete` with a `result`: the user, for a task of the role `human` | No lease, no branch, no review |
@@ -356,8 +356,9 @@ The service checks it when a task goes from `draft` to `ready`, not at the other
 
 - A task of the kind `check` has the role `verifier` and no review. The verifier ends it with `report_check`: the
   commit ID, passed or failed, and a summary. A failed check makes a new task of the kind `finding`.
-- A verifier can ask a blocking question about a task in `review`. The review lease ends, and no verifier gets the
-  task until the answer.
+- A verifier can ask a blocking question about a task in `review` or `approved`. The review lease ends, and no
+  verifier gets the task until the answer. The answer of `next_item` has the body of the task and the answers to its
+  questions (a maximum of 5), because the session that continues is often not the session that asked.
 - The service makes a task of the kind `finding` when an answer is against the guess of a task that is `done`.
 
 ### Which task `next_item` gives

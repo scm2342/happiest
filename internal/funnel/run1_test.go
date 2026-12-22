@@ -73,3 +73,56 @@ func TestUpdateItemSaysWhatHappened(t *testing.T) {
 		t.Errorf("a proposal: %+v", u)
 	}
 }
+
+func TestABlockingQuestionBeforeTheFirstHeartbeat(t *testing.T) {
+	e := setup(t)
+	id := e.ready(TaskSpec{Title: "x"})
+	i1 := e.caller(RoleImplementer, "i1")
+	_, err := e.s.NextItem(i1)
+	e.ok(err)
+	// The setup command failed, thus the session asks before a heartbeat.
+	_, _, err = e.s.Ask(i1, AskSpec{Item: id, Text: "Which base?", Options: []string{"main", "other"}, Guess: "main",
+		Blocking: true})
+	e.ok(err)
+	e.state(id, StateBlocked)
+}
+
+func TestAnApprovedTaskKeepsItsVerifierQuestion(t *testing.T) {
+	e := setup(t)
+	id := e.ready(TaskSpec{Title: "x"})
+	i1, v1, v2 := e.caller(RoleImplementer, "i1"), e.caller(RoleVerifier, "v1"), e.caller(RoleVerifier, "v2")
+	_, err := e.s.NextItem(i1)
+	e.ok(err)
+	_, err = e.s.Heartbeat(i1, id, "")
+	e.ok(err)
+	_, err = e.s.Submit(i1, id, "happiest/"+id, "c1", "tests")
+	e.ok(err)
+	_, err = e.s.NextItem(v1)
+	e.ok(err)
+	e.ok(e.s.Approve(v1, id, "c1"))
+	// integrate failed, and it is not a conflict: the verifier asks. The task stays approved, and no session gets
+	// it before the answer.
+	q, _, err := e.s.Ask(v1, AskSpec{Item: id, Text: "integrate fails: the checkout has changes",
+		Options: []string{"I clean it", "Use another target"}, Guess: "I clean it", Blocking: true})
+	e.ok(err)
+	e.state(id, StateApproved)
+	if a, err := e.s.NextItem(v2); err != nil || a != nil {
+		t.Fatalf("a verifier got the task before the answer: %+v %v", a, err)
+	}
+	if a, err := e.s.NextItem(i1); err != nil || a != nil {
+		t.Fatalf("the implementer got the task: %+v %v", a, err)
+	}
+	e.ok(e.s.Answer(e.human, q.ID, "I clean it"))
+	// Another verifier continues: the task is approved, and the assignment has the answer.
+	a, err := e.s.NextItem(v2)
+	e.ok(err)
+	if a == nil || a.Task.State != StateApproved || a.Commit != "c1" || a.Integrate == "" {
+		t.Fatalf("the assignment after the answer: %+v", a)
+	}
+	if len(a.Answers) != 1 || a.Answers[0].ID != q.ID || a.Answers[0].Answer != "I clean it" {
+		t.Errorf("the answers of the assignment: %+v", a.Answers)
+	}
+	_, err = e.s.Integrated(v2, id, "c2")
+	e.ok(err)
+	e.state(id, StateDone)
+}

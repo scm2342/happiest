@@ -129,7 +129,8 @@ func TestShellQuote(t *testing.T) {
 func TestBriefsNameTheCommands(t *testing.T) {
 	for role, words := range map[string][]string{
 		RoleImplementer: {"setup", "happiest-env-load", "600000", "checks", "integration failed", "git rebase"},
-		RoleVerifier:    {"setup", "happiest-env-load", "600000", "checks", "integrate", "cleanup", "integration_failed", "report_check"},
+		RoleVerifier: {"setup", "happiest-env-load", "600000", "checks", "integrate", "cleanup", "integration_failed", "report_check",
+			"not a conflict", "do not review it again"},
 	} {
 		for _, w := range words {
 			if !strings.Contains(DefaultBriefs[role], w) {

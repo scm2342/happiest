@@ -57,6 +57,20 @@ type Assignment struct {
 	Checks    []string `json:"checks,omitempty"`
 	// Commit is the commit to check, for a verifier.
 	Commit string `json:"commit,omitempty"`
+	// Answers are the answered questions of the task, the newest last (a maximum of MaxAnswers): the session that
+	// continues a task is often not the session that asked.
+	Answers []TaskAnswer `json:"answers,omitempty"`
+}
+
+// MaxAnswers is the number of answers in an assignment.
+const MaxAnswers = 5
+
+// TaskAnswer is one answered question of a task.
+type TaskAnswer struct {
+	ID       string `json:"id"`
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
+	Note     string `json:"note,omitempty"`
 }
 
 var kinds = []string{KindStep, KindFinding, KindSpike, KindCheck}
@@ -298,6 +312,14 @@ func (t *tx) assignment(task *Task) *Assignment {
 	}
 	if task.Kind == KindCheck {
 		a.Commit = task.CheckCommit
+	}
+	for _, id := range sortedKeys(t.st.questions) {
+		if q := t.st.questions[id]; q.Item == task.ID && q.State == QAnswered && q.Proposal == nil {
+			a.Answers = append(a.Answers, TaskAnswer{ID: q.ID, Question: q.Text, Answer: q.Answer, Note: q.Note})
+		}
+	}
+	if n := len(a.Answers); n > MaxAnswers {
+		a.Answers = a.Answers[n-MaxAnswers:]
 	}
 	t.commands(task, a)
 	return a

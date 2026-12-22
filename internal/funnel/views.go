@@ -57,8 +57,8 @@ func (s *Service) ListItems(c Caller, f Filter) (Items, error) {
 	return out, err
 }
 
-// TaskView, QuestionView and ReleaseItemView are an item with its body (the text of its file), for get_item. The
-// lists of items have no bodies.
+// TaskView, QuestionView and ReleaseItemView are an item with its body (the text of its file), for the answer of
+// the tool get_item. The lists of items have no bodies.
 type TaskView struct {
 	Task
 	Body string `json:"body,omitempty"`
@@ -74,16 +74,29 @@ type ReleaseItemView struct {
 	Body string `json:"body,omitempty"`
 }
 
-// GetItem is the tool get_item: a task, a question or a release, with its body.
+// withBody gives an item of GetItem in the form with its body.
+func withBody(v any) any {
+	switch x := v.(type) {
+	case Task:
+		return TaskView{x, x.Body}
+	case Question:
+		return QuestionView{x, x.Body}
+	case Release:
+		return ReleaseItemView{x, x.Body}
+	}
+	return v
+}
+
+// GetItem reads one item: a Task, a Question or a Release.
 func (s *Service) GetItem(c Caller, id string) (any, error) {
 	var out any
 	err := s.do(c, OpGetItem, func(t *tx) error {
 		if v, ok := t.st.tasks[id]; ok {
-			out = TaskView{*v, v.Body}
+			out = *v
 		} else if v, ok := t.st.questions[id]; ok {
-			out = QuestionView{*v, v.Body}
+			out = *v
 		} else if v, ok := t.st.releases[id]; ok {
-			out = ReleaseItemView{*v, v.Body}
+			out = *v
 		} else {
 			return fmt.Errorf("no item %s", id)
 		}

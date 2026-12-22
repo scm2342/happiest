@@ -70,8 +70,9 @@ func (s *Service) Ask(c Caller, spec AskSpec) (Question, *Assignment, error) {
 				task = tk
 				switch {
 				case holds(tk.Lease, c.Session):
-					if blocking && tk.State != StateInProgress {
-						return refused("%s is %s: send a heartbeat before a blocking question", tk.ID, tk.State)
+					// A question before the first heartbeat (the setup command failed): the question starts the work.
+					if tk.State != StateClaimed && tk.State != StateInProgress {
+						return refused("%s is %s", tk.ID, tk.State)
 					}
 				case holds(tk.ReviewLease, c.Session):
 				default:
