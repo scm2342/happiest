@@ -66,7 +66,7 @@ var May = map[string][]string{
 	RoleInbox: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpInbox,
 		OpRoadmap, OpSetModel, OpSetPush, OpPause, OpSetBudget, OpSessions},
 	RoleHuman: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpConfig,
-		OpSweep, OpNotified, OpPushed, OpInbox, OpRoadmap, OpSetModel, OpSetPush, OpPause,
+		OpSweep, OpNotified, OpPushed, OpArchived, OpInbox, OpRoadmap, OpSetModel, OpSetPush, OpPause,
 		OpSetBudget, OpSessions},
 }
 

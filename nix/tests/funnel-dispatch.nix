@@ -55,7 +55,7 @@ let
           fi ;;
       esac
       log submitted "$1"
-      mcp submit "{\"task\":\"$1\",\"branch\":\"happiest/$1\",\"commit\":\"c0ffee$1\",\"tests\":\"ok\"}"
+      mcp submit "{\"task\":\"$1\",\"branch\":\"happiest/$1\",\"commit\":\"c0ffee''${1#T-}\",\"tests\":\"ok\"}"
     }
     if [ "$ROLE" = verifier ]; then
       ans=$(mcp next_item '{}')
@@ -66,7 +66,7 @@ let
           mcp approve "{\"task\":\"$id\",\"commit\":\"$commit\"}" >/dev/null
           log approved "$id"
         fi
-        ans=$(mcp integrated "{\"task\":\"$id\",\"commit\":\"int$id\"}")
+        ans=$(mcp integrated "{\"task\":\"$id\",\"commit\":\"1e7''${id#T-}\"}")
         log integrated "$id"
       done
       echo verified
@@ -245,7 +245,7 @@ pkgs.testers.runNixOSTest {
         ok("${happiest}/bin/happiest-funnel --socket /tmp/fn/local.sock init p --owner alice")
         # The subtests give one session more than one task: no limit for the implementer (the default is 1).
         ok("${happiest}/bin/happiest-funnel --socket /tmp/fn/local.sock --project p config set roles.implementer.tasks_per_session 0")
-        bg("${happiest}/bin/happiest-funnel --socket /tmp/fn/local.sock dispatch --happier ${happierLogged} --workspaces /tmp/ws", "/tmp/fn/dispatch.log")
+        bg("${happiest}/bin/happiest-funnel --socket /tmp/fn/local.sock dispatch --happier ${happierLogged} --workspaces /tmp/ws --finish-grace 0s", "/tmp/fn/dispatch.log")
 
     with subtest("a task that becomes ready starts a session without the user"):
         t1 = task("plain-one")
@@ -317,7 +317,7 @@ pkgs.testers.runNixOSTest {
         bg("${happiest}/bin/happiest-funnel --state /tmp/fn/state serve --session-socket ${sock} --local-socket /tmp/fn/local.sock", "/tmp/fn/serve2.log")
         machine.wait_until_succeeds("test -S /tmp/fn/local.sock", timeout=60)
         before = creates("implementer")
-        bg("${happiest}/bin/happiest-funnel --socket /tmp/fn/local.sock dispatch --happier ${happierLogged} --workspaces /tmp/ws", "/tmp/fn/dispatch2.log")
+        bg("${happiest}/bin/happiest-funnel --socket /tmp/fn/local.sock dispatch --happier ${happierLogged} --workspaces /tmp/ws --finish-grace 0s", "/tmp/fn/dispatch2.log")
         t6 = task("plain-six")
         wait_log("worker.log", r" submitted " + t6 + "$")
         print(f"RESULT F3-restart: {t6} done after the restart by {sessions_of('submitted ' + t6)}; new creates: {creates('implementer') - before}")
@@ -345,6 +345,25 @@ pkgs.testers.runNixOSTest {
         roles = machine.succeed("cat /tmp/fn/state/p/sessions/roles.json")
         print(f"RESULT Q80-roles: {roles}")
         check(f'"{sid}": "inbox"' in roles and '": "implementer"' in roles, roles)
+
+    # The third run: ended sessions leave the list of the app. This runs the real commands `happier session
+    # set-title` and `happier session archive`.
+    with subtest("the dispatcher gives the sessions titles and archives the ended sessions"):
+        hl = flog("happier.log")
+        check(re.search(r"^session set-title \S+ T-\d+ (implementer|verifier): ", hl, re.M) is not None,
+              "a session with a task got a title")
+        ok("${happiest}/bin/happiest-funnel --socket /tmp/fn/local.sock --project p config set archive_sessions 1s")
+        wait_log("dispatch2.log", r"dispatch: archived")
+        time.sleep(5)
+        hl = flog("happier.log")
+        n = len(re.findall(r"^session archive ", hl, re.M))
+        archived = machine.succeed("cat /tmp/fn/state/p/sessions/archived.json")
+        listed = sh("happier session list --archived --json")[1]
+        print(f"RESULT archive: {n} archive calls; recorded: {archived}; warnings: "
+              + str(re.findall(r".*session archive.*", flog("dispatch2.log"))[:3]))
+        print(f"RESULT archive-list: {listed[:600]}")
+        check(n >= 1 and archived.count('"') >= 2, "the dispatcher archived a session and recorded it")
+        check(sid not in archived, "the session of the user is not archived")
 
     diag()
   '';

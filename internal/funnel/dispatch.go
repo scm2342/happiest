@@ -3,6 +3,7 @@ package funnel
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -15,6 +16,7 @@ const (
 	OpDispatchView = "dispatch_view"
 	OpNotified     = "notified"
 	OpPushed       = "pushed"
+	OpArchived     = "archived"
 	OpProjects     = "projects"
 )
 
@@ -63,6 +65,106 @@ type SessionView struct {
 	LimitWait bool `json:"limit_wait,omitempty"`
 	// LimitReached: happiest-proxy refused a model request of this session (the limit of each session).
 	LimitReached bool `json:"limit_reached,omitempty"`
+	// Title is the title that the session has in Happier while it holds a task: the task, the role, the title of
+	// the task. "": the dispatcher does not set a title.
+	Title string `json:"title,omitempty"`
+}
+
+// ArchiveSession is a session of an agent that ended and that no task waits for: the dispatcher archives it in
+// Happier, with this title.
+type ArchiveSession struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// ArchiveBatch is the maximum of sessions in DispatchView.Archive.
+const ArchiveBatch = 5
+
+// sessionTitle is the title of a session in Happier: its tasks, its role, and the title of the first task.
+func sessionTitle(role string, tasks []*Task) string {
+	if len(tasks) == 0 {
+		return role + ": no task"
+	}
+	ids := make([]string, 0, len(tasks))
+	for _, t := range tasks {
+		ids = append(ids, t.ID)
+	}
+	if len(ids) > 3 {
+		ids = append(ids[:3], "…")
+	}
+	return cut(strings.Join(ids, " ")+" "+role+": "+tasks[0].Title, 70)
+}
+
+// tasksOf gives the tasks that a session worked on, in the order of their IDs.
+func tasksOf(st *store, id string) []*Task {
+	var out []*Task
+	for _, tid := range sortedKeys(st.tasks) {
+		t := st.tasks[tid]
+		if slices.Contains(t.Sessions, id) || holds(t.Lease, id) || holds(t.ReviewLease, id) || t.SubmittedBy == id ||
+			t.IntegratedBy == id {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// toArchive gives the sessions of the worker roles that the dispatcher archives now: the session ended before the
+// time of archive_sessions, it is not archived, and no task that is not done can come back to it.
+func (s *Service) toArchive(st *store, now time.Time) []ArchiveSession {
+	after := st.cfg.ArchiveSessions
+	if after == "" {
+		after = ArchiveDefault
+	}
+	wait, err := time.ParseDuration(after)
+	if after == "off" || err != nil {
+		return nil
+	}
+	var out []ArchiveSession
+	for _, id := range sortedKeys(st.roles) {
+		if !slices.Contains(WorkerRoles, st.roles[id]) || st.archived[id] || s.registered[id] {
+			continue
+		}
+		// The end of a session is not known after a restart of the service: then the start of the service counts.
+		ended := s.started
+		if g, ok := s.goneAt[id]; ok {
+			ended = g
+		}
+		if now.Sub(ended) < wait {
+			continue
+		}
+		tasks := tasksOf(st, id)
+		open := false
+		for _, t := range tasks {
+			if t.State != StateDone && t.State != StateCancelled &&
+				(st.roles[id] != RoleVerifier || holds(t.ReviewLease, id)) {
+				open = true
+			}
+		}
+		if open {
+			continue
+		}
+		if out = append(out, ArchiveSession{ID: id, Title: sessionTitle(st.roles[id], tasks)}); len(out) == ArchiveBatch {
+			break
+		}
+	}
+	return out
+}
+
+// MarkArchived records that the dispatcher archived these sessions in Happier (one commit). Only the role human.
+func (s *Service) MarkArchived(c Caller, ids []string) error {
+	return s.do(c, OpArchived, func(t *tx) error {
+		if t.st.archived == nil {
+			t.st.archived = map[string]bool{}
+		}
+		for _, id := range ids {
+			if t.st.roles[id] == "" {
+				return refused("no session %s", id)
+			}
+			t.st.archived[id] = true
+		}
+		t.ids = append(t.ids, ids...)
+		return t.st.writeArchived()
+	})
 }
 
 // WakeTask is a ready task that a known session had before: the dispatcher sends a message to that session.
@@ -114,9 +216,11 @@ type DispatchView struct {
 	Project string                `json:"project"`
 	Roles   map[string]RoleConfig `json:"roles"`
 	// Work counts, for each worker role, the tasks that a new session of the role can get with next_item.
-	Work      map[string]int   `json:"work"`
-	Sessions  []SessionView    `json:"sessions"`
-	Wake      []WakeTask       `json:"wake,omitempty"`
+	Work     map[string]int `json:"work"`
+	Sessions []SessionView  `json:"sessions"`
+	Wake     []WakeTask     `json:"wake,omitempty"`
+	// Archive are the ended sessions that the dispatcher archives in Happier now.
+	Archive   []ArchiveSession `json:"archive,omitempty"`
 	Questions []NotifyQuestion `json:"questions,omitempty"`
 	// Push are the open questions that no session of the role inbox got a message for.
 	Push []NotifyQuestion `json:"push,omitempty"`
@@ -290,8 +394,17 @@ func (s *Service) DispatchView(c Caller) (DispatchView, error) {
 		}
 	}
 	for _, id := range sortedKeys(sessions) {
-		v.Sessions = append(v.Sessions, *sessions[id])
+		sv := sessions[id]
+		if len(sv.Holds) > 0 && slices.Contains(WorkerRoles, sv.Role) {
+			var held []*Task
+			for _, tid := range sv.Holds {
+				held = append(held, st.tasks[tid])
+			}
+			sv.Title = sessionTitle(sv.Role, held)
+		}
+		v.Sessions = append(v.Sessions, *sv)
 	}
+	v.Archive = s.toArchive(st, now)
 	v.PushModes = st.cfg.PushModes()
 	for _, r := range WorkerRoles {
 		v.Activity.Startable += v.Work[r]

@@ -534,8 +534,11 @@ pkgs.testers.runNixOSTest {
         check(all(l.rstrip().endswith("created") for l in out.splitlines() if l.strip()),
               "the second instance changes no object of the first one (each object is created)")
         machine.wait_until_succeeds("kubectl -n happiest-next-${user} get serviceaccount happier-daemon-${user}", timeout=120)
-        rc, out = machine.execute("kubectl --as=system:serviceaccount:happiest-next-${user}:happier-daemon-${user} "
-                                  "create --dry-run=server -f ${policyCases.next-token} 2>&1")
+        # The API server applies a new admission policy after some seconds.
+        probe = ("kubectl --as=system:serviceaccount:happiest-next-${user}:happier-daemon-${user} "
+                 "create --dry-run=server -f ${policyCases.next-token} 2>&1")
+        machine.wait_until_fails(probe, timeout=120)
+        rc, out = machine.execute(probe)
         check(rc != 0 and "'happiest-next-session-pods'" in out and "'happiest-session-pods'" not in out,
               f"in the second instance only its own policy applies: {out.strip()[:200]}")
         rc, out = machine.execute(f"kubectl {shlex.quote('${daemonAs}')} create --dry-run=server -f ${policyCases.token} 2>&1")

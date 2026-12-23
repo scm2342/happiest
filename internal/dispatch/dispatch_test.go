@@ -22,10 +22,14 @@ func (c *clock) advance(d time.Duration) { c.t = c.t.Add(d) }
 
 // fakeHappier records the calls of the dispatcher in order.
 type fakeHappier struct {
-	calls     []string
-	creates   []CreateOptions
-	n         int
-	createErr error
+	calls []string
+	// titles and archived are not in calls: most tests do not look at them.
+	titles     map[string]string
+	archived   []string
+	archiveErr error
+	creates    []CreateOptions
+	n          int
+	createErr  error
 }
 
 // Create records "create <backend>/<role of the tag> <id>": the backend is the one entry `happiest`; the role of the
@@ -48,6 +52,20 @@ func (f *fakeHappier) Send(_ context.Context, s, m string) error {
 }
 func (f *fakeHappier) Stop(_ context.Context, s string) error {
 	f.calls = append(f.calls, "stop "+s)
+	return nil
+}
+func (f *fakeHappier) SetTitle(_ context.Context, s, title string) error {
+	if f.titles == nil {
+		f.titles = map[string]string{}
+	}
+	f.titles[s] = title
+	return nil
+}
+func (f *fakeHappier) Archive(_ context.Context, s string) error {
+	if f.archiveErr != nil {
+		return f.archiveErr
+	}
+	f.archived = append(f.archived, s)
 	return nil
 }
 func (f *fakeHappier) Notify(_ context.Context, t, _ string) error {
@@ -92,6 +110,9 @@ func (l inproc) MarkNotified(p string, ids []string) error {
 func (l inproc) MarkPushed(p string, ids []string) error {
 	return l.call(p, funnel.OpPushed, map[string]any{"ids": ids}, nil)
 }
+func (l inproc) MarkArchived(p string, ids []string) error {
+	return l.call(p, funnel.OpArchived, map[string]any{"ids": ids}, nil)
+}
 func (l inproc) Wait(ctx context.Context, since uint64) (uint64, error) {
 	return l.svc.WaitChange(ctx, since), nil
 }
@@ -129,8 +150,9 @@ func setup(t *testing.T) *env {
 }
 
 func (e *env) newDispatcher() {
+	// Most tests have sessions without a Stop hook: a finished session stops at once.
 	e.d = &Dispatcher{Happier: e.h, Funnel: inproc{e.svc}, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Now: e.clk.Now, Sleep: func(time.Duration) {}}
+		Now: e.clk.Now, Sleep: func(time.Duration) {}, FinishGraceTime: new(time.Duration)}
 }
 
 func (e *env) ok(err error) {
@@ -915,4 +937,144 @@ func TestCostBudgetStopsAndResumesTheSessions(t *testing.T) {
 	want(t, e.tick())
 	e.op(e.human, funnel.OpSetBudget, map[string]any{"window": funnel.BudgetCost, "amount": 5, "add": true})
 	want(t, e.tick(), "send A")
+}
+
+// bound registers a session with a bound role, as a session of the dispatcher has it (a ticket).
+func (e *env) bound(id, role string) funnel.Caller {
+	e.t.Helper()
+	tk := "" // a session of the user in a project has the role inbox
+	if role != funnel.RoleInbox {
+		var err error
+		tk, err = e.svc.MakeTicket(e.human, role)
+		e.ok(err)
+	}
+	if _, _, err := e.svc.BindSession("scm", id, "p", tk); err != nil {
+		e.t.Fatal(err)
+	}
+	return e.session(id, role)
+}
+
+// The third run left about 100 sessions in the list of the app, with titles that did not name the task. The
+// dispatcher gives a session the title of its task, and it archives a session that ended when no task can come
+// back to it.
+func TestSessionsGetATitleAndAreArchived(t *testing.T) {
+	e := setup(t)
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": funnel.PushOff})
+	a := e.bound("A", funnel.RoleImplementer)
+	e.bound("W", funnel.RoleVerifier) // a verifier that found no task
+	e.bound("IN", funnel.RoleInbox)
+	t1 := e.ready("add the loader", funnel.RoleImplementer)
+	e.tick()
+	e.claim(a)
+	e.tick()
+	if got := e.h.titles["A"]; got != t1+" implementer: add the loader" {
+		t.Fatalf("the title of A: %q", got)
+	}
+	// The task is in review, and the sessions ended: the implementer stays (a reject comes back to it), the
+	// verifier without a task goes after the time of archive_sessions.
+	e.op(a, funnel.OpSubmit, map[string]any{"task": t1, "branch": "happiest/" + t1, "commit": "abc1234", "tests": "ok"})
+	for _, id := range []string{"A", "W", "IN"} {
+		e.svc.SessionGone(id)
+	}
+	e.clk.advance(9 * time.Minute)
+	e.tick()
+	if len(e.h.archived) != 0 {
+		t.Fatalf("archived before the time: %v", e.h.archived)
+	}
+	e.clk.advance(2 * time.Minute)
+	e.tick()
+	if got := strings.Join(e.h.archived, " "); got != "W" || e.h.titles["W"] != "verifier: no task" {
+		t.Fatalf("archived %q, title %q", got, e.h.titles["W"])
+	}
+	// The task is done: the implementer and the verifier of the task go; the session of the user stays.
+	v := e.bound("V", funnel.RoleVerifier)
+	if n := e.op(v, funnel.OpNextItem, nil).(funnel.Next); n.Next == nil {
+		t.Fatal("the verifier got no task")
+	}
+	e.op(v, funnel.OpApprove, map[string]any{"task": t1, "commit": "abc1234"})
+	e.op(v, funnel.OpIntegrated, map[string]any{"task": t1, "commit": "def5678"})
+	e.svc.SessionGone("V")
+	e.clk.advance(11 * time.Minute)
+	e.tick()
+	e.tick() // each session is archived once
+	if got := strings.Join(e.h.archived, " "); got != "W A V" {
+		t.Fatalf("archived %q", got)
+	}
+	if got := e.h.titles["V"]; got != t1+" verifier: add the loader" {
+		t.Fatalf("the title of V: %q", got)
+	}
+	// off: nothing is archived. A failure is tried ArchiveFails times.
+	b := e.bound("B", funnel.RoleVerifier)
+	_ = b
+	e.svc.SessionGone("B")
+	e.ok(e.svc.ConfigSet(e.human, "archive_sessions", "off"))
+	e.clk.advance(time.Hour)
+	e.tick()
+	e.ok(e.svc.ConfigSet(e.human, "archive_sessions", "1m"))
+	e.h.archiveErr = errors.New("no such session")
+	for i := 0; i < ArchiveFails+2; i++ {
+		e.tick()
+	}
+	e.h.archiveErr = nil
+	e.tick()
+	if got := strings.Join(e.h.archived, " "); got != "W A V" {
+		t.Fatalf("archived after off and the failures: %q", got)
+	}
+}
+
+// The third run: the dispatcher stopped a finished session in the middle of its last turn, and the app showed
+// "Provider reported an error" in 90 sessions. The stop waits for the end of the turn (the hook Stop).
+func TestAFinishedSessionStopsAfterItsTurn(t *testing.T) {
+	e := setup(t)
+	e.d.FinishGraceTime = nil
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": funnel.PushOff})
+	e.ok(e.svc.ConfigSet(e.human, "roles.implementer.tasks_per_session", "1"))
+	t1 := e.ready("one", funnel.RoleImplementer)
+	want(t, e.tick(), "create happiest/implementer new1")
+	a := e.session("new1", funnel.RoleImplementer)
+	e.claim(a)
+	e.op(a, funnel.OpSubmit, map[string]any{"task": t1, "branch": "happiest/" + t1, "commit": "abc1234", "tests": "ok"})
+	// The turn of the session still runs: no stop (the verifier starts).
+	want(t, e.tick(), "create happiest/verifier new2")
+	e.clk.advance(30 * time.Second)
+	want(t, e.tick())
+	// The turn ends.
+	if block, _, err := e.svc.HookStop(a, funnel.StopInput{}); err != nil || block {
+		t.Fatalf("the Stop hook: %v %v", block, err)
+	}
+	want(t, e.tick(), "stop new1")
+
+	// Without a Stop hook the session stops after FinishGrace.
+	e.newDispatcher()
+	e.d.FinishGraceTime = nil
+	t2 := e.ready("two", funnel.RoleImplementer)
+	got := e.tick()
+	var id string
+	for _, c := range got {
+		if strings.HasPrefix(c, "create happiest/implementer ") {
+			id = strings.TrimPrefix(c, "create happiest/implementer ")
+		}
+	}
+	if id == "" {
+		t.Fatalf("no new implementer: %v", got)
+	}
+	b := e.session(id, funnel.RoleImplementer)
+	e.claim(b)
+	e.op(b, funnel.OpSubmit, map[string]any{"task": t2, "branch": "happiest/" + t2, "commit": "abc1235", "tests": "ok"})
+	e.h.take()
+	e.tick()
+	e.clk.advance(FinishGrace - time.Second)
+	for _, c := range e.tick() {
+		if c == "stop "+id {
+			t.Fatal("stopped before the grace time")
+		}
+	}
+	e.clk.advance(2 * time.Second)
+	found := false
+	for _, c := range e.tick() {
+		found = found || c == "stop "+id
+	}
+	if !found {
+		t.Fatal("not stopped after the grace time")
+	}
 }

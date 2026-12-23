@@ -210,6 +210,10 @@ func TestFunnelRoutes(t *testing.T) {
 		strings.TrimSpace(body) != "{}" {
 		t.Fatalf("hook of a session without a role: %d %s", code, body)
 	}
+	if code, body := e.post("/funnel/hook/SessionStart", plain.Token, map[string]any{}, nil); code != 200 ||
+		!strings.Contains(body, "additionalContext") || !strings.Contains(body, "happiest-funnel init") {
+		t.Fatalf("the start hook of a session without a role: %d %s", code, body)
+	}
 	// No token, a wrong token.
 	if code, _ := e.post("/funnel/mcp", "", map[string]any{}, nil); code != http.StatusForbidden {
 		t.Fatalf("no token: %d", code)

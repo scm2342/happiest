@@ -783,3 +783,52 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     - D. No token budget; the percent of the usage windows is sufficient.
     Recommendation: B with the count of C; the weights of A are the same table as the prices of B.
     **Decision (user, 2026-12-23):** B with the count of C. Built: 06, "Configuration", "The cost of a project".
+99. **What happens to a question that does not block when its task is done?** (06, "The third run", "Questions")
+    The agent continued on its guess, and the task is integrated. The question stays open and goes before newer
+    questions. In the third run a late answer against the guess made a finding task that started at once; the user
+    did not want that work. 23 of 27 answers were the recommendation.
+    - A. When the task is done, the service closes its open questions that do not block, with the guess as the
+      answer and the mark "not confirmed by the user". The inbox shows them in a list "decided by the agent"; the
+      user can open one again, and that makes a finding task in `draft`. Risk: a decision that the user never saw
+      stays in the code until the user reads the list.
+    - B. The questions stay open, but the inbox shows them last and in one line each, and a late answer against the
+      guess makes the finding task in `draft` (the user starts it). Risk: the list of open questions grows.
+    - C. No change.
+    Recommendation: A.
+100. **Can the session of the user change the repository itself?** (06, "The third run"; 08)
+    The session of the user wrote skill files for the user and put them onto the target branch with
+    `git update-ref`, without a check and without a review, from an old main checkout; it then made a second commit
+    to correct the first one.
+    - A. No. The brief says: never move a branch; a change that the user dictates becomes a task (role spec or
+      implementer), with the review. Risk: slower for a small change.
+    - B. A command for the session of the user: it commits on a branch `happiest/…` and makes a task in review, so
+      that a verifier integrates it. Risk: new code; the author is the session of the user.
+    - C. No change: the session can commit on the target branch. Risk: changes without a review and without the
+      checks on the branch that all agents build on.
+    Recommendation: A.
+101. **Which question does the service make blocking?** (06, "Questions"; question 62)
+    The rule of question 62 makes a question blocking when its text or its refs name an ADR or a requirement. In
+    the third run a question that only cited an ADR as its reason parked a task for a night; the answers were the
+    recommendations.
+    - A. Only the refs count, not the text. The tool says: put an ADR into refs only when an option changes it.
+      Risk: an agent leaves the ref out, and works on its guess for a decision of the user.
+    - B. The rule stays, but the task is not parked: the agent continues, and `submit` is refused while such a
+      question is open. Risk: a larger change; work on a guess that the user then changes.
+    - C. No change.
+    Recommendation: A.
+102. **Does a task whose integration failed get the target for itself?** (06, "The third run", "Code")
+    One task failed the integration 4 times: while its implementer made the rebase, verifiers integrated other
+    tasks. Built on 2026-12-23: the rebase before `submit`, and the test of the integration before the review.
+    - A. A reservation: after `integration_failed` of a task, no other task with the same target is integrated
+      until this task is integrated or rejected, or 15 minutes are over. Risk: the other tasks wait.
+    - B. No reservation; look at the next run with the two changes of 2026-12-23.
+    Recommendation: B.
+103. **Can a session clone a public repository of a configured git host without a token?** (02, "git"; ADR-0012)
+    The proxy refuses each git request for a host without a token of the user, also the fetch of a public
+    repository. The session of the user then read the files of a public repository with HTTPS requests, which
+    are permitted.
+    - A. Without a token the proxy forwards a fetch (`git-upload-pack`) with no credential; the host gives public
+      repositories and refuses private ones. A push stays refused. Risk: a small change of what the gateway lets
+      through; no more data than the HTTPS access gives.
+    - B. No change.
+    Recommendation: A.

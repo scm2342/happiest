@@ -53,13 +53,16 @@ func dispatchCmd(socket string, args []string) error {
 	f.SetOutput(io.Discard)
 	happier := f.String("happier", env("HAPPIEST_HAPPIER", "happier"), "")
 	workspaces := f.String("workspaces", env("HAPPIEST_WORKSPACES", "/workspaces"), "")
+	// A finished session stops when its turn ended (the hook Stop), or this time after its last call.
+	grace := f.Duration("finish-grace", dispatch.FinishGrace, "")
 	if err := f.Parse(args); err != nil {
 		return fmt.Errorf("%w: %v", errUsage, err)
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	user := env("HAPPIEST_USER", "user")
 	d := &dispatch.Dispatcher{Happier: dispatch.CLI{Path: *happier},
-		Funnel: dispatch.Local{Client: funnelsrv.Client{Socket: socket}, User: user}, Log: log, Workspaces: *workspaces}
+		Funnel: dispatch.Local{Client: funnelsrv.Client{Socket: socket}, User: user}, Log: log, Workspaces: *workspaces,
+		FinishGraceTime: grace}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	log.Info("dispatcher", "socket", socket, "happier", *happier, "workspaces", *workspaces)
@@ -68,7 +71,8 @@ func dispatchCmd(socket string, args []string) error {
 
 const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket PATH] [--json] COMMAND …
   serve [--session-socket P] [--local-socket P] [--sweep D]   run the service
-  dispatch [--happier PATH] [--workspaces DIR]                 run the dispatcher (a client of the local socket)
+  dispatch [--happier PATH] [--workspaces DIR] [--finish-grace D]
+                                       run the dispatcher (a client of the local socket)
   init PROJECT [--owner USER]          make a project (its state repository)
   config get [KEY]                     show the configuration, or one key (dotted, for example roles.verifier)
   config set KEY VALUE                 change one key (VALUE is JSON, or a string)

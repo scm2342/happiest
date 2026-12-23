@@ -313,9 +313,15 @@ func (f *Funnel) serveHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if e.Role == "" || e.ID == "" {
-		// A session without a role: no context, and the stop is permitted.
+		// A session without a role: the stop is permitted, and the start gets a short fixed text about happiest
+		// (no data of a project).
 		f.Metrics.Inc("happiest_funnel_requests_total", "route", "hook", "result", "no_role")
 		w.Header().Set("Content-Type", "application/json")
+		if r.PathValue("event") == "SessionStart" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"hookSpecificOutput": map[string]any{
+				"hookEventName": "SessionStart", "additionalContext": funnel.NoRoleContext}})
+			return
+		}
 		_, _ = w.Write([]byte("{}\n"))
 		return
 	}

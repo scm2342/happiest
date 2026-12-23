@@ -28,6 +28,10 @@ type Happier interface {
 	Send(ctx context.Context, session, message string) error
 	Stop(ctx context.Context, session string) error
 	Notify(ctx context.Context, title, text string) error
+	// SetTitle sets the title of a session in the app; Archive moves a session out of the list of the app (it can
+	// be read, and `happier session unarchive` brings it back).
+	SetTitle(ctx context.Context, session, title string) error
+	Archive(ctx context.Context, session string) error
 }
 
 // CreateOptions are the arguments of `happier session create`.
@@ -46,6 +50,7 @@ type Funnel interface {
 	View(project string) (funnel.DispatchView, error)
 	MarkNotified(project string, ids []string) error
 	MarkPushed(project string, ids []string) error
+	MarkArchived(project string, ids []string) error
 	Wait(ctx context.Context, since uint64) (uint64, error)
 	// Ticket gives a ticket for a session of the role in the project (question 80).
 	Ticket(project, role string) (string, error)
@@ -56,6 +61,11 @@ const (
 	// FailedStarts is the number of failed starts of a role, in sequence, after which the dispatcher stops for the
 	// role.
 	FailedStarts = 2
+	// FinishGrace is the time after the last call of a finished session after which the dispatcher stops it also
+	// when its turn did not end (no Stop hook came).
+	FinishGrace = 2 * time.Minute
+	// ArchiveFails is the number of failed tries to archive a session; then the dispatcher leaves it.
+	ArchiveFails = 3
 	// HaltRepeat is the time after which the dispatcher stops a session of a stopped role again, when it still runs.
 	HaltRepeat = time.Minute
 	// RolePause is the time that the dispatcher stops for a role after the failed starts.
@@ -143,6 +153,8 @@ type sess struct {
 	finished bool
 	// haltAt is the time of the last stop because the role is stopped (a pause, the budget).
 	haltAt time.Time
+	// title is the title that the dispatcher set for the session.
+	title string
 }
 
 // Dispatcher is happiest-funnel dispatch.
@@ -167,6 +179,10 @@ type Dispatcher struct {
 	activity map[string]*activity
 	// budgetSent is the stop because of the budget (BudgetStop.Key) that the user got a notification for.
 	budgetSent map[string]string
+	// archiveFails counts the failed tries to archive a session.
+	archiveFails map[string]int
+	// FinishGrace replaces the constant FinishGrace (tests).
+	FinishGraceTime *time.Duration
 }
 
 func (d *Dispatcher) init() {
@@ -289,6 +305,13 @@ func (d *Dispatcher) failed(ctx context.Context, project, role, why string) {
 // action records a start, a wake or a message.
 func (d *Dispatcher) action(s *sess, calls int, start bool) {
 	s.actionAt, s.callsAt, s.start = d.Now(), calls, start
+}
+
+func (d *Dispatcher) finishGrace() time.Duration {
+	if d.FinishGraceTime != nil {
+		return *d.FinishGraceTime
+	}
+	return FinishGrace
 }
 
 func (d *Dispatcher) stop(ctx context.Context, id string, s *sess) error {
@@ -616,8 +639,18 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 				errs = append(errs, err)
 			}
 		}
+		// The title of a session that holds a task names the task, so that the user can find it in the app.
+		if sv.Registered && sv.Title != "" && s.title != sv.Title {
+			s.title = sv.Title
+			if err := d.Happier.SetTitle(ctx, sv.ID, sv.Title); err != nil {
+				d.Log.Warn("dispatch: session title", "session", sv.ID, "err", err)
+			}
+		}
+		// A finished session stops when its turn ended (the hook Stop), so that it can write its last message: a
+		// stop in the middle of a turn shows an error in the app. Without a Stop hook it stops after FinishGrace.
 		rc := v.Roles[sv.Role]
-		if s.managed && sv.Registered && len(sv.Holds) == 0 && s.actionAt.IsZero() && !wakes[sv.ID] &&
+		turnOver := sv.LimitReached || !sv.IdleSince.IsZero() || now.Sub(sv.LastSeen) >= d.finishGrace()
+		if s.managed && sv.Registered && len(sv.Holds) == 0 && s.actionAt.IsZero() && !wakes[sv.ID] && turnOver &&
 			(sv.LimitReached || (rc.TasksPerSession > 0 && sv.Held >= rc.TasksPerSession)) {
 			s.finished = true
 			if err := d.stop(ctx, sv.ID, s); err != nil {
@@ -633,6 +666,33 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 		if _, ok := byID[id]; !ok && now.Sub(s.actionAt) >= PendingTimeout {
 			s.actionAt, s.dead = time.Time{}, true
 			d.failed(ctx, v.Project, s.role, "the session did not register in "+PendingTimeout.String())
+		}
+	}
+
+	// The ended sessions that no task waits for leave the list of the app.
+	var archived []string
+	for _, a := range v.Archive {
+		if d.archiveFails[a.ID] >= ArchiveFails {
+			continue
+		}
+		if err := d.Happier.SetTitle(ctx, a.ID, a.Title); err != nil {
+			d.Log.Debug("dispatch: session title", "session", a.ID, "err", err)
+		}
+		if err := d.Happier.Archive(ctx, a.ID); err != nil {
+			if d.archiveFails == nil {
+				d.archiveFails = map[string]int{}
+			}
+			d.archiveFails[a.ID]++
+			d.Log.Warn("dispatch: session archive", "session", a.ID, "err", err)
+			continue
+		}
+		archived = append(archived, a.ID)
+		delete(d.sessions, a.ID)
+	}
+	if len(archived) > 0 {
+		d.Log.Info("dispatch: archived", "project", v.Project, "sessions", len(archived))
+		if err := d.Funnel.MarkArchived(v.Project, archived); err != nil {
+			errs = append(errs, err)
 		}
 	}
 

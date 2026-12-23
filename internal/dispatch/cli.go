@@ -128,6 +128,16 @@ func (c CLI) Stop(ctx context.Context, session string) error {
 	return err
 }
 
+func (c CLI) SetTitle(ctx context.Context, session, title string) error {
+	_, err := c.run(ctx, "session", "set-title", session, title)
+	return err
+}
+
+func (c CLI) Archive(ctx context.Context, session string) error {
+	_, err := c.run(ctx, "session", "archive", session)
+	return err
+}
+
 func (c CLI) Notify(ctx context.Context, title, text string) error {
 	_, err := c.run(ctx, "notify", "-t", title, "-p", text)
 	return err
@@ -158,6 +168,10 @@ func (l Local) MarkNotified(project string, ids []string) error {
 
 func (l Local) MarkPushed(project string, ids []string) error {
 	return l.Client.Call(project, l.User, funnel.OpPushed, map[string]any{"ids": ids}, nil)
+}
+
+func (l Local) MarkArchived(project string, ids []string) error {
+	return l.Client.Call(project, l.User, funnel.OpArchived, map[string]any{"ids": ids}, nil)
 }
 
 func (l Local) Wait(ctx context.Context, since uint64) (uint64, error) {

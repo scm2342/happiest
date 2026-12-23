@@ -400,6 +400,8 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		return Done{true}, s.MarkNotified(c, a.IDs)
 	case OpPushed:
 		return Done{true}, s.MarkPushed(c, a.IDs)
+	case OpArchived:
+		return Done{true}, s.MarkArchived(c, a.IDs)
 	case OpTicket:
 		v, err := s.MakeTicket(c, a.Role)
 		return map[string]string{"ticket": v}, err

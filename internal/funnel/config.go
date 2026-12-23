@@ -69,8 +69,11 @@ type Config struct {
 	// BudgetCost is the cost of the tokens of the project, in dollars at the list prices, at which the agents stop
 	// until the user gives the next amount (0: no stop). Prices adds prices to the table Prices: the start of a
 	// model ID to its price.
-	BudgetCost float64          `json:"budget_cost,omitempty"`
-	Prices     map[string]Price `json:"prices,omitempty"`
+	BudgetCost float64 `json:"budget_cost,omitempty"`
+	// ArchiveSessions is the time after the end of a session of an agent after which the dispatcher archives it in
+	// Happier, when no task can come back to it (plan 06, "The third run"). "" is ArchiveDefault; "off": never.
+	ArchiveSessions string           `json:"archive_sessions,omitempty"`
+	Prices          map[string]Price `json:"prices,omitempty"`
 }
 
 // The modes of an event of Config.Push.
@@ -97,6 +100,9 @@ const (
 
 // BudgetWindows are the usage windows of the provider that a budget can name.
 var BudgetWindows = []string{"5h", "7d"}
+
+// ArchiveDefault is the default of Config.ArchiveSessions.
+const ArchiveDefault = "10m"
 
 // BudgetCost is the name of the budget of the cost in the tool budget.
 const BudgetCost = "cost"

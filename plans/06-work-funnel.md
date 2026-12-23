@@ -937,6 +937,33 @@ sessions, the session of the user). The faults that the sessions show, and the c
   - A question is short, stands alone, and is asked only when the session cannot decide (23 of 27 answers were
     the recommendation).
 
+- **A finished session stops after its turn.** The dispatcher stopped a session at once when its task left it,
+  in the middle of the last turn; 90 of the 99 sessions end with "Provider reported an error" in the app. Now the
+  service records the end of a turn of a worker session (the hook Stop, when it does not block), and the
+  dispatcher stops a finished session then. Without a Stop hook it stops 2 minutes after the last call of the
+  session (`dispatch --finish-grace`). A session at the limit of model requests stops at once, as before. The
+  session holds its place in `max_sessions` until the stop.
+- **Titles and the archive.** The list of the app had about 100 sessions with titles such as "Verifier: funnel
+  task".
+  - While a session of a worker role holds a task, the dispatcher sets its title: the task, the role, the title
+    of the task (`happier session set-title`).
+  - The dispatcher archives a session of a worker role (`happier session archive`) when its backend ended before
+    the time of `archive_sessions` (default `10m`; `off`: never), and no task that is not done can come back to
+    it: an implementer session stays while its task is in review. A verifier session goes when it holds no review.
+    An archived session can be read, and `happier session unarchive` brings it back.
+  - The service records the archived sessions in `sessions/archived.json`. The dispatcher archives 5 sessions in
+    one run, and tries a session 3 times. After a restart of the service the end time of a session is not known;
+    then the start of the service counts.
+  - The sessions of the user (the role `inbox`) are never archived.
+- **A session without a role** gets a short fixed text at its start (the hook SessionStart): what happiest and its
+  work funnel are, and the two commands that make a project. Such a session read "set up the funnel" as another
+  product. The text has no data of a project.
+
+Not built, with a question for the user or a spike first: old questions of done tasks (question 99), the changes
+of the repository by the session of the user (question 100), the rule that makes a question blocking (question
+101), a task that fails the integration again and again (question 102), a session that waits for its own
+background command at the Stop hook (it needs a spike with a real model).
+
 ## Releases and the roadmap
 
 The user decided on 2026-12-05 (questions 65 to 68, 71 and 72). The funnel specification has only a field `roadmap`

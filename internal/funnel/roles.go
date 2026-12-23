@@ -175,7 +175,43 @@ func (s *Service) SessionRoleIn(id string) (role, project string, err error) {
 	return "", "", nil
 }
 
+// archivedPath is the file of the sessions that the dispatcher archived in Happier.
+const archivedPath = "sessions/archived.json"
+
+func (st *store) loadArchived() error {
+	st.archived = map[string]bool{}
+	b, err := os.ReadFile(filepath.Join(st.dir, archivedPath))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var ids []string
+	if err := json.Unmarshal(b, &ids); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		st.archived[id] = true
+	}
+	return nil
+}
+
+func (st *store) writeArchived() error {
+	b, err := json.MarshalIndent(sortedKeys(st.archived), "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(st.dir, "sessions"), 0o750); err != nil {
+		return err
+	}
+	st.dirty[archivedPath] = true
+	return os.WriteFile(filepath.Join(st.dir, archivedPath), append(b, '\n'), 0o640)
+}
+
 func (st *store) loadRoles() error {
+	if err := st.loadArchived(); err != nil {
+		return fmt.Errorf("%s: %w", archivedPath, err)
+	}
 	st.roles = map[string]string{}
 	b, err := os.ReadFile(filepath.Join(st.dir, rolesPath))
 	if errors.Is(err, os.ErrNotExist) {

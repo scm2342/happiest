@@ -447,6 +447,33 @@ Or tell your `inbox` session: "give the agents 5 dollars more" or "what did T-00
 - The prices are a table in happiest. For a model that the table does not know, `budget` shows a note and counts
   the highest price. The key `prices` of the configuration adds a price.
 
+### "Many tasks fail at the integration with a conflict"
+
+When some implementers work at the same time, a file that each task changes gives a conflict at each integration:
+a changelog, a status list in the README. In one day of use, 17 of 19 conflicts had such a file.
+
+- Give append-only files the union merge in the `.gitattributes` of your project: `CHANGELOG.md merge=union`.
+- Or tell your `inbox` session that the status in the README and the roadmap is one task at the end of a phase,
+  not a criterion of each task.
+- A rule that a verifier enforces (a line length, a format) belongs into the `submit` checks of the project. Then
+  the implementer sees it before the review.
+
+### "The list of sessions in the app is too long"
+
+happiest cleans the list by itself.
+
+- A session of an agent has the title of its task, for example `T-0012 implementer: add the loader`.
+- Ten minutes after a session of an agent ended, happiest archives it, when no task can come back to it. An
+  implementer session stays while its task is in review, because a reject goes back to it.
+- An archived session is not deleted: the app shows it in its archive, and your `inbox` session can still read
+  it. `happier session unarchive <id>` brings it back.
+- Your own sessions are never archived.
+
+```sh
+happiest-funnel config set archive_sessions 1h    # later
+happiest-funnel config set archive_sessions off   # never
+```
+
 ### "I want to look at what an agent did"
 
 For example for a retrospective: why did a task come back three times? Tell your `inbox` session: "look at the

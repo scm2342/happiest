@@ -36,7 +36,9 @@ type store struct {
 	releases  map[string]*Release
 	// roles are the bound roles of the sessions (roles.go).
 	roles map[string]string
-	dirty map[string]bool
+	// archived are the sessions that the dispatcher archived in Happier (roles.go).
+	archived map[string]bool
+	dirty    map[string]bool
 }
 
 func (s *store) git(args ...string) (string, error) {

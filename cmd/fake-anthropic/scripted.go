@@ -141,7 +141,7 @@ func decide(r request, n int) reply {
 	case toolResult && last.Name == heartbeat && has(submit) && last.Input.Task != "":
 		id := last.Input.Task
 		return reply{tool: submit, input: map[string]any{"task": id, "branch": "happiest/" + id,
-			"commit": "c0ffee" + id, "tests": "ok"}}
+			"commit": "c0ffee" + strings.TrimPrefix(id, "T-"), "tests": "ok"}}
 	case toolResult && last.Name == submit:
 		return reply{text: fmt.Sprintf("submitted-%d", n)}
 	case toolResult:
