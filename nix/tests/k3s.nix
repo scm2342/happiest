@@ -810,6 +810,10 @@ pkgs.testers.runNixOSTest {
         check("isError" in forge and "refused" in forge, f"forged identity headers do not change the role: {forge[:200]}")
         check(start.startswith("HTTP 200") and "additionalContext" in start and "implementer" in start,
               f"the hook SessionStart gives the brief of the role: {start[:120]}")
+        about = start[start.find("About this sandbox"):]
+        print(about)
+        check("About this sandbox" in start and "happiest/" in about and "Nix: " in about,
+              f"the hook SessionStart tells the session about its sandbox (git, builds): {about[:160]}")
         check(stop.startswith("HTTP 200") and "block" not in stop, f"the hook Stop without work: {stop[:120]}")
         check(htools.strip() == "TOOLS", f"a session with a role sees no tool of Happier outside its list: {htools!r}")
         check("not permitted" in hword and "not permitted" in hspawn,

@@ -49,6 +49,7 @@ func main() {
 	printTools := flag.Bool("print-mcp-tools", false, "print the MCP tools of Happier of the table, one for each line, and exit (the check mcp-tool-table)")
 	var roleTools pathList
 	flag.Var(&roleTools, "mcp-role-tool", "an MCP tool of Happier that a session with a role of the work funnel may call (repeat; default: change_title)")
+	flag.StringVar(&sessionNotes, "session-notes", "", "a text of the operator about this instance; each session gets it at its start, with the text about its sandbox")
 	flag.StringVar(&funnelSocket, "funnel-socket", "", "the session socket of happiest-funnel (plan 06); empty: no routes /funnel/")
 	flag.StringVar(&buildListen, "build-listen", "", "address of the build gate for the Nix builder (plan 02, \"Build gate\"), for example :7006; empty: off")
 	flag.StringVar(&buildMachines, "build-machines", "[]", "JSON list of the build machines (host, port, user, tokenUser, hostKey, maxJobs, features)")
@@ -137,6 +138,8 @@ var (
 var (
 	roleMCPTools map[string]bool
 	funnelSocket string
+	// sessionNotes is --session-notes.
+	sessionNotes string
 )
 
 type pathList []string
@@ -214,6 +217,7 @@ func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pa
 			}
 		}
 	}
+	reg.About = &proxy.About{Git: git, Notes: sessionNotes}
 	if buildListen != "" {
 		machines, err := proxy.ParseBuildMachines(buildMachines)
 		if err != nil {
@@ -227,6 +231,7 @@ func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pa
 			QueueTimeout: buildQueueTimeout, KeyFile: buildKeyFile, Dir: buildDir, Registry: reg, Pods: api,
 			Namespace: ns, User: os.Getenv("HAPPIEST_USER"), Log: log, Metrics: mx}
 		reg.OnNixbuildToken = gate.SetToken
+		reg.About.Gate = gate
 		mx.Counter("happiest_builds_total", "Connections of the Nix builder at the build gate (one build can use more than one), by machine, result and credential source.")
 		mx.Counter("happiest_build_seconds_total", "Seconds of the connections at the build gate, by machine.")
 		mx.Gauge("happiest_build_running", "Open connections at the build gate now.", func() float64 { return float64(gate.Running()) })

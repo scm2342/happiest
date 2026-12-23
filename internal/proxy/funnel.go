@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -318,8 +319,9 @@ func (f *Funnel) serveHook(w http.ResponseWriter, r *http.Request) {
 		f.Metrics.Inc("happiest_funnel_requests_total", "route", "hook", "result", "no_role")
 		w.Header().Set("Content-Type", "application/json")
 		if r.PathValue("event") == "SessionStart" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"hookSpecificOutput": map[string]any{
+			out, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{
 				"hookEventName": "SessionStart", "additionalContext": funnel.NoRoleContext}})
+			_, _ = w.Write(withAbout(out, f.Registry.About.Text(e)))
 			return
 		}
 		_, _ = w.Write([]byte("{}\n"))
@@ -357,6 +359,26 @@ func (f *Funnel) forward(w http.ResponseWriter, r *http.Request, e *Entry, path,
 			http.Error(w, "happiest: the work funnel is not available", http.StatusBadGateway)
 		},
 		FlushInterval: -1,
+	}
+	if about := f.Registry.About.Text(e); route == "hook" && about != "" && strings.HasSuffix(path, "/SessionStart") {
+		// The start of a session with a role: the brief of the service, then the text about the sandbox.
+		rp.ModifyResponse = func(resp *http.Response) error {
+			if resp.StatusCode != http.StatusOK {
+				return nil
+			}
+			body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+			_ = resp.Body.Close()
+			if err != nil {
+				return err
+			}
+			if room := funnel.MaxContext - len(body); len(about) > room {
+				about = "" // the brief of the role has the priority
+			}
+			body = withAbout(body, about)
+			resp.Body, resp.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+			resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
+			return nil
+		}
 	}
 	f.Metrics.Inc("happiest_funnel_requests_total", "route", route, "result", "ok")
 	rp.ServeHTTP(w, r)

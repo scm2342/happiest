@@ -980,6 +980,10 @@ The user decided questions 99 to 103 on 2026-12-23.
   run shows if the rebase before `submit` and the test of the integration before the review are sufficient.
 - **A fetch without a token** (question 103): 02, "git".
 
+**The fourth run (2026-12-23).** The session of the user did not know its sandbox (the push rule of the proxy,
+where a build runs). Each session now gets a text about its sandbox at its start: 02, "What a session knows about
+its sandbox".
+
 Not built, a spike with a real model first: a session that waits for its own background command at the Stop hook.
 
 ## Releases and the roadmap

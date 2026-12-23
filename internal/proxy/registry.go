@@ -62,6 +62,8 @@ type Registry struct {
 	byToken map[string]*Entry
 	byPod   map[string]*Entry
 	Log     *slog.Logger
+	// About makes the text about the sandbox for the start of a session (about.go). nil: no text.
+	About *About
 	// OnClaudeToken gets the Claude token of a registration (Model.SetClaudeToken).
 	OnClaudeToken func(token string)
 	Metrics       *metrics.Registry

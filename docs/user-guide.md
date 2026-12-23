@@ -798,6 +798,7 @@ Notes:
 | The backend **happiest** does not appear | Wait five minutes after the approval. Then add it yourself (step 7). The admin can read why: `kubectl -n happiest-next-<your name> logs deploy/happier-daemon-<your name> -c daemon \| grep happiest-backend`. |
 | The dispatcher starts no session | The release is not active (`happiest-funnel roadmap`), no task is ready, or the backend is not named `happiest`. |
 | A session in a project has no tools of the work funnel | The workspace is not a project (`happiest-funnel init`), or the service did not answer at the start of the session: start a new session. |
+| An agent says that it cannot build remotely, searches for an SSH key, or thinks that it can push to `main` | The session did not get the text about its sandbox, or the text does not say enough. Ask it: "What does happiest tell you about this sandbox?" The admin can add facts with `sessionNotes` (section [For the admin](#for-the-admin)). |
 | git: "no token for …" | Save the token as `HAPPIEST_GIT_TOKEN_<HOST>` (section [Git](#git)), wait five minutes, then start a new session. |
 | git: "push refused for refs/heads/main" | The agent may push only to `happiest/…` branches. |
 | git: "Authentication failed" or "403" from the host | The token is expired or has not enough permissions or repositories (section [Git](#git)). Change the value of the saved secret, then start a new session. |
@@ -814,6 +815,11 @@ Notes:
 - **Look:** `nix run ~/temp/happiest#happiest -- status --namespace-prefix happiest-next --user <user>`.
 - **Only when the portal does not work:** `happiest setup --namespace-prefix happiest-next --user <user>` connects a
   daemon from the laptop.
+- **Tell the sessions about your instance:** each session gets a text about its sandbox at its start. happiest
+  makes it from the configuration: the git hosts, the rule for a push, and where a Nix build runs. Add what only
+  you know with `sessionNotes` of the manifest builder (`services.happiest.settings.sessionNotes` in the NixOS
+  module), for example: "The build machine is this host; the command check of a project is a remote build
+  already." Keep it short: each session reads it.
 - Always give `--namespace-prefix happiest-next`; without it, the commands act on the older instance.
 - The deploy and the addon: `~/nixos-config`, `modules/nixos/k3s-addons/files/happiest-next.nix`. The design:
   `plans/02-architecture.md` (sections "Users", "Portal", "Delivery", "Provisioning at the first login") and

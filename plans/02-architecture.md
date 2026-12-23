@@ -92,6 +92,29 @@ current one, and pods that no launcher holds. A session pod has no maximum age.
 stops, the pod ends (`restartPolicy: Never`). A new connection for the same session is a new pod with
 `session/load`.
 
+### What a session knows about its sandbox
+
+The fourth run of Hotblack (2026-12-23) showed that a session does not know its own sandbox. The session of the
+user said that a push "most probably" works, because `git push --dry-run` passed (the proxy can refuse a push only
+when git sends the refs). It searched for an SSH key and for a remote store to run the checks of the project
+"remote", when each build of the workspace was a remote build already.
+
+Built on 2026-12-23: the hook SessionStart gives each session a text "About this sandbox". `happiest-proxy` makes
+it (`internal/proxy/about.go`) from the configuration that it enforces, for the session that asks:
+
+- The pod has no secret, and the proxy is the only way out.
+- The git hosts, and for each host if the user has a token. The push prefix, and that a dry run does not show the
+  refusal.
+- Where a Nix build of the workspace of the session runs: in the Nix builder of the user (no KVM), or on a build
+  machine (all builds, or the builds that need `kvm`), with the features and the limit of parallel builds.
+- `sessionNotes` of the manifest builder: a free text of the operator (default empty). It is the place for facts
+  that only the operator knows, for example what the build machine is, or which command of a project it replaces.
+
+The rule: the code has no data of one instance. A fact comes from the configuration (then the text cannot become
+old), or from `sessionNotes`. A session with a role gets the brief of the role first, then this text; when both do
+not fit into the limit of the hook (10 000 characters), the text is left out. In an instance without the work
+funnel the route of the hooks gives the text alone. The text has names of git hosts and no secret.
+
 ## happiest-proxy (ADR-0012)
 
 One process for each user, in the daemon pod (Go, ADR-0010). It holds all credentials of the user except the

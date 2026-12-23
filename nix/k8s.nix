@@ -91,6 +91,10 @@ let
       # Credentials: the Happier saved secret HAPPIEST_NIXBUILD_TOKEN of the user first, else the SSH key of the admin
       # in the Secret happiest-build-<user> (key ssh-key, out of band).
       buildMachines ? [ ],
+      # A text of the operator about this instance. Each session gets it at its start, after the text that the proxy
+      # makes from this configuration (the git hosts, the push rule, where a build runs). Put here what only the
+      # operator knows, for example what the build machine is and which command of a project it replaces.
+      sessionNotes ? "",
       # user -> the workspaces whose builds go to the machines (question 44); "*" for all other users (also the users of
       # the provisioner). Empty by default: no source code leaves the cluster.
       buildWorkspaces ? { },
@@ -901,6 +905,10 @@ let
                           "--mcp-spawn-backend"
                           b
                         ]) mcpSpawnBackends
+                        ++ lib.optionals (sessionNotes != "") [
+                          "--session-notes"
+                          sessionNotes
+                        ]
                         ++ lib.optionals funnelCfg.enable [
                           "--funnel-socket"
                           "/run/happiest/funnel.sock"

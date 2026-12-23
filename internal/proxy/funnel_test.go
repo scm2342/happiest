@@ -450,6 +450,79 @@ func TestHookWithoutFunnel(t *testing.T) {
 	}
 }
 
+// The start of a session gets the text about its sandbox, made from the configuration of the proxy: without the
+// work funnel, without a role, and after the brief of a role.
+func TestSessionStartTellsAboutTheSandbox(t *testing.T) {
+	hook := func(url, token string) string {
+		t.Helper()
+		req, _ := http.NewRequest("POST", url+"/funnel/hook/SessionStart", strings.NewReader(`{}`))
+		req.Header.Set(SessionHeader, token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out struct {
+			H struct {
+				Event string `json:"hookEventName"`
+				Ctx   string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || resp.StatusCode != 200 {
+			t.Fatalf("%d %v", resp.StatusCode, err)
+		}
+		if out.H.Ctx != "" && out.H.Event != "SessionStart" {
+			t.Fatalf("event %q", out.H.Event)
+		}
+		return out.H.Ctx
+	}
+	git := &Git{Hosts: []GitHost{{Name: "a", Host: "git-a.example"}, {Name: "b", Host: "git-b.example"}}, PushPrefix: "refs/heads/agents/"}
+	git.SetGitTokens(map[string]string{"a": "tok"})
+	gate := &Gate{Machines: []BuildMachine{{Host: "m", Features: []string{"kvm", "nixos-test"}, AllBuilds: true}},
+		Workspaces: []string{"p1"}, MaxParallel: 3}
+	about := &About{Git: git, Gate: gate, Notes: "The build machine is the host itself."}
+
+	// With the work funnel.
+	e := newFunnelEnv(t)
+	e.reg.About = about
+	inbox, plain := e.register("s-inbox", funnel.RoleInbox), e.register("s-plain", "")
+	ctx := hook(e.srv.URL, inbox.Token)
+	for _, want := range []string{"Your role: inbox", "About this sandbox", "git-a.example (with the token of the user)",
+		"git-b.example (no token of the user", `"agents/"`, "each build of this workspace runs on a build machine",
+		"kvm, nixos-test", "At most 3 builds", "The build machine is the host itself."} {
+		if !strings.Contains(ctx, want) {
+			t.Errorf("a session with a role: no %q in:\n%s", want, ctx)
+		}
+	}
+	if strings.Index(ctx, "Your role: inbox") > strings.Index(ctx, "About this sandbox") {
+		t.Error("the brief of the role is not first")
+	}
+	ctx = hook(e.srv.URL, plain.Token)
+	// The session without a role is in no workspace of the list.
+	if !strings.Contains(ctx, funnel.NoRoleContext) || !strings.Contains(ctx, "this workspace is not on its list") {
+		t.Errorf("a session without a role:\n%s", ctx)
+	}
+
+	// Without the work funnel, and without a build gate and a git host.
+	reg, sock := startRegistry(t)
+	reg.About = &About{}
+	front := httptest.NewServer(HandlerAll(reg, nil, nil, nil, quiet()))
+	t.Cleanup(front.Close)
+	lease, err := Register(sock, Registration{Key: "k", ID: "S", Pod: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lease.Close() })
+	ctx = hook(front.URL, lease.Token)
+	if !strings.Contains(ctx, "no git host is configured") || !strings.Contains(ctx, "a pod without KVM") ||
+		strings.Contains(ctx, "Notes of the operator") {
+		t.Errorf("without the funnel:\n%s", ctx)
+	}
+	if ctx = hook(front.URL, "nope"); ctx != "" {
+		t.Errorf("a caller without a session got the text: %q", ctx)
+	}
+}
+
 // Question 69: the proxy asks the service whether a session had a role, also after the session ended.
 func TestFunnelSessionRole(t *testing.T) {
 	e := newFunnelEnv(t)
