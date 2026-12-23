@@ -714,9 +714,25 @@ session with the role `inbox` (question 54).
     the others. The result has, for each answer, `ok` or the error, and the effect: the task that is `ready` again,
     the task that is flagged for the verifier, or the new finding.
   - The hook SessionStart of the role `inbox` gives the numbers of the inbox (open questions, blocking questions,
-    proposals, amendments, tasks of the user). The brief tells the session to show batches of 5 with numbered
-    options and the recommendation marked, and to record the reply of the user ("1: 2, 2: ok, 3: …", "all ok")
-    with one call.
+    proposals, amendments, tasks of the user).
+  - **One question with buttons** (2026-12-23; before: batches of 5 with numbered options and a typed reply such
+    as "1: 2, 2: ok"). The third run showed the fault: Happier tells a session about its options block only before
+    the first prompt of a new session. After a compaction only the brief of happiest stayed, and it asked for
+    numbers; the user then typed 9 numbers for 8 questions. Now the brief has the rule itself (the constant
+    `OptionsRule`), and the hook SessionStart gives the brief again after each compaction:
+    - A message that asks for a choice ends with an options block (`<options>`, one `<option>` line for each
+      choice, `</options>`). The Happier app shows it as buttons; a click comes back as a user message with the
+      label. The user can always type.
+    - The session shows one question in a message (`inbox` with `limit` 1, or with `ids`). Each label starts with
+      the ID of the question and says the choice in a few words; the recommendation is first. A label is never a
+      position number: positions change when a blocking question arrives.
+    - "All as recommended" needs a second step: the session shows one line for each open question, and records
+      after the user confirms. Thus one click does not accept questions that the user did not see.
+    - The tool `inbox` has the filters `ids` and `blocking`, and its answer to the role `inbox` has a `hint` with
+      the rule.
+    - One question for each message costs one model turn for each answer. The typed form of some answers in one
+      message stays valid.
+    - The buttons need the setting for response options of the Happier app (on by default).
   - The terminal: `inbox [--limit N]` numbers the options and marks the recommendation with `*`.
     `answer ID TEXT [ID TEXT]…` takes a batch; `#N` is option N, `#` is the recommendation.
   - Measured in the Go tests: 35 answers in one call take less than one second; the answer to the last blocking
@@ -732,9 +748,13 @@ session with the role `inbox` (question 54).
     some such sessions, the one whose turn ended last gets it. The dispatcher also waits 20 s after it first saw
     the questions; thus some questions in sequence give one message. Then it sets the flag (the local operation
     `pushed`). Each question is sent once.
-  - The message starts with `[happiest]`, names the questions, and tells the session to call `inbox` with limit 5
-    and to show the batch. The brief says that such a message is not from the user, and that the session must
-    wait for the answer of the user.
+  - The message starts with `[happiest]` and names the questions, the blocking questions first. It tells the
+    session to say the number in one line, to show the first question (`inbox` with `ids`) with its options block,
+    and not to show the older questions again. The brief says that such a message is not from the user, and that
+    the session must wait for the answer of the user. (Before 2026-12-23 the message asked for a batch of 5; then
+    a new question was cut when 5 older questions were open, and each message showed all open questions again.)
+  - The message "no work runs" names the first blocking question and tells the session to show it with its
+    options block.
   - Without an idle session the questions wait. The dispatcher starts no session for them. The notification of a
     blocking question does not wait (step F3).
   - `roles.inbox.paused` switches the messages off.

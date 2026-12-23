@@ -79,6 +79,8 @@ type NotifyQuestion struct {
 	ID   string `json:"id"`
 	Item string `json:"item,omitempty"`
 	Text string `json:"text"`
+	// Blocking is set in the list Push.
+	Blocking bool `json:"blocking,omitempty"`
 }
 
 // DoneTask is a task in the state done.
@@ -316,7 +318,7 @@ func (s *Service) DispatchView(c Caller) (DispatchView, error) {
 			v.Activity.Blocking = append(v.Activity.Blocking, q.ID)
 		}
 		if q.State == QOpen && !q.Pushed {
-			v.Push = append(v.Push, NotifyQuestion{ID: q.ID, Item: q.Item, Text: q.Text})
+			v.Push = append(v.Push, NotifyQuestion{ID: q.ID, Item: q.Item, Text: q.Text, Blocking: q.Blocking})
 		}
 	}
 	if now.Before(s.limitUntil) {

@@ -91,14 +91,20 @@ const (
 	msgResume = "Continue with your task %s of the work funnel: call heartbeat for it, then continue the work."
 )
 
-// msgPush goes to an idle session of the role inbox. The brief of the role knows the prefix.
-const msgPush = "[happiest] The work funnel has %d new %s for the user: %s. Call the tool inbox with limit 5 and " +
-	"show the batch to the user. Do not answer a question yourself."
+// msgPush goes to an idle session of the role inbox. The brief of the role knows the prefix. The first ID is the
+// question to show (a blocking question, when there is one).
+const msgPush = "[happiest] The work funnel has %d new %s for the user: %s. Tell the user that in one line. Then " +
+	"show %s: call the tool inbox with ids, and end your message with the options of the question as an options " +
+	"block (<options>, one <option> line for each choice, </options>), so that the user can click. Do not show " +
+	"the older questions again, and do not answer a question yourself."
 
 // The messages of the other events to an idle session of the role inbox.
 const (
 	msgIdle = "[happiest] No work runs in the work funnel of the project %s now. %s Tell the user in a few lines " +
-		"what is done and what waits for the user (the tool roadmap has the state). Do not start work yourself."
+		"what is done and what waits for the user (the tool roadmap has the state).%s Do not start work yourself."
+	// msgIdleAsk is the part of msgIdle for a blocking question.
+	msgIdleAsk = " Then show the blocking question %s (the tool inbox with ids) and end your message with its " +
+		"options as an options block (<options>, one <option> line for each choice, </options>)."
 	msgDone = "[happiest] Done in the work funnel: %s. Tell the user in one line for each task."
 )
 
@@ -353,9 +359,21 @@ func (d *Dispatcher) push(ctx context.Context, v funnel.DispatchView, now time.T
 		delete(d.pushSeen, v.Project)
 		return nil
 	}
+	// The blocking questions go first: the session shows the first one.
 	ids := make([]string, 0, len(v.Push))
-	for _, q := range v.Push {
-		ids = append(ids, q.ID)
+	first := ""
+	for _, blocking := range []bool{true, false} {
+		for _, q := range v.Push {
+			if q.Blocking != blocking {
+				continue
+			}
+			if ids = append(ids, q.ID); first == "" && blocking {
+				first = "the blocking question " + q.ID
+			}
+		}
+	}
+	if first == "" {
+		first = "the question " + ids[0]
 	}
 	if !sessionMode(v.PushModes[funnel.PushQuestions]) {
 		delete(d.pushSeen, v.Project)
@@ -380,7 +398,7 @@ func (d *Dispatcher) push(ctx context.Context, v funnel.DispatchView, now time.T
 	if len(list) > 10 {
 		list = append(slices.Clone(list[:10]), "…")
 	}
-	if err := d.Happier.Send(ctx, to, fmt.Sprintf(msgPush, len(ids), word, strings.Join(list, ", "))); err != nil {
+	if err := d.Happier.Send(ctx, to, fmt.Sprintf(msgPush, len(ids), word, strings.Join(list, ", "), first)); err != nil {
 		return fmt.Errorf("push of the questions to %s: %w", to, err)
 	}
 	delete(d.pushSeen, v.Project)
@@ -506,10 +524,14 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 		}
 	}
 	if !a.sent && sessionMode(mode) && !v.Roles[funnel.RoleInbox].Paused {
+		ask := ""
+		if len(v.Activity.Blocking) > 0 {
+			ask = fmt.Sprintf(msgIdleAsk, v.Activity.Blocking[0])
+		}
 		if to == "" {
 			return errors.Join(errs...) // the message waits for an idle session
 		}
-		if err := d.Happier.Send(ctx, to, fmt.Sprintf(msgIdle, v.Project, text)); err != nil {
+		if err := d.Happier.Send(ctx, to, fmt.Sprintf(msgIdle, v.Project, text, ask)); err != nil {
 			return errors.Join(append(errs, fmt.Errorf("message \"no work runs\" to %s: %w", to, err))...)
 		}
 		d.Log.Info("dispatch: no work runs: message to the session of the user", "session", to)

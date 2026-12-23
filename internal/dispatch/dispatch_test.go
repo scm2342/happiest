@@ -603,9 +603,19 @@ func TestNoWorkRunsIsToldOnce(t *testing.T) {
 		"guess": "a", "blocking": true}).(funnel.Asked).Question.ID
 	want(t, e.tick(), "notify happiest: question "+q)
 	e.clk.advance(PushSettle)
-	want(t, e.tick(), "send IN [happiest] The work funnel has 1 new question")
+	got = e.tick()
+	want(t, got, "send IN [happiest] The work funnel has 1 new question")
+	// The message names the question to show and asks for buttons.
+	for _, word := range []string{"show the blocking question " + q, "inbox with ids", "<options>"} {
+		if !strings.Contains(got[0], word) {
+			t.Errorf("the push of a question has no %q: %s", word, got[0])
+		}
+	}
 	e.clk.advance(IdleSettle)
 	got = e.tick()
+	if !strings.Contains(got[1], "show the blocking question "+q) || !strings.Contains(got[1], "<options>") {
+		t.Errorf("the idle message does not ask for the blocking question: %s", got[1])
+	}
 	want(t, got, "notify happiest: no work runs (p)", "send IN [happiest] No work runs")
 	for _, word := range []string{"2 tasks are not done", "1 blocking question (" + q + ")", "1 task of the user (T-0003)"} {
 		if !strings.Contains(got[1], word) {

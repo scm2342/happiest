@@ -229,3 +229,53 @@ func TestHookStartOfTheInboxCountsTheItems(t *testing.T) {
 		t.Fatalf("SessionStart of an empty inbox: %q", out)
 	}
 }
+
+// The tool inbox gives one question at a time, or the questions that a message names: with ids a new question is
+// not hidden behind the older ones. The brief and the hint tell the session to show buttons.
+func TestInboxOneQuestionAndButtons(t *testing.T) {
+	e := setup(t)
+	id := e.ready(TaskSpec{Title: "one"})
+	c, _ := e.claim("i1")
+	var ids []string
+	for i := 0; i < 6; i++ {
+		q, _, err := e.s.Ask(c, AskSpec{Item: id, Text: fmt.Sprintf("question %d?", i), Options: []string{"a", "b"},
+			Guess: "a"})
+		e.ok(err)
+		ids = append(ids, q.ID)
+		e.clk.advance(time.Second)
+	}
+	in := e.caller(RoleInbox, "in1")
+	v, err := e.s.Dispatch(in, OpInbox, json.RawMessage(`{"limit":1}`))
+	e.ok(err)
+	got := v.(Inbox)
+	if len(got.Questions) != 1 || got.Questions[0].ID != ids[0] || got.Open != 6 || got.More != 5 ||
+		!strings.Contains(got.Hint, "<options>") {
+		t.Fatalf("limit 1: %+v", got)
+	}
+	v, err = e.s.Dispatch(in, OpInbox, json.RawMessage(`{"ids":["`+ids[5]+`"]}`))
+	e.ok(err)
+	if got := v.(Inbox); len(got.Questions) != 1 || got.Questions[0].ID != ids[5] || got.Titles[id] != "one" {
+		t.Fatalf("ids: %+v", got)
+	}
+	v, err = e.s.Dispatch(in, OpInbox, json.RawMessage(`{"blocking":true}`))
+	e.ok(err)
+	if got := v.(Inbox); len(got.Questions) != 0 {
+		t.Fatalf("blocking: %+v", got.Questions)
+	}
+	// The terminal gets no hint.
+	if out, err := e.s.Inbox(e.human, 0); err != nil || out.Hint != "" || len(out.Questions) != 6 {
+		t.Fatalf("the terminal: %+v %v", out, err)
+	}
+	brief := DefaultBriefs[RoleInbox]
+	for _, w := range []string{"<options>", "<option>label</option>", "one question in a message", "limit 1",
+		"never ask the user to type a number", "Yes, all as recommended"} {
+		if !strings.Contains(brief, w) {
+			t.Errorf("the brief of the inbox does not have %q", w)
+		}
+	}
+	for _, w := range []string{"limit 5", "all ok\" or", "1: 2, 2: ok"} {
+		if strings.Contains(brief, w) {
+			t.Errorf("the brief of the inbox still has %q", w)
+		}
+	}
+}

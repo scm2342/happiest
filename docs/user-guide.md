@@ -320,18 +320,21 @@ configuration and pause the agents.
 
 1. Your phone shows a notification: a question blocks a task.
 2. Open your `inbox` session in the Happier app. When it starts, it knows how many questions are open. Ask "what is
-   open?". It shows 5 questions at a time, blocking questions first, each with numbered options and the
-   recommendation of the agent marked.
-3. Answer short, for the whole batch: "1: 2, 2: ok, 3: no, keep the old API", or "all ok". "ok" takes the
-   recommendation, a number takes that option, words are your own answer. The session records the batch in one step
-   and tells you which tasks are ready again. Then it shows the next 5.
+   open?". It shows one question, blocking questions first, with a button for each option. The recommendation of
+   the agent is the first button.
+3. Tap a button, or type your own answer. The session records it, tells you which task is ready again, and shows
+   the next question. "all ok" takes the recommendation for all open questions: the session lists them in one line
+   each and asks you to confirm with one tap.
 4. The parked task is ready again; the dispatcher gives it back to the session that asked, or to a new one.
 
 You do not have to ask. When your `inbox` session is open and idle (its last turn ended), happiest sends it a
-message about each new question, blocking or not, after about 20 to 50 seconds. The session then shows the batch
-and waits for your answer. Some new questions give one message, and each question comes once. While a turn runs in
+message about each new question, blocking or not, after about 20 to 50 seconds. The session then shows the first
+new question with its buttons and waits for your answer. Some new questions give one message, and each question comes once. While a turn runs in
 the session, nothing interrupts it. To switch this off: `happiest-funnel push questions off` (refer to "Tell me
 when the agents stop").
+
+The buttons need the setting for response options of the Happier app; it is on by default. When you see the text
+`<options>` instead of buttons, switch that setting on.
 
 A question that does not block does not send a notification. The agent works on with its recommendation, and the
 question waits in the inbox. If your answer is different, the verifier is told, or a new task fixes it.

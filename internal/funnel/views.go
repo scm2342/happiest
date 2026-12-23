@@ -120,17 +120,33 @@ type Inbox struct {
 	Flagged []Task `json:"flagged,omitempty"`
 	// Titles are the titles of the items of the questions and proposals, so that a question stands alone.
 	Titles map[string]string `json:"titles,omitempty"`
+	// Hint tells a session of the user how to show a question (the tool inbox).
+	Hint string `json:"hint,omitempty"`
+}
+
+// InboxFilter selects the questions of Inbox. Limit (0 is no limit) cuts the list; IDs gives only these questions
+// (and no proposal with another ID); Blocking gives only the blocking questions.
+type InboxFilter struct {
+	Limit    int
+	IDs      []string
+	Blocking bool
 }
 
 // Inbox shows the open questions, the proposals, the proposed amendments and the tasks of the role human. limit (0
 // is no limit) is the size of a batch of questions.
 func (s *Service) Inbox(c Caller, limit int) (Inbox, error) {
+	return s.InboxOf(c, InboxFilter{Limit: limit})
+}
+
+// InboxOf is Inbox with a filter for the questions.
+func (s *Service) InboxOf(c Caller, f InboxFilter) (Inbox, error) {
+	limit := f.Limit
 	var out Inbox
 	err := s.do(c, OpInbox, func(t *tx) error {
 		var questions []Question
 		for _, id := range sortedKeys(t.st.questions) {
 			q := t.st.questions[id]
-			if q.State != QOpen {
+			if q.State != QOpen || (len(f.IDs) > 0 && !slices.Contains(f.IDs, q.ID)) || (f.Blocking && !q.Blocking) {
 				continue
 			}
 			if q.Proposal != nil {

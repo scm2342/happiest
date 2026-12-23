@@ -100,8 +100,9 @@ var Tools = []Tool{
 		obj([]string{"id", "reason"}, map[string]any{"id": str, "reason": str})},
 	{OpInbox, "Show what the user must look at: the open questions (blocking first, with the options and the " +
 		"recommendation), the proposals, the amendments, the tasks of the user, and the answers against a guess. limit " +
-		"is the size of a batch of questions (for example 5); open is the number of all open questions.",
-		obj(nil, map[string]any{"limit": integer})},
+		"cuts the list of questions (use 1: show one question in a message); open is the number of all open " +
+		"questions. ids gives only these questions; blocking true gives only the blocking questions.",
+		obj(nil, map[string]any{"limit": integer, "ids": strList, "blocking": boolean})},
 	{OpSetModel, "Show or set the model of the sessions of a role. role is implementer, verifier, spec, inbox, or all; " +
 		"model is an alias of Claude Code (opus, sonnet, haiku) or a model ID; default removes the setting. Without " +
 		"role the tool only shows the models. A session uses the model from its next start. Call it only when the " +
@@ -356,7 +357,11 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 	case OpConfigSet:
 		return Done{true}, s.ConfigSet(c, a.Key, a.Value)
 	case OpInbox:
-		return s.Inbox(c, a.Limit)
+		in, err := s.InboxOf(c, InboxFilter{Limit: a.Limit, IDs: a.IDs, Blocking: a.Blocking})
+		if c.Role == RoleInbox {
+			in.Hint = "Show one question in a message. " + OptionsRule
+		}
+		return in, err
 	case OpRoadmap:
 		return s.Roadmap(c)
 	case OpSweep:
