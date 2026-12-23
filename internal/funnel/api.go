@@ -116,10 +116,14 @@ var Tools = []Tool{
 		"with its session, which continues it later. mode off: the roles run again. role is spec, implementer, " +
 		"verifier, or all (the default). Without mode the tool only shows the state. Call it only when the user asks " +
 		"for it.", obj(nil, map[string]any{"mode": str, "role": str})},
-	{OpSetBudget, "Show or set the budget: the percent of a usage window of the subscription (window 5h or 7d) at " +
-		"which the agents of this project stop until the window starts again. percent 0 removes the budget of the " +
-		"window. Without window the tool only shows the budget and the usage now. Set it only when the user asks " +
-		"for it.", obj(nil, map[string]any{"window": str, "percent": integer})},
+	{OpSetBudget, "Show or set the budgets of this project, and show the tokens that it used and their cost. " +
+		"window 5h or 7d: percent is the part of that usage window of the subscription at which the agents stop " +
+		"until the window starts again (0 removes it). window cost: amount is the cost in dollars (the tokens of " +
+		"the project at the list prices) at which the agents stop until the user gives more; with add the amount " +
+		"is more cost from now (the next amount), without add it is the limit (0 removes it). tasks: the answer " +
+		"also has the count of each task. Without window the tool only shows. Set a budget only when the user asks " +
+		"for it.", obj(nil, map[string]any{"window": str, "percent": integer, "amount": map[string]any{"type": "number"},
+		"add": boolean, "tasks": boolean})},
 	{OpSessions, "List the sessions of the project with their roles and the tasks that each one held (task: only " +
 		"the sessions of that task). Use it to find the session that did a task, then read that session with the " +
 		"tools of Happier (session_transcript_get, session_history_get; sessionId is the id of the list), for " +
@@ -188,6 +192,9 @@ type Args struct {
 	Mode     string            `json:"mode"`
 	Window   string            `json:"window"`
 	Percent  int               `json:"percent"`
+	Amount   float64           `json:"amount"`
+	Add      bool              `json:"add"`
+	Tasks    bool              `json:"tasks"`
 	Kind     string            `json:"kind"`
 	Fields   map[string]string `json:"fields"`
 	ADRs     map[string]string `json:"adrs"`
@@ -339,7 +346,8 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 	case OpPause:
 		return s.SetPause(c, a.Mode, a.Role)
 	case OpSetBudget:
-		return s.SetBudget(c, a.Window, a.Percent)
+		return s.SetBudget(c, BudgetChange{Window: a.Window, Percent: a.Percent, Amount: a.Amount, Add: a.Add,
+			Tasks: a.Tasks})
 	case OpSessions:
 		return s.Sessions(c, a.Task)
 	case OpConfigGet:

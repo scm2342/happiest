@@ -58,6 +58,8 @@ type funnelEvent struct {
 	reason  string    // limit: limit_day or limit_session
 	until   time.Time // limit: the end of the daily limit
 	usage   map[string]Usage
+	model   string // tokens
+	tokens  Tokens
 }
 
 func (f *Funnel) init() {
@@ -99,6 +101,15 @@ func (f *Funnel) Limit(reason string, e *Entry, until time.Time) {
 func (f *Funnel) Usage(u map[string]Usage) {
 	f.init()
 	f.queue(funnelEvent{what: "usage", usage: u})
+}
+
+// Tokens tells the service the tokens of a model answer of a session (the cost of a project).
+func (f *Funnel) Tokens(e *Entry, model string, t Tokens) {
+	if e == nil || e.ID == "" || e.Project == "" {
+		return
+	}
+	f.init()
+	f.queue(funnelEvent{what: "tokens", session: e.ID, model: model, tokens: t})
 }
 
 func (f *Funnel) queue(ev funnelEvent) {
@@ -254,6 +265,8 @@ func (f *Funnel) Run(ctx context.Context) {
 				err = f.post("/limit", map[string]any{"reason": ev.reason, "session": ev.session, "until": ev.until})
 			case "usage":
 				err = f.post("/usage", map[string]any{"usage": ev.usage})
+			case "tokens":
+				err = f.post("/tokens", map[string]any{"session": ev.session, "model": ev.model, "tokens": ev.tokens})
 			default:
 				err = f.post("/sessions/"+ev.what, map[string]string{"session": ev.session, "role": ev.role,
 					"project": ev.project})

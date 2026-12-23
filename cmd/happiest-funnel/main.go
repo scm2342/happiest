@@ -76,8 +76,12 @@ const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket 
                                        with --now the running sessions stop also and keep their tasks.
                                        pause --show: only the state
   resume [ROLE…]                       start the work of the roles again
-  budget [WINDOW PERCENT]              show the usage of the subscription and the budget, or set it: the agents
-                                       stop at PERCENT of the WINDOW (5h or 7d) until it starts again; 0 is off
+  budget [WINDOW PERCENT]              show the usage of the subscription, the tokens of the project with their
+                                       cost, and the budgets; or set a budget: the agents stop at PERCENT of the
+                                       WINDOW (5h or 7d) until it starts again; 0 or off removes it
+  budget cost +N | N | off             the agents stop when the cost of the project (dollars at the list prices)
+                                       reaches the limit: +N gives N dollars more from now, N sets the limit
+  budget tasks                         as budget, with the tokens and the cost of each task
   sessions [TASK]                      the sessions of the project with their roles and tasks (or of one task)
   push [EVENT MODE]                    show what happiest tells you by itself, or set it: EVENT is idle, questions,
                                        blocking or task_done; MODE is off, notify, session, both or default
@@ -252,21 +256,32 @@ func run(args []string, out io.Writer) error {
 			fmt.Fprintf(out, "%-12s %s\n", r, ps.Roles[r])
 		}
 		if b := ps.Budget; b != nil {
-			fmt.Fprintf(out, "stopped by the budget until %s (window %s: %d %%, budget %d %%)\n",
-				b.Until.Format(time.RFC3339), b.Window, b.Percent, b.Limit)
+			fmt.Fprintln(out, "stopped by the budget: "+b.Text())
 		}
 		if ps.Note != "" {
 			fmt.Fprintln(out, ps.Note)
 		}
 		return nil
 	case "budget":
-		// budget: the budget and the usage. budget WINDOW PERCENT: the agents stop at PERCENT of the window (5h, 7d)
-		// until the window starts again; PERCENT 0 or off removes the budget.
-		if len(rest) != 0 && len(rest) != 2 {
-			return errUsage
-		}
+		// budget: the budgets, the usage and the tokens. budget tasks: also the tokens of each task. budget WINDOW
+		// PERCENT: the agents stop at PERCENT of the window (5h, 7d) until the window starts again; PERCENT 0 or off
+		// removes the budget. budget cost +N | N | off: the budget of the cost in dollars.
 		a := funnel.Args{}
-		if len(rest) == 2 {
+		switch {
+		case len(rest) == 0:
+		case len(rest) == 1 && rest[0] == "tasks":
+			a.Tasks = true
+		case len(rest) == 2 && rest[0] == funnel.BudgetCost:
+			a.Window = rest[0]
+			if v := strings.TrimPrefix(rest[1], "$"); v != "off" {
+				a.Add = strings.HasPrefix(v, "+")
+				n, err := strconv.ParseFloat(strings.TrimPrefix(strings.TrimPrefix(v, "+"), "$"), 64)
+				if err != nil || n < 0 {
+					return errUsage
+				}
+				a.Amount = n
+			}
+		case len(rest) == 2:
 			a.Window = rest[0]
 			if v := strings.TrimSuffix(rest[1], "%"); v != "off" {
 				n, err := strconv.Atoi(v)
@@ -275,6 +290,8 @@ func run(args []string, out io.Writer) error {
 				}
 				a.Percent = n
 			}
+		default:
+			return errUsage
 		}
 		var bs funnel.Budgets
 		if err := be.call(funnel.OpSetBudget, a, &bs); err != nil {
@@ -291,10 +308,37 @@ func run(args []string, out io.Writer) error {
 					usage += ", starts again at " + u.Reset.Format(time.RFC3339)
 				}
 			}
-			fmt.Fprintf(out, "%-3s %-13s %s\n", w, budget, usage)
+			fmt.Fprintf(out, "%-4s %-13s %s\n", w, budget, usage)
+		}
+		if c := bs.Cost; c.Limit > 0 {
+			fmt.Fprintf(out, "%-4s budget $%.2f, spent $%.2f, left $%.2f\n", funnel.BudgetCost, c.Limit, c.Spent, c.Left)
+		} else {
+			fmt.Fprintf(out, "%-4s no budget, spent $%.2f\n", funnel.BudgetCost, c.Spent)
+		}
+		if bs.Spend.Total.Requests > 0 {
+			fmt.Fprintf(out, "\n%-28s %9s %10s %10s %10s %10s %9s\n", "TOKENS", "REQUESTS", "INPUT", "CACHE-READ",
+				"CACHE-WRITE", "OUTPUT", "COST")
+			row := func(name string, v funnel.Spent) {
+				fmt.Fprintf(out, "%-28s %9d %10d %10d %10d %10d %9s\n", name, v.Requests, v.Input, v.CacheRead,
+					v.CacheWrite+v.CacheWrite1h, v.Output, fmt.Sprintf("$%.2f", v.Cost))
+			}
+			row("project", bs.Spend.Total)
+			for _, group := range []map[string]funnel.Spent{bs.Spend.Roles, bs.Spend.Models, bs.Spend.Tasks} {
+				names := make([]string, 0, len(group))
+				for k := range group {
+					names = append(names, k)
+				}
+				sort.Strings(names)
+				for _, k := range names {
+					row("  "+k, group[k])
+				}
+			}
+		}
+		if len(bs.Spend.Unpriced) > 0 {
+			fmt.Fprintln(out, "no price in the table (counted at the highest price): "+strings.Join(bs.Spend.Unpriced, ", "))
 		}
 		if b := bs.Stopped; b != nil {
-			fmt.Fprintf(out, "the agents are stopped until %s (window %s)\n", b.Until.Format(time.RFC3339), b.Window)
+			fmt.Fprintln(out, "the agents are stopped: "+b.Text())
 		}
 		if bs.Note != "" {
 			fmt.Fprintln(out, bs.Note)

@@ -56,14 +56,26 @@ func TestCLI(t *testing.T) {
 	if got := run1("resume"); !strings.Contains(got, "implementer  runs") {
 		t.Fatalf("resume: %q", got)
 	}
-	if got := run1("budget"); !strings.Contains(got, "5h  no budget") || !strings.Contains(got, "usage not known") {
+	if got := run1("budget"); !strings.Contains(got, "5h   no budget") || !strings.Contains(got, "usage not known") {
 		t.Fatalf("budget: %q", got)
 	}
-	if got := run1("budget", "5h", "80%"); !strings.Contains(got, "5h  budget 80 %") {
+	if got := run1("budget", "5h", "80%"); !strings.Contains(got, "5h   budget 80 %") {
 		t.Fatalf("budget 5h 80%%: %q", got)
 	}
-	if got := run1("budget", "5h", "off"); !strings.Contains(got, "5h  no budget") {
+	if got := run1("budget", "5h", "off"); !strings.Contains(got, "5h   no budget") {
 		t.Fatalf("budget 5h off: %q", got)
+	}
+	if got := run1("budget", "cost", "+2.5"); !strings.Contains(got, "cost budget $2.50, spent $0.00, left $2.50") {
+		t.Fatalf("budget cost +2.5: %q", got)
+	}
+	if got := run1("budget", "cost", "$10"); !strings.Contains(got, "cost budget $10.00") {
+		t.Fatalf("budget cost $10: %q", got)
+	}
+	if got := run1("budget", "cost", "off"); !strings.Contains(got, "cost no budget, spent $0.00") {
+		t.Fatalf("budget cost off: %q", got)
+	}
+	if got := run1("budget", "tasks"); !strings.Contains(got, "cost no budget") {
+		t.Fatalf("budget tasks: %q", got)
 	}
 	if got := run1("sessions"); strings.TrimSpace(got) != "" {
 		t.Fatalf("sessions of a new project: %q", got)

@@ -31,6 +31,7 @@ func main() {
 			_ = json.NewEncoder(w).Encode(map[string]any{"type": "error", "error": map[string]any{"type": "authentication_error"}})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"type": "message", "fake": "setup-token-ok", "path": r.URL.Path})
+		_ = json.NewEncoder(w).Encode(map[string]any{"type": "message", "fake": "setup-token-ok", "path": r.URL.Path,
+			"model": "claude-opus-5-5", "usage": map[string]any{"input_tokens": 1000, "output_tokens": 500}})
 	})))
 }

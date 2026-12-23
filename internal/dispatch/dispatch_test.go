@@ -882,3 +882,27 @@ func TestBudgetStopsAndResumesTheSessions(t *testing.T) {
 	e.clk.advance(time.Hour + time.Second)
 	want(t, e.tick(), "send A")
 }
+
+// The budget of the cost: the dispatcher stops the sessions and tells the user one time; the next amount of the
+// user wakes the sessions.
+func TestCostBudgetStopsAndResumesTheSessions(t *testing.T) {
+	e := setup(t)
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": funnel.PushOff})
+	e.op(e.human, funnel.OpSetBudget, map[string]any{"window": funnel.BudgetCost, "amount": 1})
+	a := e.session("A", funnel.RoleImplementer)
+	t1 := e.ready("one", funnel.RoleImplementer)
+	e.tick()
+	e.h.take()
+	if got := e.claim(a); got != t1 {
+		t.Fatalf("A claimed %s", got)
+	}
+	e.ok(e.svc.RecordTokens("A", "claude-opus-5-5", funnel.TokenUse{Output: 40_000}))
+	want(t, e.tick())
+	e.ok(e.svc.RecordTokens("A", "claude-opus-5-5", funnel.TokenUse{Output: 20_000}))
+	want(t, e.tick(), "stop A", "notify happiest: the budget is reached (p)")
+	e.svc.SessionGone("A")
+	e.clk.advance(24 * time.Hour)
+	want(t, e.tick())
+	e.op(e.human, funnel.OpSetBudget, map[string]any{"window": funnel.BudgetCost, "amount": 5, "add": true})
+	want(t, e.tick(), "send A")
+}

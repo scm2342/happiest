@@ -24,10 +24,29 @@ type UsageWindow struct {
 
 // BudgetStop says that the agents of a project are stopped because the usage reached the budget.
 type BudgetStop struct {
-	Window  string    `json:"window"`
-	Percent int       `json:"percent"`
-	Limit   int       `json:"limit"`
-	Until   time.Time `json:"until"`
+	// Window is a usage window of the provider (5h, 7d) with Percent, Limit and Until, or BudgetCost with Cost and
+	// CostLimit (dollars); the stop of the cost has no end (Until is zero): the user gives the next amount.
+	Window    string    `json:"window"`
+	Percent   int       `json:"percent,omitempty"`
+	Limit     int       `json:"limit,omitempty"`
+	Until     time.Time `json:"until,omitzero"`
+	Cost      float64   `json:"cost,omitempty"`
+	CostLimit float64   `json:"cost_limit,omitempty"`
+}
+
+// Key names one stop, so that the dispatcher tells the user about it one time.
+func (b BudgetStop) Key() string {
+	return fmt.Sprintf("%s %s %v", b.Window, b.Until.Format(time.RFC3339), b.CostLimit)
+}
+
+// Text says why the agents are stopped and when they continue.
+func (b BudgetStop) Text() string {
+	if b.Window == BudgetCost {
+		return fmt.Sprintf("The cost of the project is %.2f dollars (budget %.2f). The sessions of the agents stop "+
+			"until the user gives the next amount (budget cost +N).", b.Cost, b.CostLimit)
+	}
+	return fmt.Sprintf("The usage of the window %s is %d %% (budget %d %%). The sessions of the agents stop. They "+
+		"continue at %s.", b.Window, b.Percent, b.Limit, b.Until.Format(time.RFC3339))
 }
 
 // usageAge is the time for which a usage without a reset time stops the agents.
@@ -63,9 +82,12 @@ func (s *Service) SetUsage(u map[string]UsageWindow) {
 	}
 }
 
-// budgetStop says if the usage reached the budget of the project: the window with the latest end, or nil. The stop
-// ends at the reset time of the window; the first model answer after it gives the new usage.
+// budgetStop says if the project reached a budget: the budget of the cost, else the usage window with the latest
+// end, or nil. The stop of a window ends at its reset time; the first model answer after it gives the new usage.
 func (s *Service) budgetStop(st *store, now time.Time) *BudgetStop {
+	if out := s.costStop(st); out != nil {
+		return out
+	}
 	var out *BudgetStop
 	for _, w := range BudgetWindows {
 		limit := st.cfg.Budget[w]
@@ -202,39 +224,49 @@ func (s *Service) SetPause(c Caller, mode, role string) (Paused, error) {
 
 // Budgets is the answer of budget: the budget of the project, the usage that happiest-proxy read, and the stop.
 type Budgets struct {
-	Budget  map[string]int         `json:"budget"`
-	Usage   map[string]UsageWindow `json:"usage"`
-	Stopped *BudgetStop            `json:"stopped,omitempty"`
-	Note    string                 `json:"note,omitempty"`
+	Budget map[string]int         `json:"budget"`
+	Usage  map[string]UsageWindow `json:"usage"`
+	// Cost is the budget of the cost; Spend is the count of the tokens and their cost at the list prices.
+	Cost    CostBudget  `json:"cost"`
+	Spend   Spend       `json:"spend"`
+	Stopped *BudgetStop `json:"stopped,omitempty"`
+	Note    string      `json:"note,omitempty"`
 }
 
-// SetBudget is the tool budget: it sets the percent of a usage window of the provider (5h, 7d) at which the agents
-// of the project stop until the window starts again, and gives the budget and the usage. percent 0 removes the
-// budget of the window. Without a window it only gives them. The user and the role inbox.
-func (s *Service) SetBudget(c Caller, window string, percent int) (Budgets, error) {
+// SetBudget is the tool budget. It sets the percent of a usage window of the provider (5h, 7d) at which the agents
+// of the project stop until the window starts again (percent 0 removes it), or the cost of the project at which
+// they stop until the user gives the next amount (window cost). It gives the budgets, the usage and the count of
+// the tokens. Without a window it only gives them. The user and the role inbox.
+func (s *Service) SetBudget(c Caller, ch BudgetChange) (Budgets, error) {
 	out := Budgets{Budget: map[string]int{}, Usage: map[string]UsageWindow{}}
 	err := s.do(c, OpSetBudget, func(t *tx) error {
 		cfg := t.cfg()
-		if window != "" {
-			if !slices.Contains(BudgetWindows, window) {
-				return refused("window %q: one of %v", window, BudgetWindows)
+		sp := t.s.spendOf(cfg.Project)
+		if ch.Window != "" {
+			switch {
+			case ch.Window == BudgetCost:
+				if err := ch.setCost(&cfg, sp.Total); err != nil {
+					return err
+				}
+			case !slices.Contains(BudgetWindows, ch.Window):
+				return refused("window %q: one of %v, or %s", ch.Window, BudgetWindows, BudgetCost)
+			case ch.Percent < 0 || ch.Percent > 100:
+				return refused("percent %d: from 1 to 100, or 0 for no budget", ch.Percent)
+			default:
+				next := map[string]int{}
+				for k, v := range cfg.Budget {
+					next[k] = v
+				}
+				if ch.Percent == 0 {
+					delete(next, ch.Window)
+				} else {
+					next[ch.Window] = ch.Percent
+				}
+				if len(next) == 0 {
+					next = nil
+				}
+				cfg.Budget = next
 			}
-			if percent < 0 || percent > 100 {
-				return refused("percent %d: from 1 to 100, or 0 for no budget", percent)
-			}
-			next := map[string]int{}
-			for k, v := range cfg.Budget {
-				next[k] = v
-			}
-			if percent == 0 {
-				delete(next, window)
-			} else {
-				next[window] = percent
-			}
-			if len(next) == 0 {
-				next = nil
-			}
-			cfg.Budget = next
 			t.st.cfg = cfg
 			t.ids = append(t.ids, "config")
 			if err := t.st.writeConfig(); err != nil {
@@ -247,12 +279,25 @@ func (s *Service) SetBudget(c Caller, window string, percent int) (Budgets, erro
 		for k, v := range t.s.usage {
 			out.Usage[k] = v
 		}
+		out.Spend = *sp
+		if !ch.Tasks {
+			out.Spend.Tasks = nil
+		}
+		out.Cost = CostBudget{Limit: cfg.BudgetCost, Spent: sp.Total.Cost}
+		if cfg.BudgetCost > 0 {
+			out.Cost.Left = math.Round((cfg.BudgetCost-float64(sp.Total.Micro)/1e6)*100)/100 + 0 // + 0: no negative zero
+		}
 		out.Stopped = t.s.budgetStop(t.st, t.now)
 		out.Note = "The usage is the used part of a window of the subscription (5h: five hours, 7d: seven days), from " +
 			"the last model answer. At the budget of a window the dispatcher stops the sessions of the agents until " +
-			"the window starts again; the session of the user continues."
+			"the window starts again. The cost is the tokens of all sessions of the project at the list prices of the " +
+			"provider (dollars; with a subscription it is not a bill). At the budget of the cost the sessions of the " +
+			"agents stop until the user gives the next amount. The session of the user continues."
 		if len(out.Usage) == 0 {
 			out.Note += " No usage is known yet (no model answer since the start of the service)."
+		}
+		if len(sp.Unpriced) > 0 {
+			out.Note += " Some models have no price in the table (unpriced); their cost is the highest price."
 		}
 		return nil
 	})

@@ -42,6 +42,8 @@ type Model struct {
 	// OnUsage gets the usage of the windows of the subscription when an answer of the provider changes it (the
 	// work funnel: the budget).
 	OnUsage func(map[string]Usage)
+	// OnTokens gets the tokens of each model answer of a session (the work funnel: the cost of a project).
+	OnTokens func(e *Entry, model string, t Tokens)
 	// Now is the clock of the limits (tests replace it).
 	Now func() time.Time
 
@@ -367,12 +369,30 @@ func (m *Model) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			pr.Out.Host = m.Upstream.Host
 			pr.Out.Header.Set("Authorization", "Bearer "+token)
 			pr.Out.Header.Del("X-Api-Key")
+			if path == LimitPath {
+				// Without this header the transport asks for gzip and unpacks the answer itself, so that the
+				// meter of the tokens can read the body.
+				pr.Out.Header.Del("Accept-Encoding")
+			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			m.Log.Info("model", "pod", entry.Pod, "path", path, "status", resp.StatusCode, "ms", time.Since(start).Milliseconds())
 			m.Metrics.Inc("happiest_model_requests_total", "result", strconv.Itoa(resp.StatusCode))
 			if path == LimitPath {
 				m.upstreamAnswer(entry, resp)
+				if enc := resp.Header.Get("Content-Encoding"); resp.StatusCode == http.StatusOK &&
+					(enc == "" || enc == "identity") {
+					resp.Body = &tokenMeter{ReadCloser: resp.Body, stream: isStream(resp.Header.Get("Content-Type")),
+						done: func(model string, t Tokens) {
+							m.Metrics.Add("happiest_model_tokens_total", uint64(t.Input), "kind", "input")
+							m.Metrics.Add("happiest_model_tokens_total", uint64(t.Output), "kind", "output")
+							m.Metrics.Add("happiest_model_tokens_total", uint64(t.CacheRead), "kind", "cache_read")
+							m.Metrics.Add("happiest_model_tokens_total", uint64(t.CacheWrite+t.CacheWrite1h), "kind", "cache_write")
+							if m.OnTokens != nil {
+								m.OnTokens(entry, model, t)
+							}
+						}}
+				}
 			}
 			return nil
 		},

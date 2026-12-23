@@ -167,7 +167,30 @@ func (s *Server) SessionHandler() http.Handler {
 	mux.HandleFunc("POST /sessions/{what}", s.sessions)
 	mux.HandleFunc("POST /limit", s.limit)
 	mux.HandleFunc("POST /usage", s.usage)
+	mux.HandleFunc("POST /tokens", s.tokens)
 	return mux
+}
+
+// tokens takes the tokens of one model answer of a session from happiest-proxy (the cost of a project).
+func (s *Server) tokens(w http.ResponseWriter, r *http.Request) {
+	body, ok := readBody(w, r)
+	if !ok {
+		return
+	}
+	var ev struct {
+		Session string          `json:"session"`
+		Model   string          `json:"model"`
+		Tokens  funnel.TokenUse `json:"tokens"`
+	}
+	if err := json.Unmarshal(body, &ev); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if err := s.Svc.RecordTokens(ev.Session, ev.Model, ev.Tokens); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 // usage takes the usage of the windows of the subscription from happiest-proxy (the budget).

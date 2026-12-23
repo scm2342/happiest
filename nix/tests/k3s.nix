@@ -864,14 +864,27 @@ pkgs.testers.runNixOSTest {
         # Question 97: the session of the user reads a session that had a role in its project, and only reads it.
         u2 = launch("Sess_U", ['mcp hostmcp session_transcript_get {"sessionId":"Sess_I"}',
                                'mcp hostmcp session_message_send {"sessionId":"Sess_I","message":"x"}',
-                               'mcp funnel sessions {}'],
+                               'mcp funnel sessions {}',
+                               'model',
+                               'mcp funnel budget {"window":"cost","amount":0.01}'],
                     "--mcp-http hostmcp=http://127.0.0.1:47999/mcp")
-        rep = u2.get("replies", []) + [""] * 3
+        rep = u2.get("replies", []) + [""] * 5
         print(f"inbox reads: {rep}")
         check(rep[0] != "" and "not permitted" not in rep[0] and not rep[0].startswith("ERR"),
               f"MCP: the role inbox reads a session of its project: {rep[0][:160]}")
         check("not permitted" in rep[1], f"MCP: the role inbox sends no message to a session with a role: {rep[1][:160]}")
         check("Sess_I" in rep[2] and "implementer" in rep[2], f"the tool sessions lists the sessions: {rep[2][:200]}")
+        # Question 98: the proxy counts the tokens of the model answer of the session for the project (the fake
+        # provider answers with 1000 input and 500 output tokens of Opus 5.5: 0.014 dollars), and the budget of the
+        # cost stops the agents.
+        check(rep[3].startswith("HTTP 200"), f"the model request of the session of the user: {rep[3][:120]}")
+        check('"limit":0.01' in rep[4].replace(" ", ""), f"the role inbox sets the budget of the cost: {rep[4][:200]}")
+        machine.wait_until_succeeds(f"{fn} budget | grep -E '^  inbox +1 +1000 '", timeout=60)
+        out = machine.succeed(f"{fn} budget")
+        print(out)
+        check("the agents are stopped" in out and "claude-opus-5-5" in out, "the budget of the cost stops the agents")
+        out = machine.succeed(f"{fn} budget cost off")
+        check("the agents are stopped" not in out, "without the budget of the cost the agents run again")
         roles = machine.execute("kubectl -n ${ns} exec deploy/happier-daemon-${user} -c funnel -- "
                                 "cat /var/lib/happiest-funnel/p1/sessions/roles.json")[1]
         print(f"roles: {roles}")

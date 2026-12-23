@@ -109,6 +109,8 @@ type Service struct {
 	limitSessions map[string]bool
 	// usage is the last usage of each window of the provider that happiest-proxy read (the budget).
 	usage map[string]UsageWindow
+	// spend is the count of the tokens of each project (tokens.go), with a file for each.
+	spend map[string]*Spend
 	// wasFrozen: the roles of a project (project/role) whose sessions were stopped at the last sweep.
 	wasFrozen map[string]bool
 	gen       uint64
@@ -134,7 +136,7 @@ func New(stateDir string, clock Clock) *Service {
 		idleAt: map[string]time.Time{}, limitWait: map[string]bool{},
 		delivered: map[string]map[string]bool{}, blocks: map[string]int{}, info: map[string]SessionInfo{},
 		toolCalls: map[string]int{}, limitSessions: map[string]bool{}, changed: make(chan struct{}),
-		tickets: map[string]ticket{}, usage: map[string]UsageWindow{}, wasFrozen: map[string]bool{}}
+		tickets: map[string]ticket{}, usage: map[string]UsageWindow{}, spend: map[string]*Spend{}, wasFrozen: map[string]bool{}}
 }
 
 func (s *Service) now() time.Time { return s.clock.Now().UTC() }

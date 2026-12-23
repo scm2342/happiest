@@ -420,6 +420,29 @@ Or tell your `inbox` session: "stop the agents at 80 percent of the 5-hour windo
 - The usage is known after the first answer of the model since the last start of happiest.
 - With an API key instead of a subscription there is no such usage, and the budget does nothing.
 
+### "I want to give a project an amount, and then the next one"
+
+happiest counts the tokens of each model answer for the project, and it gives them a cost: the list prices of the
+provider in dollars. With a subscription you do not pay this cost. It is a measure, because an output token is
+much more expensive than an input token from the cache.
+
+```sh
+happiest-funnel budget            # the tokens and the cost of the project, by role and by model
+happiest-funnel budget tasks      # also for each task
+happiest-funnel budget cost +5    # the agents can use 5 dollars more, then they stop
+happiest-funnel budget cost 50    # or: set the limit of the sum
+happiest-funnel budget cost off
+```
+
+Or tell your `inbox` session: "give the agents 5 dollars more" or "what did T-0012 cost?".
+
+- At the limit the agents stop as with `pause --now`, and you get one notification. They continue when you give
+  the next amount.
+- Your own `inbox` session counts for the cost, and it does not stop.
+- The count starts when this function is installed, and it has no reset.
+- The prices are a table in happiest. For a model that the table does not know, `budget` shows a note and counts
+  the highest price. The key `prices` of the configuration adds a price.
+
 ### "I want to look at what an agent did"
 
 For example for a retrospective: why did a task come back three times? Tell your `inbox` session: "look at the

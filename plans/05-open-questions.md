@@ -770,7 +770,7 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     - C. No change: the user reads the sessions in the Happier app.
     Recommendation: A.
     **Decision (user, 2026-12-22):** the user asked for the function; built as A, the smallest of the options.
-98. **Does a project get a budget of tokens?** (06, "Configuration", "The budget")
+98. ~~**Does a project get a budget of tokens?** (06, "Configuration", "The budget")~~
     Built on 2026-12-22: a stop of the agents at a percent of a usage window of the subscription. The user also
     asked for a budget "per workspace per token increment". The proxy can count the tokens of each session from
     the model answers, and the service knows the project of each session.
@@ -782,3 +782,4 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     - C. Only the count: `happiest-funnel budget` shows the tokens of each project and each task; no stop.
     - D. No token budget; the percent of the usage windows is sufficient.
     Recommendation: B with the count of C; the weights of A are the same table as the prices of B.
+    **Decision (user, 2026-12-23):** B with the count of C. Built: 06, "Configuration", "The cost of a project".

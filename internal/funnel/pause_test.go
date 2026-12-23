@@ -2,6 +2,7 @@ package funnel
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -151,15 +152,15 @@ func TestBudgetStopsTheAgents(t *testing.T) {
 	if dv := view(); dv.Budget == nil || !dv.Budget.Until.Equal(now.Add(usageAge)) {
 		t.Fatalf("a usage without a reset time: %+v", dv.Budget)
 	}
-	bs, err := e.s.SetBudget(e.human, "5h", 0)
+	bs, err := e.s.SetBudget(e.human, BudgetChange{Window: "5h"})
 	e.ok(err)
 	if len(bs.Budget) != 0 || bs.Stopped != nil {
 		t.Fatalf("after percent 0: %+v", bs)
 	}
-	if _, err := e.s.SetBudget(e.human, "1h", 50); err == nil {
+	if _, err := e.s.SetBudget(e.human, BudgetChange{Window: "1h", Percent: 50}); err == nil {
 		t.Error("an unknown window is accepted")
 	}
-	if _, err := e.s.SetBudget(e.human, "7d", 101); err == nil {
+	if _, err := e.s.SetBudget(e.human, BudgetChange{Window: "7d", Percent: 101}); err == nil {
 		t.Error("101 percent is accepted")
 	}
 	if _, err := e.s.Dispatch(c, OpSetBudget, json.RawMessage(`{}`)); err == nil {
@@ -202,5 +203,123 @@ func TestSessions(t *testing.T) {
 	}
 	if _, err := e.s.Dispatch(a, OpSessions, json.RawMessage(`{}`)); err == nil {
 		t.Error("an implementer calls sessions")
+	}
+}
+
+// The tokens of the model answers count for the project, the role, the model and the task of the session. At the
+// budget of the cost the agents stop until the user gives the next amount.
+func TestCostBudget(t *testing.T) {
+	e := setup(t)
+	id := e.ready(TaskSpec{Title: "one"})
+	c := e.caller(RoleImplementer, "i1")
+	in := e.caller(RoleInbox, "in1")
+	e.s.NoteSession(SessionInfo{ID: "i1", Role: RoleImplementer, Project: c.Project})
+	e.s.NoteSession(SessionInfo{ID: "in1", Role: RoleInbox, Project: c.Project})
+	e.s.SessionRegistered("i1")
+	// A session without a project is not counted.
+	e.ok(e.s.RecordTokens("other", "claude-opus-5-5", TokenUse{Input: 1_000_000}))
+	// Before the session has a task: the project and the role, no task. Opus 5.5: 4 dollars for a million input
+	// tokens.
+	e.ok(e.s.RecordTokens("i1", "claude-opus-5-5", TokenUse{Input: 250_000}))
+	_, err := e.s.NextItem(c)
+	e.ok(err)
+	// 0.1 M input (0.40), 0.05 M output (1.00), 1 M from the cache (0.20), 0.2 M to the cache for 5 minutes (1.00)
+	// and 0.1 M for 1 hour (0.80).
+	e.ok(e.s.RecordTokens("i1", "claude-opus-5-5-20261001", TokenUse{Input: 100_000, Output: 50_000,
+		CacheRead: 1_000_000, CacheWrite: 200_000, CacheWrite1h: 100_000}))
+	e.ok(e.s.RecordTokens("in1", "claude-new-9", TokenUse{Output: 10_000}))
+	show := func(args string) Budgets {
+		t.Helper()
+		v, err := e.s.Dispatch(in, OpSetBudget, json.RawMessage(args))
+		e.ok(err)
+		return v.(Budgets)
+	}
+	b := show(`{"tasks":true}`)
+	sp := b.Spend
+	if sp.Total.Requests != 3 || sp.Total.Cost != 4.90 || sp.Roles[RoleImplementer].Cost != 4.40 ||
+		sp.Roles[RoleInbox].Cost != 0.50 || sp.Tasks[id].Cost != 3.40 || sp.Tasks[id].CacheRead != 1_000_000 ||
+		sp.Models["claude-opus-5-5"].Cost != 1 || len(sp.Unpriced) != 1 || sp.Unpriced[0] != "claude-new-9" {
+		t.Fatalf("the count: %+v", sp)
+	}
+	if b.Cost != (CostBudget{Spent: 4.90}) || b.Stopped != nil {
+		t.Fatalf("no budget: %+v %+v", b.Cost, b.Stopped)
+	}
+	if b := show(`{}`); b.Spend.Tasks != nil {
+		t.Fatalf("the tasks without the argument: %+v", b.Spend.Tasks)
+	}
+	// The limit is reached: the agents stop, and no session gets a task.
+	b = show(`{"window":"cost","amount":4.5}`)
+	if b.Cost.Limit != 4.5 || b.Cost.Left != -0.4 || b.Stopped == nil || b.Stopped.Window != BudgetCost ||
+		b.Stopped.Cost != 4.9 || !b.Stopped.Until.IsZero() {
+		t.Fatalf("at the limit: %+v %+v", b.Cost, b.Stopped)
+	}
+	dv, err := e.s.DispatchView(e.human)
+	e.ok(err)
+	if dv.Budget == nil || dv.Halt[RoleImplementer] != HaltBudget || dv.Halt[RoleVerifier] != HaltBudget {
+		t.Fatalf("the view at the limit: %+v %v", dv.Budget, dv.Halt)
+	}
+	e.s.SessionGone("i1")
+	e.clk.advance(48 * time.Hour)
+	e.ok(e.s.Sweep(e.human))
+	if e.task(id).Lease == nil {
+		t.Fatal("the lease ended while the budget of the cost stopped the agents")
+	}
+	// The next amount counts from the cost now, not from the old limit.
+	b = show(`{"window":"cost","amount":2,"add":true}`)
+	if b.Cost.Limit != 6.9 || b.Cost.Left != 2 || b.Stopped != nil {
+		t.Fatalf("after the next amount: %+v %+v", b.Cost, b.Stopped)
+	}
+	dv, err = e.s.DispatchView(e.human)
+	e.ok(err)
+	if dv.Budget != nil || len(dv.Halt) != 0 {
+		t.Fatalf("the view after the next amount: %+v %v", dv.Budget, dv.Halt)
+	}
+	// Under the limit the next amount adds to the limit.
+	if b = show(`{"window":"cost","amount":1,"add":true}`); b.Cost.Limit != 7.9 {
+		t.Fatalf("a second amount: %+v", b.Cost)
+	}
+	// An answer that reaches the limit tells the dispatcher.
+	gen := e.s.Generation()
+	e.ok(e.s.RecordTokens("i1", "claude-opus-5-5", TokenUse{Input: 1_000_000}))
+	if e.s.Generation() == gen {
+		t.Error("the stop did not change the generation")
+	}
+	// The count is a file: a new service has it.
+	s2 := New(filepath.Dir(e.dir), e.clk)
+	v, err := s2.SetBudget(e.human, BudgetChange{})
+	e.ok(err)
+	if v.Spend.Total.Cost != 8.9 || v.Stopped == nil {
+		t.Fatalf("after a restart: %+v %+v", v.Spend.Total, v.Stopped)
+	}
+	// amount 0 removes the budget. A bad amount is refused.
+	if b = show(`{"window":"cost"}`); b.Cost.Limit != 0 || b.Stopped != nil {
+		t.Fatalf("after amount 0: %+v", b)
+	}
+	for _, bad := range []BudgetChange{{Window: BudgetCost, Amount: -1}, {Window: BudgetCost, Add: true}} {
+		if _, err := e.s.SetBudget(e.human, bad); err == nil {
+			t.Errorf("accepted: %+v", bad)
+		}
+	}
+}
+
+func TestPrices(t *testing.T) {
+	for _, tc := range []struct {
+		model string
+		use   TokenUse
+		micro int64
+		known bool
+	}{
+		{"claude-fable-5-2", TokenUse{Input: 1_000_000, Output: 1_000_000, CacheRead: 1_000_000}, 48_200_000, true},
+		{"claude-fable-5", TokenUse{CacheRead: 1_000_000}, 1_000_000, true},
+		{"claude-sonnet-5-5", TokenUse{CacheRead: 1_000_000, CacheWrite: 1_000_000}, 2_600_000, true},
+		{"claude-haiku-5-5", TokenUse{Input: 100_000, Output: 1_000_000}, 510_000, true},
+		{"claude-haiku-5-5", TokenUse{Input: 1, CacheRead: 100_000, Output: 1_000_000}, 2_505_001, true},
+		{"mine", TokenUse{Input: 1_000_000}, 500_000, true},
+		{"gpt-9", TokenUse{Input: 1_000_000}, 10_000_000, false},
+	} {
+		p, known := priceOf(tc.model, map[string]Price{"mine": {Input: 0.5, Output: 1}})
+		if got := p.micro(tc.use); got != tc.micro || known != tc.known {
+			t.Errorf("%s %+v: %d (known %v), want %d", tc.model, tc.use, got, known, tc.micro)
+		}
 	}
 }

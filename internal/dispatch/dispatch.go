@@ -159,8 +159,8 @@ type Dispatcher struct {
 	// pushSeen is the time when the dispatcher first saw questions of a project that no session got.
 	pushSeen map[string]time.Time
 	activity map[string]*activity
-	// budgetSent is the end of the stop because of the budget that the user got a notification for.
-	budgetSent map[string]time.Time
+	// budgetSent is the stop because of the budget (BudgetStop.Key) that the user got a notification for.
+	budgetSent map[string]string
 }
 
 func (d *Dispatcher) init() {
@@ -176,7 +176,7 @@ func (d *Dispatcher) init() {
 		d.activity = map[string]*activity{}
 	}
 	if d.budgetSent == nil {
-		d.budgetSent = map[string]time.Time{}
+		d.budgetSent = map[string]string{}
 	}
 	if d.Now == nil {
 		d.Now = func() time.Time { return time.Now().UTC() }
@@ -497,7 +497,7 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 	mode = v.PushModes[funnel.PushIdle]
 	text := idleText(v.Activity)
 	if b := v.Budget; b != nil {
-		text += " The budget stops the agents until " + b.Until.Format(time.RFC3339) + "."
+		text += " " + b.Text()
 	}
 	if !a.notified {
 		a.notified = true
@@ -614,12 +614,12 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 		}
 	}
 
-	if b := v.Budget; b != nil && !d.budgetSent[v.Project].Equal(b.Until) {
-		d.budgetSent[v.Project] = b.Until
+	if b := v.Budget; b == nil {
+		delete(d.budgetSent, v.Project)
+	} else if d.budgetSent[v.Project] != b.Key() {
+		d.budgetSent[v.Project] = b.Key()
 		if notifyMode(v.PushModes[funnel.PushBudget]) {
-			d.notify(ctx, "happiest: the budget is reached ("+v.Project+")",
-				fmt.Sprintf("The usage of the window %s is %d %% (budget %d %%). The sessions of the agents stop. They "+
-					"continue at %s.", b.Window, b.Percent, b.Limit, b.Until.Format(time.RFC3339)))
+			d.notify(ctx, "happiest: the budget is reached ("+v.Project+")", b.Text())
 		}
 	}
 

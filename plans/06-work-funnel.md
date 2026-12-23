@@ -181,7 +181,30 @@ says so.
   - Unverified: the names and the values of the headers come from the program text of Claude Code 2.1, not from an
     answer of the provider in a test. `happiest-funnel budget` shows what the proxy read. An API key has no such
     headers; then no usage is known, and the budget does nothing.
-  - Not built: a budget of tokens for each project (question 98).
+- **The cost of a project** (2026-12-23, question 98). `happiest-proxy` reads the field `usage` of each model answer
+  (a JSON answer or a stream) and tells the service the tokens, with the session and the model. It does not change
+  the answer.
+  - The service counts the tokens for the project of the session: the sum, and the parts of each role, each model
+    and each task (the task that the session holds at that time). A session without a project is not counted.
+  - The cost is the number of tokens times the list price of the model, in dollars. The table `Prices` in the
+    package `funnel` has the prices of 2026-12-23: input, output, a read from the cache, and a write to the cache
+    (1.25 times the input for 5 minutes, 2 times for 1 hour). The start of the model ID selects the price. The key
+    `prices` of the configuration adds prices and replaces them. A model without a price counts at the highest
+    price of the table, and `budget` shows its name. With a subscription the cost is not a bill; it is a measure
+    that gives each kind of token its weight.
+  - The configuration has `budget_cost`: a limit in dollars for the sum of the project (0: no limit).
+    `happiest-funnel budget cost <N>` sets the limit; `budget cost +<N>` gives the next amount: the limit becomes
+    N more than the cost now, or N more than the old limit when that is higher. `budget cost off` removes it. The
+    tool `budget` does the same (`window` cost, `amount`, `add`).
+  - At the limit the agents of the project stop as at the budget of a window. This stop has no end time: the
+    agents continue when the user gives the next amount. The user gets one notification (the event `budget`).
+  - The sessions of the user (the role `inbox`) count for the cost, and they do not stop.
+  - `happiest-funnel budget` shows the count; `budget tasks` also shows each task. The count is the file
+    `.tokens/<project>.json` in the state directory. It is not in the state repository, because it changes with
+    each model answer. It has no reset.
+  - Limits: the count starts at the deploy of this function. The proxy sends the counts through a queue; when the
+    service does not run, counts are lost, and the cost is too low. A stream that the session ends early has the
+    input tokens and not the full output tokens. The metric `happiest_model_tokens_total` counts all sessions.
 - **The sessions of a project** (2026-12-22, question 97). `happiest-funnel sessions [task]` and the tool
   `sessions` of the roles `inbox` and `human` list the sessions with their roles and the tasks that each one held.
   A session of the role `inbox` can then read such a session with the read tools of Happier (02, "MCP").

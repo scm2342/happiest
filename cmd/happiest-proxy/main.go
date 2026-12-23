@@ -161,10 +161,12 @@ func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pa
 		fl.Attach()
 		model.OnLimit = fl.Limit
 		model.OnUsage = fl.Usage
+		model.OnTokens = fl.Tokens
 		go fl.Run(ctx)
 		mx.Counter("happiest_funnel_requests_total", "Requests of session pods to /funnel, by route and result.")
 	}
 	mx.Counter("happiest_model_requests_total", "Requests of session pods to /model, by result (an HTTP status of the upstream, or the reason of a refusal).")
+	mx.Counter("happiest_model_tokens_total", "Tokens of the model answers, by kind (input, output, cache_read, cache_write).")
 	mx.Counter("happiest_git_requests_total", "Requests of session pods to /git, by host and result.")
 	mx.Counter("happiest_mcp_requests_total", "Requests of session pods to /mcp, by result.")
 	mx.Counter("happiest_registrations_total", "Sessions that registered.")
