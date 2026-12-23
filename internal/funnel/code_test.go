@@ -87,14 +87,14 @@ func TestAssignmentCommands(t *testing.T) {
 		e.ok(err)
 		e.ready(TaskSpec{Title: "feature", Release: r.ID})
 		v, id := e.toApproved("i1", "v1")
-		_, err = e.s.Integrated(v, id, "c0mmitb")
+		_, err = e.s.Integrated(v, id, "c0ffee0b")
 		e.ok(err)
 		a, err := e.s.NextItem(e.caller(RoleVerifier, "v2"))
 		e.ok(err)
 		if a == nil || a.Task.Kind != KindCheck {
 			t.Fatalf("%+v", a)
 		}
-		want := "happiest-task checkout --from main /workspaces/p/.w/" + a.Task.ID + " c0mmitb"
+		want := "happiest-task checkout --from main /workspaces/p/.w/" + a.Task.ID + " c0ffee0b"
 		if a.Setup != want {
 			t.Errorf("setup\n got %q\nwant %q", a.Setup, want)
 		}
@@ -128,9 +128,11 @@ func TestShellQuote(t *testing.T) {
 // The briefs name the commands of the answer and the long timeout of the first environment load (spike F0-5).
 func TestBriefsNameTheCommands(t *testing.T) {
 	for role, words := range map[string][]string{
-		RoleImplementer: {"setup", "happiest-env-load", "600000", "checks", "integration failed", "git rebase"},
+		RoleImplementer: {"setup", "happiest-env-load", "600000", "checks", "integration failed", "git rebase",
+			"merge-base --is-ancestor", "not the command", "never start a second copy", "findings of the last review"},
 		RoleVerifier: {"setup", "happiest-env-load", "600000", "checks", "integrate", "cleanup", "integration_failed", "report_check",
-			"not a conflict", "do not review it again"},
+			"not a conflict", "do not review it again", "git merge-tree --write-tree", "After reject, do not run cleanup",
+			"git range-diff", "never start a second copy"},
 	} {
 		for _, w := range words {
 			if !strings.Contains(DefaultBriefs[role], w) {

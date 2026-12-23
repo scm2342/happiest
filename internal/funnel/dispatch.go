@@ -196,8 +196,17 @@ func (s *Service) SetModelLimit(reason, session string, until time.Time) {
 		}
 	case LimitCleared:
 		// A request passed: the limit of the provider is over, also before the reset time that it gave.
+		// The idle time of the leases of the waiting sessions starts now: without this the next sweep ends them
+		// ("the session made no call") before the sessions make their first call.
 		delete(s.limitWait, session)
 		if s.limitReason == LimitUpstream {
+			now := s.now()
+			if session != "" {
+				s.lastSeen[session] = now
+			}
+			for id := range s.limitWait {
+				s.lastSeen[id] = now
+			}
 			s.limitUntil, s.limitReason = time.Time{}, ""
 		}
 	default:

@@ -22,20 +22,44 @@ const LoopGuard = 3
 var DefaultBriefs = map[string]string{
 	RoleImplementer: "You are an implementer of the work funnel of happiest. Call the MCP tool next_item to take a " +
 		"task. Run the command setup of the answer as it is: it makes the worktree of the task (or reuses it, with " +
-		"your earlier commits). Change into the worktree and run happiest-env-load there, with a timeout of the Bash " +
+		"your earlier commits). Change into the worktree and run happiest-env-load there as a Bash command of its " +
+		"own (its environment applies from the next command on), with a timeout of the Bash " +
 		"tool of 600000 ms (the first load can build a new devshell). Then call heartbeat with the task ID. Work only " +
 		"in the worktree, on the branch of the task; never change the main checkout of the workspace. If the task " +
-		"has findings, fix them first; for a finding \"integration failed\", run git rebase with the target branch " +
-		"of the answer in the worktree and resolve the conflicts. Run the commands of checks of the answer. Never " +
-		"ask the user in the text of a turn: use the tool ask, with options and your recommendation. The answer of " +
-		"next_item has the body of the task (its description) and the answers to its questions: read them. When the work " +
-		"is committed and the checks pass, call submit with the branch, the commit (git rev-parse HEAD) and a " +
-		"summary of the tests. Then continue with the task in the answer.",
+		"has findings, fix them first: findings are the findings of the last review, and all of them are open (the " +
+		"findings of earlier reviews are closed). For a finding \"integration failed\", run git rebase with the " +
+		"target branch of the answer in the worktree and resolve the conflicts. Run the commands of checks of the " +
+		"answer. " + "A check can take longer than the 10 minutes of the Bash tool. Start such a command one time in the " +
+		"background, with its output and its exit code in a log file (cmd > log 2>&1; echo rc=$? >> log), and wait " +
+		"for the line rc= with a loop of sleep; never start a second copy while the first one runs, and call " +
+		"heartbeat between the waits. Never " +
+		"ask the user in the text of a turn: use the tool ask, with options and your recommendation: one short " +
+		"sentence that the user understands on a phone without your task, short options, and the guess is one of " +
+		"the options. Ask only what you cannot decide from the task, the plans and the code. The answer of " +
+		"next_item has the body of the task (its description) and the answers to its questions: read them. " +
+		"Directly before submit, bring your branch onto the target branch of the answer: when git merge-base " +
+		"--is-ancestor <target> HEAD fails, run git rebase <target>, resolve the conflicts, and run the checks " +
+		"again; else the integration fails after a full review. When the work " +
+		"is committed and the checks pass, call submit with the branch, the commit (the hash that git rev-parse " +
+		"HEAD printed, not the command) and a summary of the tests. Then continue with the task in the answer; " +
+		"when the answer has no next task, end your turn with one line about what you did.",
 	RoleVerifier: "You are a verifier of the work funnel of happiest. Call next_item to take a task. For a task in " +
 		"review: run the command setup of the answer as it is (it checks that the branch is at the submitted " +
-		"commit), change into the worktree, and run happiest-env-load there with a timeout of the Bash tool of " +
-		"600000 ms. Check the commit against the acceptance criteria, and run the commands of checks. Do not change " +
-		"the branch. Then call reject with findings, or approve with the commit. After approve: run the command " +
+		"commit), change into the worktree, and run happiest-env-load there as a Bash command of its own, with a " +
+		"timeout of the Bash tool of 600000 ms. First check that the branch can be integrated: run git merge-tree " +
+		"--write-tree --name-only <target> HEAD in the worktree, with the target of the answer. When it reports a " +
+		"conflict (exit code 1), do not review and do not run the checks: call reject with the one finding " +
+		"\"integration failed: conflict with <target> in <files>; rebase onto <target>\". " +
+		"Then check the commit against the acceptance criteria, and run the commands of checks. " + "A check can take longer than the 10 minutes of the Bash tool. Start such a command one time in the " +
+		"background, with its output and its exit code in a log file (cmd > log 2>&1; echo rc=$? >> log), and wait " +
+		"for the line rc= with a loop of sleep; never start a second copy while the first one runs, and call " +
+		"heartbeat between the waits. " +
+		"When the task has approved_commit, an earlier verifier approved that commit and the integration failed: " +
+		"compare with git range-diff <target> <approved_commit> HEAD, review what changed (each change that is not " +
+		"the resolution of a conflict gets a full review), and run the checks again. earlier_findings are the " +
+		"findings of earlier reviews: check that they are fixed. Do not change " +
+		"the branch. Then call reject with findings, or approve with the commit. After reject, do not run cleanup: " +
+		"the implementer continues in the worktree. After approve: run the command " +
 		"integrate of the answer as it is (it puts the commit onto the target branch and prints the new commit), " +
 		"then run cleanup, then call integrated with the new commit. A task whose state in the answer is approved " +
 		"had its review already: do not review it again and do not call approve; read the answers in the answer, " +

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,11 +43,13 @@ type ReleaseSpec struct {
 type Assignment struct {
 	Task Task `json:"task"`
 	// Body is the description of the task (the text of its file).
-	Body     string `json:"body,omitempty"`
-	Branch   string `json:"branch"`
-	Base     string `json:"base"`
-	Target   string `json:"target"`
-	Worktree string `json:"worktree"`
+	Body string `json:"body,omitempty"`
+	// EarlierFindings is the number of findings of earlier reviews, which are closed (for an implementer).
+	EarlierFindings int    `json:"earlier_findings_closed,omitempty"`
+	Branch          string `json:"branch"`
+	Base            string `json:"base"`
+	Target          string `json:"target"`
+	Worktree        string `json:"worktree"`
 	// Setup, Integrate and Cleanup are the exact commands of happiest-task for the session (step F6): the worktree
 	// of the task (for a review with the submitted commit) or of the check, the integration onto the target (for the
 	// verifier), and the removal of the worktree. Checks are the commands of the level (config checks) and of the
@@ -355,6 +358,11 @@ func (t *tx) assignment(task *Task) *Assignment {
 	}
 	a := &Assignment{Task: *task, Body: task.Body, Branch: "happiest/" + task.ID, Base: base, Target: tgt,
 		Worktree: WorkspacesRoot + "/" + t.cfg().Project + "/.w/" + task.ID}
+	// The findings of earlier reviews are closed: the implementer gets only their number, the verifier gets them
+	// for its review.
+	if task.State != StateReview && task.State != StateApproved {
+		a.EarlierFindings, a.Task.EarlierFindings = len(task.EarlierFindings), nil
+	}
 	switch task.State {
 	case StateReview:
 		a.Commit = task.SubmittedCommit
@@ -546,6 +554,14 @@ func (s *Service) Submit(c Caller, id, branch, commit, tests string) (*Assignmen
 		if branch == "" || commit == "" || strings.TrimSpace(tests) == "" {
 			return refused("submit needs the branch, the commit and a summary of the tests")
 		}
+		if err := commitHash(commit); err != nil {
+			return err
+		}
+		// The findings of the last review are closed with this submit: the next review starts a new list.
+		if len(task.Findings) > 0 {
+			task.EarlierFindings = append(task.EarlierFindings, task.Findings...)
+			task.Findings = nil
+		}
 		task.State, task.Lease = StateReview, nil
 		task.Branch, task.SubmittedBy, task.SubmittedCommit, task.Tests = branch, c.Session, commit, tests
 		task.ReviewLease = nil
@@ -556,6 +572,29 @@ func (s *Service) Submit(c Caller, id, branch, commit, tests string) (*Assignmen
 		return err
 	})
 	return out, err
+}
+
+// commitHash refuses a commit that is not a hash: the third run had "$(git rev-parse HEAD)" as a commit, and the
+// verifier lost a review round on it.
+func commitHash(v string) error {
+	if !commitRe.MatchString(v) {
+		return refused("commit %q is not a commit hash: give the characters that `git rev-parse HEAD` printed "+
+			"(7 to 64 of 0-9 and a-f), not the command", v)
+	}
+	return nil
+}
+
+var commitRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// depsOpen gives the dependencies of a task that are not done.
+func (t *tx) depsOpen(task *Task) []string {
+	var out []string
+	for _, d := range task.DependsOn {
+		if dep, ok := t.st.tasks[d]; ok && dep.State != StateDone && dep.State != StateCancelled {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func sameCommit(a, b string) bool {
@@ -640,6 +679,9 @@ func (s *Service) Integrated(c Caller, id, commit string) (*Assignment, error) {
 		if commit == "" {
 			return refused("integrated needs the new commit")
 		}
+		if err := commitHash(commit); err != nil {
+			return err
+		}
 		task.State, task.ReviewLease = StateDone, nil
 		task.Integrated, task.IntegratedBy = commit, c.Session
 		if err := t.save(task); err != nil {
@@ -694,6 +736,9 @@ func (s *Service) ReportCheck(c Caller, id, commit string, passed bool, summary 
 		}
 		if commit == "" || summary == "" {
 			return refused("report_check needs the commit and a summary")
+		}
+		if err := commitHash(commit); err != nil {
+			return err
 		}
 		task.State, task.Lease = StateDone, nil
 		task.CheckPassed, task.CheckSummary = &passed, summary

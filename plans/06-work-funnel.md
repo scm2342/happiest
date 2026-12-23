@@ -897,6 +897,46 @@ text of the other sections shows the behaviour that is built.
 - **The models of a role** (question 88). A role has a list of permitted models. The first is the model of the
   session; a sub-agent can use each model of the list. The limits of the model requests count all of them.
 
+## The third run (2026-12-23)
+
+The third run with a real model had 99 sessions on Hotblack in one day (27 implementer sessions, 68 verifier
+sessions, the session of the user). The faults that the sessions show, and the changes:
+
+- **The inbox.** Refer to "The inbox: how the user answers": one question with buttons, and the new text of the
+  messages of the dispatcher.
+- **A lease ended when the limit of the provider ended.** The first model request that passed set the end time of
+  the limit to zero; the next sweep then counted the idle time from the last call before the limit, and ended the
+  leases of all waiting sessions. Now the idle time of the waiting sessions starts when the limit ends.
+- **A question that the service made blocking** parked the task, and the next questions of the same session for
+  this task were refused. Now a session with an open blocking question on a task can ask more questions for it;
+  the answer of `ask` says in `note` that the service made the question blocking.
+- **A task became ready before its dependency was done.** The Definition of Ready holds a task back (`queued`),
+  but an answer to a blocking question, or a reject, made the task `ready` without this check. Now `next_item` does
+  not give a ready task whose dependency is not done.
+- **The guess of a question** must be one of its options (the text, or the number). Before, each answer with an
+  option counted as an answer against such a guess. An empty option is refused.
+- **The commit of `submit`, `integrated` and `report_check`** must be a hash (7 to 64 characters of 0-9 and a-f).
+  One submit had the text `$(git rev-parse HEAD)`.
+- **Findings.** A submit moves `findings` to `earlier_findings`. Thus `findings` are the findings of the last
+  review, and all of them are open. An implementer gets the number of the earlier findings; a verifier gets the
+  list.
+- **`list_items` gives a session short rows** (ID, title, state, role, release, dependencies, the session, the
+  numbers of findings and open questions, the last note); `full` gives the records. The records of 40 tasks were
+  more than 90,000 characters. The terminal gets the records as before.
+- **The tools `sessions` and `pause` show a wait for the provider:** `model_limit` with the end time, and for each
+  session `waits_for_limit` and `last_call`. The session of the user said "the agents are working" while they
+  waited for the limit.
+- **The briefs of the worker roles:**
+  - The implementer brings the branch onto the target directly before `submit`. 35 % of the approved tasks failed
+    at the integration with a conflict, and each failure cost one more full round.
+  - The verifier tests first that the branch integrates (`git merge-tree`), and rejects at once on a conflict.
+  - A review after a failed integration compares with the approved commit (`git range-diff`).
+  - A check that takes longer than the 10 minutes of the Bash tool starts one time in the background with a log
+    file; some sessions started a check a second time.
+  - No cleanup after a reject. `happiest-env-load` is a command of its own.
+  - A question is short, stands alone, and is asked only when the session cannot decide (23 of 27 answers were
+    the recommendation).
+
 ## Releases and the roadmap
 
 The user decided on 2026-12-05 (questions 65 to 68, 71 and 72). The funnel specification has only a field `roadmap`

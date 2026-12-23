@@ -132,9 +132,12 @@ type Task struct {
 	CheckPassed  *bool  `json:"check_passed,omitempty"`
 	CheckSummary string `json:"check_summary,omitempty"`
 
-	Result          string   `json:"result,omitempty"`
-	CancelReason    string   `json:"cancel_reason,omitempty"`
+	Result       string `json:"result,omitempty"`
+	CancelReason string `json:"cancel_reason,omitempty"`
+	// Findings are the findings of the last review or of the last failed integration; all of them are open.
+	// EarlierFindings are the findings of the reviews before the last submit.
 	Findings        []string `json:"findings,omitempty"`
+	EarlierFindings []string `json:"earlier_findings,omitempty"`
 	Notes           []string `json:"notes,omitempty"`
 	GuessContradict []string `json:"guess_contradicted,omitempty"`
 

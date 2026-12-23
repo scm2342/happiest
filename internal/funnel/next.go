@@ -68,6 +68,10 @@ func (t *tx) candidate(task *Task, role, sess string) int {
 		if task.Role != role || t.held(task, sess) {
 			return groupNone
 		}
+		// A task that came back to ready (an answer, a reject) waits for a dependency that is not done.
+		if len(t.depsOpen(task)) > 0 {
+			return groupNone
+		}
 		if task.Kind == KindCheck {
 			if r, ok := t.st.releases[task.Release]; ok && sess != "" && r.LastIntegratedBy == sess {
 				return groupNone

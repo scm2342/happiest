@@ -329,7 +329,8 @@ configuration and pause the agents.
 
 You do not have to ask. When your `inbox` session is open and idle (its last turn ended), happiest sends it a
 message about each new question, blocking or not, after about 20 to 50 seconds. The session then shows the first
-new question with its buttons and waits for your answer. Some new questions give one message, and each question comes once. While a turn runs in
+new question with its buttons and waits for your answer. Some new questions give one message, and each question
+comes once. While a turn runs in
 the session, nothing interrupts it. To switch this off: `happiest-funnel push questions off` (refer to "Tell me
 when the agents stop").
 

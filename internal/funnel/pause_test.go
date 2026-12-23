@@ -2,7 +2,9 @@ package funnel
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -321,5 +323,68 @@ func TestPrices(t *testing.T) {
 		if got := p.micro(tc.use); got != tc.micro || known != tc.known {
 			t.Errorf("%s %+v: %d (known %v), want %d", tc.model, tc.use, got, known, tc.micro)
 		}
+	}
+}
+
+// The third run: the session of the user said "the agents are working" while they waited for the limit of the
+// provider. The tools sessions and pause show the wait.
+func TestSessionsShowTheWaitForTheLimit(t *testing.T) {
+	e := setup(t)
+	e.ready(TaskSpec{Title: "one"})
+	e.claim("i1")
+	e.s.SessionRegistered("i1")
+	until := e.clk.Now().Add(2 * time.Hour)
+	e.s.SetModelLimit(LimitUpstream, "i1", until)
+	in := e.caller(RoleInbox, "in1")
+	l, err := e.s.Sessions(in, "")
+	e.ok(err)
+	if l.ModelLimit == nil || !l.ModelLimit.Until.Equal(until) || len(l.Sessions) == 0 {
+		t.Fatalf("sessions: %+v", l)
+	}
+	for _, r := range l.Sessions {
+		if r.ID == "i1" && (!r.Running || !r.WaitsForLimit || r.LastCall == nil) {
+			t.Fatalf("the row of i1: %+v", r)
+		}
+	}
+	p, err := e.s.SetPause(in, "", "")
+	e.ok(err)
+	if p.ModelLimit == nil || p.ModelLimit.Reason != LimitUpstream {
+		t.Fatalf("pause: %+v", p)
+	}
+}
+
+// list_items gives a session short rows: the full records of the third run were too large for a tool result.
+func TestListItemsShortRows(t *testing.T) {
+	e := setup(t)
+	long := strings.Repeat("a long acceptance criterion ", 20)
+	for i := 0; i < 40; i++ {
+		e.ready(TaskSpec{Title: fmt.Sprintf("task %d", i), Acceptance: []string{long, long, long}})
+	}
+	c, id := e.claim("i1")
+	_, _, err := e.s.Ask(c, AskSpec{Item: id, Text: "which?", Options: []string{"a", "b"}, Guess: "a"})
+	e.ok(err)
+	in := e.caller(RoleInbox, "in1")
+	v, err := e.s.Dispatch(in, OpListItems, json.RawMessage(`{"type":"task"}`))
+	e.ok(err)
+	rows := v.(ItemRows)
+	b, _ := json.Marshal(rows)
+	if len(rows.Tasks) != 40 || len(b) > 10_000 {
+		t.Fatalf("%d rows, %d characters", len(rows.Tasks), len(b))
+	}
+	for _, r := range rows.Tasks {
+		if r.ID == id && (r.Session != "i1" || r.OpenQuestions != 1 || r.State != StateInProgress) {
+			t.Fatalf("the row of the held task: %+v", r)
+		}
+	}
+	v, err = e.s.Dispatch(in, OpListItems, json.RawMessage(`{"type":"task","full":true}`))
+	e.ok(err)
+	if full := v.(Items); len(full.Tasks) != 40 || len(full.Tasks[0].Acceptance) != 3 {
+		t.Fatalf("full: %d tasks", len(full.Tasks))
+	}
+	// The terminal gets the full records.
+	v, err = e.s.Dispatch(e.human, OpListItems, json.RawMessage(`{}`))
+	e.ok(err)
+	if _, ok := v.(Items); !ok {
+		t.Fatalf("the terminal: %T", v)
 	}
 }

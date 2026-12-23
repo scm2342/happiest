@@ -152,7 +152,9 @@ func (s *Service) thaw(st *store, now time.Time) {
 type Paused struct {
 	Roles  map[string]string `json:"roles"`
 	Budget *BudgetStop       `json:"budget,omitempty"`
-	Note   string            `json:"note,omitempty"`
+	// ModelLimit: the provider refuses model requests until a time; the sessions continue by themselves.
+	ModelLimit *ModelLimit `json:"model_limit,omitempty"`
+	Note       string      `json:"note,omitempty"`
 }
 
 // The modes of pause.
@@ -217,6 +219,7 @@ func (s *Service) SetPause(c Caller, mode, role string) (Paused, error) {
 			}
 		}
 		out.Budget = t.s.budgetStop(t.st, t.now)
+		out.ModelLimit = t.s.modelLimit(t.now)
 		return nil
 	})
 	return out, err
@@ -311,14 +314,34 @@ type SessionRow struct {
 	// Tasks are the tasks that the session held, in the order of their IDs; Holds are the tasks it holds now.
 	Tasks []string `json:"tasks,omitempty"`
 	Holds []string `json:"holds,omitempty"`
-	// Running: the backend of the session runs now.
-	Running bool `json:"running"`
+	// Running: the backend of the session runs now. A running session can wait: LastCall is the time of its last
+	// call of a tool or a hook (not known after a restart of the service), and WaitsForLimit says that the provider
+	// refused its last model request (the usage limit).
+	Running       bool       `json:"running"`
+	LastCall      *time.Time `json:"last_call,omitempty"`
+	WaitsForLimit bool       `json:"waits_for_limit,omitempty"`
+}
+
+// ModelLimit says that a limit of the model requests stops the sessions until a time.
+type ModelLimit struct {
+	Reason string    `json:"reason"`
+	Until  time.Time `json:"until"`
+}
+
+func (s *Service) modelLimit(now time.Time) *ModelLimit {
+	if !now.Before(s.limitUntil) {
+		return nil
+	}
+	return &ModelLimit{Reason: s.limitReason, Until: s.limitUntil}
 }
 
 // SessionList is the answer of sessions.
 type SessionList struct {
 	Sessions []SessionRow `json:"sessions"`
-	Note     string       `json:"note,omitempty"`
+	// ModelLimit: the provider (or a limit of happiest) refuses model requests until a time; the sessions wait and
+	// continue by themselves.
+	ModelLimit *ModelLimit `json:"model_limit,omitempty"`
+	Note       string      `json:"note,omitempty"`
 }
 
 // Sessions is the tool sessions: the sessions of the project with their roles and their tasks, so that the user
@@ -339,7 +362,10 @@ func (s *Service) Sessions(c Caller, task string) (SessionList, error) {
 				if bound := t.st.roles[id]; bound != "" {
 					role = bound
 				}
-				r = &SessionRow{ID: id, Role: role, Running: t.s.registered[id]}
+				r = &SessionRow{ID: id, Role: role, Running: t.s.registered[id], WaitsForLimit: t.s.limitWait[id]}
+				if seen, ok := t.s.lastSeen[id]; ok {
+					r.LastCall = &seen
+				}
 				rows[id] = r
 			}
 			if r.Role == "" {
@@ -376,6 +402,7 @@ func (s *Service) Sessions(c Caller, task string) (SessionList, error) {
 			out.Sessions = append(out.Sessions, *rows[id])
 		}
 		sort.SliceStable(out.Sessions, func(i, j int) bool { return out.Sessions[i].Role < out.Sessions[j].Role })
+		out.ModelLimit = t.s.modelLimit(t.now)
 		out.Note = fmt.Sprintf("%d sessions. Read a session with the tools of Happier: session_transcript_get or "+
 			"session_history_get with its id as sessionId.", len(out.Sessions))
 		return nil

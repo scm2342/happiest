@@ -630,7 +630,7 @@ func TestNextItemOrder(t *testing.T) {
 		if a.Task.ID != approved {
 			t.Fatalf("got %s, want the approved %s before %s", a.Task.ID, approved, review)
 		}
-		_, err = e.s.Integrated(v2, approved, "fff1")
+		_, err = e.s.Integrated(v2, approved, "fff0001")
 		e.ok(err)
 		a, err = e.s.NextItem(v2)
 		e.ok(err)
@@ -715,7 +715,7 @@ func TestQuestions(t *testing.T) {
 		_, err = e.s.NextItem(v3)
 		e.ok(err)
 		e.ok(e.s.Approve(v3, z, "abcdef1234"))
-		_, err = e.s.Integrated(v3, z, "fff2")
+		_, err = e.s.Integrated(v3, z, "fff0002")
 		e.ok(err)
 		e.ok(e.s.Answer(e.human, q2.ID, "b"))
 		items, err := e.s.ListItems(e.human, Filter{Type: TypeTask, State: StateReady})
@@ -833,7 +833,7 @@ func TestReleaseLifecycle(t *testing.T) {
 
 	// Two tasks through review and integration. The answer of submit gives the implementer the second task.
 	va, first := e.toApproved("ia", "va")
-	_, err = e.s.Integrated(va, first, "c0mmita")
+	_, err = e.s.Integrated(va, first, "c0ffee0a")
 	e.ok(err)
 	ia := e.caller(RoleImplementer, "ia")
 	second := mustList(e, Filter{Type: TypeTask, State: StateClaimed})[0].ID
@@ -845,7 +845,7 @@ func TestReleaseLifecycle(t *testing.T) {
 	_, err = e.s.NextItem(vb)
 	e.ok(err)
 	e.ok(e.s.Approve(vb, second, "abcdef1234"))
-	_, err = e.s.Integrated(vb, second, "c0mmitb")
+	_, err = e.s.Integrated(vb, second, "c0ffee0b")
 	e.ok(err)
 	if e.release(r.ID).State != RelActive {
 		t.Fatal("complete with an open human task")
@@ -855,7 +855,7 @@ func TestReleaseLifecycle(t *testing.T) {
 	// All tasks are done: the service makes the check task.
 	items, err = e.s.ListItems(e.human, Filter{Type: TypeTask, Release: r.ID, State: StateReady})
 	e.ok(err)
-	if len(items.Tasks) != 1 || items.Tasks[0].Kind != KindCheck || items.Tasks[0].CheckCommit != "c0mmitb" {
+	if len(items.Tasks) != 1 || items.Tasks[0].Kind != KindCheck || items.Tasks[0].CheckCommit != "c0ffee0b" {
 		t.Fatalf("check task %+v", items.Tasks)
 	}
 	check := items.Tasks[0].ID
@@ -868,17 +868,17 @@ func TestReleaseLifecycle(t *testing.T) {
 	cv := e.caller(RoleVerifier, "vc")
 	a, err = e.s.NextItem(cv)
 	e.ok(err)
-	if a == nil || a.Task.ID != check || a.Commit != "c0mmitb" {
+	if a == nil || a.Task.ID != check || a.Commit != "c0ffee0b" {
 		t.Fatalf("%+v", a)
 	}
-	_, err = e.s.ReportCheck(cv, check, "c0mmitb", true, "check: 68 of 68 passed")
+	_, err = e.s.ReportCheck(cv, check, "c0ffee0b", true, "check: 68 of 68 passed")
 	e.ok(err)
 	rel := e.release(r.ID)
 	if rel.State != RelComplete || rel.ReleaseTask == "" {
 		t.Fatalf("release %+v", rel)
 	}
 	rt := e.task(rel.ReleaseTask)
-	if rt.Role != RoleHuman || rt.Kind != KindRelease || !strings.Contains(rt.Acceptance[0], "c0mmitb") {
+	if rt.Role != RoleHuman || rt.Kind != KindRelease || !strings.Contains(rt.Acceptance[0], "c0ffee0b") {
 		t.Fatalf("release task %+v", rt)
 	}
 

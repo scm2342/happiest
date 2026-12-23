@@ -98,11 +98,11 @@ func TestAnApprovedTaskKeepsItsVerifierQuestion(t *testing.T) {
 	e.ok(err)
 	_, err = e.s.Heartbeat(i1, id, "")
 	e.ok(err)
-	_, err = e.s.Submit(i1, id, "happiest/"+id, "c1", "tests")
+	_, err = e.s.Submit(i1, id, "happiest/"+id, "c100001", "tests")
 	e.ok(err)
 	_, err = e.s.NextItem(v1)
 	e.ok(err)
-	e.ok(e.s.Approve(v1, id, "c1"))
+	e.ok(e.s.Approve(v1, id, "c100001"))
 	// integrate failed, and it is not a conflict: the verifier asks. The task stays approved, and no session gets
 	// it before the answer.
 	q, _, err := e.s.Ask(v1, AskSpec{Item: id, Text: "integrate fails: the checkout has changes",
@@ -119,13 +119,13 @@ func TestAnApprovedTaskKeepsItsVerifierQuestion(t *testing.T) {
 	// Another verifier continues: the task is approved, and the assignment has the answer.
 	a, err := e.s.NextItem(v2)
 	e.ok(err)
-	if a == nil || a.Task.State != StateApproved || a.Commit != "c1" || a.Integrate == "" {
+	if a == nil || a.Task.State != StateApproved || a.Commit != "c100001" || a.Integrate == "" {
 		t.Fatalf("the assignment after the answer: %+v", a)
 	}
 	if len(a.Answers) != 1 || a.Answers[0].ID != q.ID || a.Answers[0].Answer != "I clean it" {
 		t.Errorf("the answers of the assignment: %+v", a.Answers)
 	}
-	_, err = e.s.Integrated(v2, id, "c2")
+	_, err = e.s.Integrated(v2, id, "c100002")
 	e.ok(err)
 	e.state(id, StateDone)
 }
@@ -153,13 +153,13 @@ func TestATaskIsReadyWhenItsDependenciesAreDone(t *testing.T) {
 	i2, v1 := e.caller(RoleImplementer, "i2"), e.caller(RoleVerifier, "v1")
 	_, err = e.s.Heartbeat(i2, a, "")
 	e.ok(err)
-	_, err = e.s.Submit(i2, a, "happiest/"+a, "c1", "tests")
+	_, err = e.s.Submit(i2, a, "happiest/"+a, "c100001", "tests")
 	e.ok(err)
 	_, err = e.s.NextItem(v1)
 	e.ok(err)
-	e.ok(e.s.Approve(v1, a, "c1"))
+	e.ok(e.s.Approve(v1, a, "c100001"))
 	e.state(b.ID, StateDraft)
-	_, err = e.s.Integrated(v1, a, "c2")
+	_, err = e.s.Integrated(v1, a, "c100002")
 	e.ok(err)
 	e.state(b.ID, StateReady)
 	e.state(c.ID, StateDraft)
@@ -481,5 +481,183 @@ func TestOneTaskForEachSession(t *testing.T) {
 	e.clk.advance(16 * time.Minute)
 	if got := next(c); got != first {
 		t.Fatalf("c got %q after the hold time, want %s", got, first)
+	}
+}
+
+// The third run: the limit of the provider lasted longer than the idle time. The first model request that passed
+// ended the limit, and the next sweep ended the leases of all waiting sessions ("the session made no call"), before
+// they made their first call. The idle time starts when the limit ends.
+func TestProviderLimitEndsAndTheLeasesStay(t *testing.T) {
+	e := setup(t)
+	t1 := e.ready(TaskSpec{Title: "one"})
+	t2 := e.ready(TaskSpec{Title: "two"})
+	a, b := e.caller(RoleImplementer, "a"), e.caller(RoleImplementer, "b")
+	for _, c := range []Caller{a, b} {
+		_, err := e.s.NextItem(c)
+		e.ok(err)
+	}
+	reset := e.clk.Now().Add(3 * time.Hour)
+	e.s.SetModelLimit(LimitUpstream, "a", reset)
+	e.s.SetModelLimit(LimitUpstream, "b", reset)
+	e.clk.advance(3*time.Hour + time.Minute)
+	// The first request of a passes.
+	e.s.SetModelLimit(LimitCleared, "a", time.Time{})
+	e.ok(e.s.Sweep(e.human))
+	for _, id := range []string{t1, t2} {
+		if e.task(id).Lease == nil {
+			t.Fatalf("the lease of %s ended when the limit ended", id)
+		}
+	}
+	_, err := e.s.Heartbeat(a, t1, "")
+	e.ok(err)
+	// b wakes later, in its idle time.
+	e.clk.advance(time.Hour)
+	_, err = e.s.Heartbeat(b, t2, "")
+	e.ok(err)
+}
+
+// The third run: the service made a question blocking (it named an ADR) and parked the task; the next questions of
+// the same session were refused ("the session does not hold"), and one was never asked.
+func TestQuestionsAfterAForcedBlock(t *testing.T) {
+	e := setup(t)
+	e.ok(e.s.ConfigSet(e.human, "blocking_subjects", `["ADR-"]`))
+	id := e.ready(TaskSpec{Title: "one"})
+	c, _ := e.claim("i1")
+	ask := func(text string) Asked {
+		t.Helper()
+		args, _ := json.Marshal(map[string]any{"item": id, "question": text, "options": []string{"a", "b"}, "guess": "a"})
+		v, err := e.s.Dispatch(c, OpAsk, args)
+		e.ok(err)
+		return v.(Asked)
+	}
+	if a := ask("small thing?"); a.Question.Blocking || a.Note != "" {
+		t.Fatalf("the first question: %+v", a)
+	}
+	a := ask("change ADR-0002?")
+	if !a.Question.Forced || !strings.Contains(a.Note, "more questions") || e.task(id).State != StateBlocked {
+		t.Fatalf("the forced question: %+v, task %s", a, e.task(id).State)
+	}
+	if a := ask("one more?"); a.Question.Blocking || a.Next != nil {
+		t.Fatalf("a question after the block: %+v", a)
+	}
+	// Another session cannot ask for the parked task.
+	_, _, err := e.s.Ask(e.caller(RoleImplementer, "i2"), AskSpec{Item: id, Text: "x?", Options: []string{"a", "b"}, Guess: "a"})
+	e.refused(err)
+	if e.task(id).State != StateBlocked {
+		t.Fatalf("the task after the later question: %s", e.task(id).State)
+	}
+}
+
+// The guess of a question is one of its options, or the number of one: else an answer with that option would count
+// as an answer against the guess.
+func TestTheGuessIsAnOption(t *testing.T) {
+	e := setup(t)
+	id := e.ready(TaskSpec{Title: "one"})
+	c, _ := e.claim("i1")
+	_, _, err := e.s.Ask(c, AskSpec{Item: id, Text: "which?", Options: []string{"left", "right"}, Guess: "the left one, as planned"})
+	e.refused(err)
+	_, _, err = e.s.Ask(c, AskSpec{Item: id, Text: "which?", Options: []string{"left", " "}, Guess: "left"})
+	e.refused(err)
+	q, _, err := e.s.Ask(c, AskSpec{Item: id, Text: "which?", Options: []string{"left", "right"}, Guess: "2"})
+	e.ok(err)
+	if q.Guess != "right" {
+		t.Fatalf("the guess by number: %q", q.Guess)
+	}
+	q, _, err = e.s.Ask(c, AskSpec{Item: id, Text: "which?", Options: []string{"Left", "right"}, Guess: " left "})
+	e.ok(err)
+	if q.Guess != "Left" {
+		t.Fatalf("the guess by text: %q", q.Guess)
+	}
+}
+
+// The third run: a submit had the text "$(git rev-parse HEAD)" as its commit. And: the findings of all rounds stayed
+// in the task, and the implementer could not see which one was new.
+func TestSubmitNeedsAHashAndClosesTheFindings(t *testing.T) {
+	e := setup(t)
+	id := e.ready(TaskSpec{Title: "one"})
+	c, _ := e.claim("i1")
+	for _, bad := range []string{"$(git rev-parse HEAD)", "HEAD", "abc12", "ABCDEF1234"} {
+		_, err := e.s.Submit(c, id, "happiest/"+id, bad, "ok")
+		e.refused(err)
+	}
+	_, err := e.s.Submit(c, id, "happiest/"+id, "abcdef1", "ok")
+	e.ok(err)
+	v := e.caller(RoleVerifier, "v1")
+	_, err = e.s.NextItem(v)
+	e.ok(err)
+	_, err = e.s.Reject(v, id, []string{"first finding"})
+	e.ok(err)
+	a, err := e.s.NextItem(c)
+	e.ok(err)
+	if a == nil || len(a.Task.Findings) != 1 || a.EarlierFindings != 0 {
+		t.Fatalf("after the first reject: %+v", a)
+	}
+	_, err = e.s.Heartbeat(c, id, "")
+	e.ok(err)
+	_, err = e.s.Submit(c, id, "happiest/"+id, "abcdef2", "ok")
+	e.ok(err)
+	if tk := e.task(id); len(tk.Findings) != 0 || len(tk.EarlierFindings) != 1 {
+		t.Fatalf("after the second submit: findings %v, earlier %v", tk.Findings, tk.EarlierFindings)
+	}
+	// The verifier gets the earlier findings for its review; the implementer gets only the new ones.
+	v = e.caller(RoleVerifier, "v2")
+	rv, err := e.s.NextItem(v)
+	e.ok(err)
+	if rv == nil || len(rv.Task.EarlierFindings) != 1 {
+		t.Fatalf("the review: %+v", rv)
+	}
+	_, err = e.s.Reject(v, id, []string{"second finding"})
+	e.ok(err)
+	a, err = e.s.NextItem(c)
+	e.ok(err)
+	if a == nil || len(a.Task.Findings) != 1 || a.Task.Findings[0] != "second finding" || a.EarlierFindings != 1 ||
+		a.Task.EarlierFindings != nil {
+		t.Fatalf("after the second reject: %+v", a)
+	}
+}
+
+// The third run: the answer to a blocking question made a task ready, and a session got it, although its dependency
+// was not done; the agent asked three questions to wait.
+func TestAReadyTaskWaitsForItsDependency(t *testing.T) {
+	e := setup(t)
+	first := e.ready(TaskSpec{Title: "first", Priority: 1})
+	second := e.ready(TaskSpec{Title: "second", Priority: 2})
+	c, got := e.claim("i1")
+	if got != second {
+		t.Fatalf("claimed %s", got)
+	}
+	_, err := e.s.UpdateItem(e.human, second, map[string]string{"depends_on": first})
+	e.ok(err)
+	// The blocking question parks the second task, and the session gets the first one.
+	q, next, err := e.s.Ask(c, AskSpec{Item: second, Text: "wait for the first?", Options: []string{"yes", "no"}, Guess: "yes",
+		Blocking: true})
+	e.ok(err)
+	if next == nil || next.Task.ID != first {
+		t.Fatalf("the next task after the question: %+v", next)
+	}
+	e.ok(e.s.Answer(e.human, q.ID, "yes"))
+	if e.task(second).State != StateReady {
+		t.Fatalf("the task after the answer: %s", e.task(second).State)
+	}
+	// No session gets the second task before its dependency is done.
+	a, err := e.s.NextItem(e.caller(RoleImplementer, "i2"))
+	e.ok(err)
+	if a != nil {
+		t.Fatalf("next_item gave %s before its dependency is done", a.Task.ID)
+	}
+	_, err = e.s.Heartbeat(c, first, "")
+	e.ok(err)
+	_, err = e.s.Submit(c, first, "happiest/"+first, "abcdef1", "ok")
+	e.ok(err)
+	v := e.caller(RoleVerifier, "v1")
+	_, err = e.s.NextItem(v)
+	e.ok(err)
+	e.ok(e.s.Approve(v, first, "abcdef1"))
+	_, err = e.s.Integrated(v, first, "abcdef9")
+	e.ok(err)
+	a, err = e.s.NextItem(c)
+	e.ok(err)
+	if a == nil || a.Task.ID != second {
+		t.Fatalf("after the dependency: %+v", a)
 	}
 }

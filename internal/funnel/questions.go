@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -59,12 +60,32 @@ func (s *Service) Ask(c Caller, spec AskSpec) (Question, *Assignment, error) {
 		if len(spec.Options) < 2 || strings.TrimSpace(spec.Guess) == "" {
 			return refused("a question needs a minimum of two options and a recommendation (guess)")
 		}
+		// The guess is one of the options (or its number): else each answer with an option would count as an answer
+		// against the guess.
+		guess := -1
+		for i, o := range spec.Options {
+			if strings.TrimSpace(o) == "" {
+				return refused("option %d is empty", i+1)
+			}
+			if strings.EqualFold(strings.TrimSpace(o), strings.TrimSpace(spec.Guess)) {
+				guess = i
+			}
+		}
+		if n, err := strconv.Atoi(strings.TrimSpace(spec.Guess)); guess < 0 && err == nil && n >= 1 && n <= len(spec.Options) {
+			guess = n - 1
+		}
+		if guess < 0 {
+			return refused("the guess %q is not one of the options: give the text of the option that you recommend, "+
+				"or its number (1 to %d)", spec.Guess, len(spec.Options))
+		}
+		spec.Guess = spec.Options[guess]
 		blocking := spec.Blocking
 		forced := !blocking && forcedBlocking(t.cfg(), spec.Text, spec.Refs)
 		if forced {
 			blocking = true
 		}
 		var task *Task
+		parked := false
 		if spec.Item != "" {
 			if tk, ok := t.st.tasks[spec.Item]; ok {
 				task = tk
@@ -75,6 +96,10 @@ func (s *Service) Ask(c Caller, spec AskSpec) (Question, *Assignment, error) {
 						return refused("%s is %s", tk.ID, tk.State)
 					}
 				case holds(tk.ReviewLease, c.Session):
+				case t.parkedBy(tk.ID, c.Session):
+					// A blocking question of this session parked the task (the service can force a question to
+					// blocking): the session can ask its other questions for the task.
+					parked = true
 				default:
 					return refused("the session does not hold %s", spec.Item)
 				}
@@ -92,7 +117,7 @@ func (s *Service) Ask(c Caller, spec AskSpec) (Question, *Assignment, error) {
 			return err
 		}
 		out = *q
-		if !blocking {
+		if !blocking || parked {
 			return nil
 		}
 		if task != nil {
@@ -110,6 +135,16 @@ func (s *Service) Ask(c Caller, spec AskSpec) (Question, *Assignment, error) {
 		return err
 	})
 	return out, next, err
+}
+
+// parkedBy says if an open blocking question of the session waits on the item.
+func (t *tx) parkedBy(item, session string) bool {
+	for _, q := range t.st.questions {
+		if q.Item == item && q.State == QOpen && q.Blocking && q.AskedBy == session {
+			return true
+		}
+	}
+	return false
 }
 
 // propose stores a change of the order of the work as a proposal for the user.

@@ -22,6 +22,8 @@ type Items struct {
 	Tasks     []Task     `json:"tasks,omitempty"`
 	Questions []Question `json:"questions,omitempty"`
 	Releases  []Release  `json:"releases,omitempty"`
+	// openQuestions has the item of each open question of the project (for Rows).
+	openQuestions []string
 }
 
 // ListItems is the tool list_items.
@@ -35,6 +37,11 @@ func (s *Service) ListItems(c Caller, f Filter) (Items, error) {
 					(f.Role == "" || task.Role == f.Role) && (f.Kind == "" || task.Kind == f.Kind) {
 					out.Tasks = append(out.Tasks, *task)
 				}
+			}
+		}
+		for _, q := range t.st.questions {
+			if q.State == QOpen && q.Item != "" {
+				out.openQuestions = append(out.openQuestions, q.Item)
 			}
 		}
 		if f.Type == "" || f.Type == TypeQuestion {
@@ -56,6 +63,75 @@ func (s *Service) ListItems(c Caller, f Filter) (Items, error) {
 		return nil
 	})
 	return out, err
+}
+
+// TaskRow and QuestionRow are the short forms of a task and a question in the answer of list_items for a session.
+// The third run: the full records of 40 tasks were more than 90,000 characters, too large for the tool result.
+type TaskRow struct {
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	State     string   `json:"state"`
+	Role      string   `json:"role,omitempty"`
+	Kind      string   `json:"kind,omitempty"`
+	Release   string   `json:"release,omitempty"`
+	Priority  int      `json:"priority,omitempty"`
+	DependsOn []string `json:"depends_on,omitempty"`
+	// Session holds the task now. Findings and OpenQuestions are numbers; LastNote is the newest note (cut).
+	Session       string `json:"session,omitempty"`
+	Findings      int    `json:"findings,omitempty"`
+	OpenQuestions int    `json:"open_questions,omitempty"`
+	LastNote      string `json:"last_note,omitempty"`
+}
+
+type QuestionRow struct {
+	ID       string `json:"id"`
+	Item     string `json:"item,omitempty"`
+	State    string `json:"state"`
+	Blocking bool   `json:"blocking,omitempty"`
+	Text     string `json:"text"`
+	Answer   string `json:"answer,omitempty"`
+}
+
+// ItemRows is the short answer of list_items.
+type ItemRows struct {
+	Tasks     []TaskRow     `json:"tasks,omitempty"`
+	Questions []QuestionRow `json:"questions,omitempty"`
+	Releases  []Release     `json:"releases,omitempty"`
+	Note      string        `json:"note"`
+}
+
+func cut(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// Rows makes the short form of a list of items.
+func (it Items) Rows() ItemRows {
+	out := ItemRows{Releases: it.Releases, Note: "Short rows. get_item gives one full item; full true gives the full list."}
+	open := map[string]int{}
+	for _, q := range it.Questions {
+		out.Questions = append(out.Questions, QuestionRow{ID: q.ID, Item: q.Item, State: q.State, Blocking: q.Blocking,
+			Text: cut(q.Text, 200), Answer: cut(q.Answer, 120)})
+	}
+	for _, q := range it.openQuestions {
+		open[q]++
+	}
+	for _, t := range it.Tasks {
+		r := TaskRow{ID: t.ID, Title: t.Title, State: t.State, Role: t.Role, Kind: t.Kind, Release: t.Release,
+			Priority: t.Priority, DependsOn: t.DependsOn, Findings: len(t.Findings), OpenQuestions: open[t.ID]}
+		if t.Lease != nil {
+			r.Session = t.Lease.Session
+		} else if t.ReviewLease != nil {
+			r.Session = t.ReviewLease.Session
+		}
+		if n := len(t.Notes); n > 0 {
+			r.LastNote = cut(t.Notes[n-1], 200)
+		}
+		out.Tasks = append(out.Tasks, r)
+	}
+	return out
 }
 
 // TaskView, QuestionView and ReleaseItemView are an item with its body (the text of its file), for the answer of

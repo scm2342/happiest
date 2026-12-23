@@ -47,19 +47,23 @@ var Tools = []Tool{
 	{OpHeartbeat, "Keep the lease of a task alive and leave a progress note. The first heartbeat of a claimed task " +
 		"starts the work. The answer has the answers to your questions that arrived.",
 		obj([]string{"task"}, map[string]any{"task": str, "note": str})},
-	{OpAsk, "Record a question. Never ask in the text of a turn: use this tool. Give options and your recommendation " +
-		"(guess). A blocking question parks the task, and the answer has your next task; with blocking false you " +
-		"continue on your guess.",
+	{OpAsk, "Record a question. Never ask in the text of a turn: use this tool. The user reads it on a phone, " +
+		"without your task: the question is one or two plain sentences that stand alone. Give two or more options; " +
+		"each option says the decision in its own short words (it becomes a button). guess is your recommendation: " +
+		"the text of one of the options, or its number. A blocking question parks the task, and the answer has your " +
+		"next task; with blocking false you continue on your guess. The service can make a question blocking (the " +
+		"answer says so in note); you can then still ask your other questions for the same item.",
 		obj([]string{"question", "options", "guess"}, map[string]any{"item": str, "question": str, "options": strList,
 			"guess": str, "blocking": boolean, "refs": strList})},
 	{OpProposeAmendment, "Propose a change of a specification (a plan, an ADR, an item) that you found during the work.",
 		obj([]string{"target", "change", "rationale"}, map[string]any{"target": str, "change": str, "rationale": str})},
-	{OpSubmit, "Hand a task to the review: the branch, the commit and a summary of the tests that ran. The answer has " +
-		"your next task.", obj([]string{"task", "branch", "commit", "tests"}, map[string]any{"task": str, "branch": str,
+	{OpSubmit, "Hand a task to the review: the branch, the commit (the hash that git rev-parse HEAD printed) and a " +
+		"summary of the tests that ran. The answer has your next task.", obj([]string{"task", "branch", "commit", "tests"}, map[string]any{"task": str, "branch": str,
 		"commit": str, "tests": str})},
 	{OpApprove, "Approve a task in review: the commit that you checked. Then put it onto the target branch and call " +
 		"integrated, or integration_failed.", obj([]string{"task", "commit"}, map[string]any{"task": str, "commit": str})},
-	{OpReject, "Reject a task in review with findings. The answer has your next task.",
+	{OpReject, "Reject a task in review with findings. Do not run cleanup after it: the implementer continues in " +
+		"the worktree. The answer has your next task.",
 		obj([]string{"task", "findings"}, map[string]any{"task": str, "findings": strList})},
 	{OpIntegrated, "Report the new commit of an approved task on its target branch. The answer has your next task.",
 		obj([]string{"task", "commit"}, map[string]any{"task": str, "commit": str})},
@@ -71,8 +75,10 @@ var Tools = []Tool{
 		obj([]string{"task", "commit", "passed", "summary"}, map[string]any{"task": str, "commit": str,
 			"passed": boolean, "summary": str})},
 	{OpGetItem, "Read one item with its body: a task, a question or a release.", obj([]string{"id"}, map[string]any{"id": str})},
-	{OpListItems, "List items. All filters are optional.", obj(nil, map[string]any{"type": str, "state": str,
-		"release": str, "role": str, "kind": str})},
+	{OpListItems, "List items in short rows (a task: id, title, state, role, release, depends_on, the session that " +
+		"holds it, the numbers of findings and open questions, the last note). All filters are optional; use them. " +
+		"get_item gives one full item. full true gives the full records of all items: the answer can be too large.",
+		obj(nil, map[string]any{"type": str, "state": str, "release": str, "role": str, "kind": str, "full": boolean})},
 	{OpCreateItem, "Make a task (state draft) or a release (state planned). type is task or release. A text about " +
 		"the item goes into body. base, target and release_branch are names of git branches: leave them out when " +
 		"the defaults of the project are right (the target of a task is the target of its release).",
@@ -196,6 +202,7 @@ type Args struct {
 	Amount   float64           `json:"amount"`
 	Add      bool              `json:"add"`
 	Tasks    bool              `json:"tasks"`
+	Full     bool              `json:"full"`
 	Kind     string            `json:"kind"`
 	Fields   map[string]string `json:"fields"`
 	ADRs     map[string]string `json:"adrs"`
@@ -234,6 +241,8 @@ type Next struct {
 type Asked struct {
 	Question Question    `json:"question"`
 	Next     *Assignment `json:"next,omitempty"`
+	// Note says in plain words what the service did with the question.
+	Note string `json:"note,omitempty"`
 }
 
 // Answered is the answer of answer: one result for each answer, in order.
@@ -285,7 +294,13 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 	case OpAsk:
 		q, n, err := s.Ask(c, AskSpec{Item: a.Item, Text: a.Question, Options: a.Options, Guess: a.Guess,
 			Blocking: a.Blocking, Refs: a.Refs})
-		return Asked{q, n}, err
+		out := Asked{Question: q, Next: n}
+		if q.Forced {
+			out.Note = "The service made this question blocking, because it names a subject that needs the user (for " +
+				"example an ADR). The task is parked until the answer. If you have more questions for this task, ask " +
+				"them now with the same item; then follow next, or stop when there is no next."
+		}
+		return out, err
 	case OpProposeAmendment:
 		return s.ProposeAmendment(c, a.Target, a.Change, a.Rationale)
 	case OpSubmit:
@@ -309,7 +324,11 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		v, err := s.GetItem(c, a.ID)
 		return withBody(v), err
 	case OpListItems:
-		return s.ListItems(c, Filter{Type: a.Type, State: a.State, Release: a.Release, Role: a.Role, Kind: a.Kind})
+		items, err := s.ListItems(c, Filter{Type: a.Type, State: a.State, Release: a.Release, Role: a.Role, Kind: a.Kind})
+		if err != nil || a.Full || c.Role == RoleHuman {
+			return items, err
+		}
+		return items.Rows(), nil
 	case OpCreateItem:
 		switch a.Type {
 		case TypeTask, "":

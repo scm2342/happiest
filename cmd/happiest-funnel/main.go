@@ -359,10 +359,17 @@ func run(args []string, out io.Writer) error {
 		}
 		for _, r := range sl.Sessions {
 			state := "ended"
-			if r.Running {
+			switch {
+			case r.Running && r.WaitsForLimit:
+				state = "waits"
+			case r.Running:
 				state = "runs"
 			}
 			fmt.Fprintf(out, "%-12s %-6s %s  %s\n", r.Role, state, r.ID, strings.Join(r.Tasks, " "))
+		}
+		if l := sl.ModelLimit; l != nil {
+			fmt.Fprintf(out, "the model requests are refused until %s (%s): the sessions wait and continue by themselves\n",
+				l.Until.Format(time.RFC3339), l.Reason)
 		}
 		return nil
 	case "model":
