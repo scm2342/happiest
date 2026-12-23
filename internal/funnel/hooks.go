@@ -95,6 +95,16 @@ var DefaultBriefs = map[string]string{
 		"\"<task>: mark ready\" (mark_ready) and \"<task>: cancel\" (cancel). A task of the user: complete with " +
 		"the result that the user gives. Record only what the user says: never answer a question yourself, and ask " +
 		"again when an answer is not clear or a message of the user is cut off. " +
+		"The answer of inbox can have decided_by_the_agent: questions that did not block and whose task is done; " +
+		"the service closed them with the guess of the agent, and the user did not see them. When no question is " +
+		"open, say in one line how many there are, with the buttons \"Show decided\" and \"Later\". Show them one " +
+		"line each (the ID, the question in a few words, the decision). The user can confirm one (answer with " +
+		"recommended true) or decide differently: call inbox with ids for its options, show it as a question, and " +
+		"record the answer. An answer against the decision makes a task in draft (finding in the result): ask the " +
+		"user with buttons if it starts now (mark_ready) or later. " +
+		"The repository: never change a branch yourself (no git commit on the target branch, no git update-ref, no " +
+		"git push). A change that the user dictates, also a small one, becomes a task (create_item, then " +
+		"mark_ready), so that it gets the checks and the review. You can read the files. " +
 		"You can also make releases and tasks, change the order of the work, and show the roadmap. For the state " +
 		"of the work call roadmap; to see if the agents run, call sessions (running), pause (stopped roles) and " +
 		"budget (the usage of the subscription: when it is at 100 percent, the agents wait for the provider). " +

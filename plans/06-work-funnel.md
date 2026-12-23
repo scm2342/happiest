@@ -959,10 +959,28 @@ sessions, the session of the user). The faults that the sessions show, and the c
   work funnel are, and the two commands that make a project. Such a session read "set up the funnel" as another
   product. The text has no data of a project.
 
-Not built, with a question for the user or a spike first: old questions of done tasks (question 99), the changes
-of the repository by the session of the user (question 100), the rule that makes a question blocking (question
-101), a task that fails the integration again and again (question 102), a session that waits for its own
-background command at the Stop hook (it needs a spike with a real model).
+### The decisions of 2026-12-23
+
+The user decided questions 99 to 103 on 2026-12-23.
+
+- **A question that does not block, of a task that is done** (question 99). When a task becomes `done`, the
+  service closes its open questions that do not block: the answer is the guess, the question has the mark
+  `not_confirmed`. A question without a guess stays open. The tool `inbox` does the same for tasks that were done
+  before. The answer of `inbox` has the list `decided_by_the_agent` (the newest 10) and its count. The user can
+  answer such a question one time: the recommendation confirms it; another answer makes a finding task in
+  `draft`, which the user starts with `mark_ready`. Before, a late answer against the guess made a task in
+  `ready` that started at once.
+- **The session of the user and the repository** (question 100). The brief of the role `inbox` says: never change
+  a branch (no commit on the target, no `git update-ref`, no push). A change that the user dictates becomes a
+  task, with the checks and the review. This is a rule of the brief, not a technical limit.
+- **The rule that makes a question blocking** (question 101; it changes the rule of question 62). An ADR or a
+  requirement counts only in `refs`, not in the text. The tool `ask` tells the agent to put an ADR into `refs`
+  only when an option changes it. A subject of `blocking_subjects` counts in the text and in `refs`, as before.
+- **A task that fails the integration again and again** (question 102). No reservation of the target. The next
+  run shows if the rebase before `submit` and the test of the integration before the review are sufficient.
+- **A fetch without a token** (question 103): 02, "git".
+
+Not built, a spike with a real model first: a session that waits for its own background command at the Stop hook.
 
 ## Releases and the roadmap
 

@@ -573,8 +573,10 @@ Built and tested in the VM test `k3s` (with `git http-backend` as the host); que
   `x-access-token`). The default list has github.com and gitlab.com; the addon on dc1 sets the real list.
 - The credential: the user saves a token as a Happier saved secret and binds it to `HAPPIEST_GIT_TOKEN_<NAME>` in the
   backend `happiest` (as the Claude token). The value is a token, or `user:token` (Gitea needs the user name). The
-  launcher gives it to the proxy with the registration; the session pod does not get it. A host without a token
-  answers with a message that names the variable.
+  launcher gives it to the proxy with the registration; the session pod does not get it. Without a token
+  (question 103) a fetch goes to the host with no credential: the host gives a public repository. When the host
+  wants a credential (401, 403 or 404), and for each push, the proxy answers with a message that names the
+  variable. The session token never goes to the host.
 - No list of repositories (question 35): the scope of the token at the host is the limit (a fine-grained token of
   GitHub, a project or group token of GitLab).
 - The route `/git/<name>/` of `happiest-proxy` permits git smart HTTP only: `GET …/info/refs?service=…`,

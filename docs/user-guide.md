@@ -334,6 +334,14 @@ comes once. While a turn runs in
 the session, nothing interrupts it. To switch this off: `happiest-funnel push questions off` (refer to "Tell me
 when the agents stop").
 
+A question that does not block lets the agent continue on its recommendation. When its task is done before you
+answer, the question is closed with that recommendation. The inbox tells you how many such questions there are
+("decided by the agent") and shows them when you want. You can confirm one, or decide differently: that makes a
+new task, which starts only when you say so.
+
+The session of the inbox does not change the code itself. A change that you dictate there becomes a task, with the
+checks and the review.
+
 The buttons need the setting for response options of the Happier app; it is on by default. When you see the text
 `<options>` instead of buttons, switch that setting on.
 
@@ -600,6 +608,8 @@ token.
   works: `https://github.com/…`, `git@github.com:…` and `ssh://git@github.com/…` all go through the proxy.
   Clone in a session, not in the terminal of the machine: the terminal has no token, thus only public repositories
   work there.
+  A public repository of a configured host can be cloned and fetched without a token. A private repository and
+  each push need the token.
 - **Fetch and pull:** all branches and tags, as usual.
 - **Push:** only to branches that start with `happiest/`, for example `happiest/fix-login`. A push to another branch
   or a tag fails with `remote: happiest: push refused for …`. Tell the agent the branch name, or tell it to use a

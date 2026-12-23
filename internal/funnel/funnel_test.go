@@ -651,19 +651,29 @@ func TestQuestions(t *testing.T) {
 	t.Run("forced blocking: an ADR, a requirement, a subject", func(t *testing.T) {
 		e := setup(t)
 		e.ok(e.s.ConfigSet(e.human, "blocking_subjects", `["release branch"]`))
-		for _, text := range []string{"Does ADR-0016 permit it?", "Is R12 still true?", "Which Release Branch?"} {
+		// An ADR or a requirement counts in the refs only (question 101); a subject of the project counts in the text.
+		for text, refs := range map[string][]string{"Does it permit it?": {"ADR-0016"}, "Is it still true?": {"R12"},
+			"Which Release Branch?": nil} {
 			e.ready(TaskSpec{Title: text})
 			c, id := e.claim("i-" + text[:4])
-			q, _, err := e.s.Ask(c, AskSpec{Item: id, Text: text, Options: []string{"a", "b"}, Guess: "a"})
+			q, _, err := e.s.Ask(c, AskSpec{Item: id, Text: text, Options: []string{"a", "b"}, Guess: "a", Refs: refs})
 			e.ok(err)
 			if !q.Blocking || !q.Forced {
 				t.Errorf("%q: not forced blocking", text)
 			}
 			e.state(id, StateBlocked)
 		}
+		e.ready(TaskSpec{Title: "cites"})
+		cc, cid := e.claim("i-cites")
+		q, _, err := e.s.Ask(cc, AskSpec{Item: cid, Text: "ADR-0016 says x; which name?", Options: []string{"a", "b"}, Guess: "a"})
+		e.ok(err)
+		if q.Blocking || q.Forced {
+			t.Errorf("an ADR in the text only made the question blocking")
+		}
+		e.state(cid, StateInProgress)
 		e.ready(TaskSpec{Title: "z"})
 		c, id := e.claim("i9")
-		q, _, err := e.s.Ask(c, AskSpec{Item: id, Text: "tabs or spaces?", Options: []string{"a", "b"}, Guess: "a"})
+		q, _, err = e.s.Ask(c, AskSpec{Item: id, Text: "tabs or spaces?", Options: []string{"a", "b"}, Guess: "a"})
 		e.ok(err)
 		if q.Blocking {
 			t.Fatal("a plain question was made blocking")
@@ -709,6 +719,9 @@ func TestQuestions(t *testing.T) {
 		c3, z := e.claim("i3")
 		q2, _, err := e.s.Ask(c3, AskSpec{Item: z, Text: "?", Options: []string{"a", "b"}, Guess: "a"})
 		e.ok(err)
+		// A second question, which the user confirms later.
+		q3, _, err := e.s.Ask(c3, AskSpec{Item: z, Text: "??", Options: []string{"c", "d"}, Guess: "c"})
+		e.ok(err)
 		_, err = e.s.Submit(c3, z, "happiest/"+z, "abcdef1234", "ok")
 		e.ok(err)
 		v3 := e.caller(RoleVerifier, "v3")
@@ -717,8 +730,30 @@ func TestQuestions(t *testing.T) {
 		e.ok(e.s.Approve(v3, z, "abcdef1234"))
 		_, err = e.s.Integrated(v3, z, "fff0002")
 		e.ok(err)
+		// Question 99: the task is done, so the service closed the questions with the guess, not confirmed.
+		in, err := e.s.Inbox(e.human, 1)
+		e.ok(err)
+		if in.Open != 0 || len(in.Questions) != 0 || in.DecidedCount != 2 || len(in.Decided) != 2 || in.Decided[0].Answer == "" {
+			t.Fatalf("inbox after the task is done: %+v", in)
+		}
+		in, err = e.s.InboxOf(e.human, InboxFilter{IDs: []string{q2.ID}})
+		e.ok(err)
+		if len(in.Questions) != 1 || !in.Questions[0].Unconfirmed || in.Questions[0].Answer != "a" || in.Questions[0].Note != NotConfirmed {
+			t.Fatalf("the decided question by its ID: %+v", in)
+		}
+		// The user confirms one: no task, and it leaves the list.
+		res, err := e.s.AnswerBatch(e.human, []AnswerSpec{{ID: q3.ID, Recommended: true}})
+		e.ok(err)
+		if !res[0].OK || res[0].Finding != "" {
+			t.Fatalf("confirm: %+v", res)
+		}
+		// The user decides against the other one: a finding in draft, which the user starts.
 		e.ok(e.s.Answer(e.human, q2.ID, "b"))
-		items, err := e.s.ListItems(e.human, Filter{Type: TypeTask, State: StateReady})
+		if in, _ = e.s.Inbox(e.human, 1); in.DecidedCount != 0 {
+			t.Fatalf("decided after the answers: %+v", in)
+		}
+		e.refused(e.s.Answer(e.human, q2.ID, "a")) // answered by the user: closed
+		items, err := e.s.ListItems(e.human, Filter{Type: TypeTask, State: StateDraft})
 		e.ok(err)
 		found := false
 		for _, tk := range items.Tasks {
@@ -1164,7 +1199,12 @@ func TestFindingsOfTheServiceStayInTheRelease(t *testing.T) {
 		t.Fatalf("findings %+v", findings)
 	}
 	for _, f := range findings {
-		if f.State != StateReady || f.Role != RoleImplementer || f.Release != r.ID {
+		// The finding of an answer against the guess of a done task is a draft (question 99).
+		want := StateReady
+		if strings.Contains(f.Title, "against the guess") {
+			want = StateDraft
+		}
+		if f.State != want || f.Role != RoleImplementer || f.Release != r.ID {
 			t.Fatalf("finding %+v", f)
 		}
 	}

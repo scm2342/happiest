@@ -138,11 +138,15 @@ func (g *Git) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		gitError(w, http.StatusForbidden, "only git smart HTTP (fetch, push) goes through happiest")
 		return
 	}
+	noToken := fmt.Sprintf("no token for %s: save it as a Happier saved secret and bind it "+
+		"to HAPPIEST_GIT_TOKEN_%s in the backend happiest, then start a new session", h.Host, strings.ToUpper(h.Name))
 	user, pass, ok := g.credential(h)
-	if !ok {
+	// Without a token of the user a fetch goes to the host with no credential: the host gives a public repository
+	// and refuses a private one (question 103). A push stays refused.
+	anonymous := !ok && service == "git-upload-pack"
+	if !ok && !anonymous {
 		result = "no_token"
-		gitError(w, http.StatusForbidden, fmt.Sprintf("no token for %s: save it as a Happier saved secret and bind it "+
-			"to HAPPIEST_GIT_TOKEN_%s in the backend happiest, then start a new session", h.Host, strings.ToUpper(h.Name)))
+		gitError(w, http.StatusForbidden, noToken)
 		return
 	}
 	body := r.Body
@@ -182,14 +186,36 @@ func (g *Git) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			pr.Out.URL.RawPath = ""
 			pr.Out.Host = target.Host
 			pr.Out.Header.Del(SessionHeader)
-			pr.Out.SetBasicAuth(user, pass)
+			// The request has the session token as its credential: it never goes to the host.
+			pr.Out.Header.Del("Authorization")
+			if !anonymous {
+				pr.Out.SetBasicAuth(user, pass)
+			}
 		},
 		Transport:     g.Transport,
 		FlushInterval: -1,
 		ErrorLog:      nil,
 	}
-	g.Log.Info("git", "host", name, "service", service, "path", repoPath, "session", e.ID)
+	if anonymous {
+		// The host wants a credential: the repository is not public. The session gets the message about the token
+		// (git would else ask for a password).
+		rp.ModifyResponse = func(resp *http.Response) error {
+			if c := resp.StatusCode; c != http.StatusUnauthorized && c != http.StatusForbidden && c != http.StatusNotFound {
+				return nil
+			}
+			msg := "happiest: " + noToken + " (without a token only a public repository can be fetched)\n"
+			_ = resp.Body.Close()
+			resp.StatusCode, resp.Status = http.StatusForbidden, "403 Forbidden"
+			resp.Header = http.Header{"Content-Type": {"text/plain; charset=utf-8"}}
+			resp.Body, resp.ContentLength = io.NopCloser(strings.NewReader(msg)), int64(len(msg))
+			return nil
+		}
+	}
+	g.Log.Info("git", "host", name, "service", service, "path", repoPath, "session", e.ID, "anonymous", anonymous)
 	result = service
+	if anonymous {
+		result = "anonymous_fetch"
+	}
 	rp.ServeHTTP(w, r)
 }
 

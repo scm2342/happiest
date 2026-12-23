@@ -192,6 +192,10 @@ type Inbox struct {
 	Proposals  []Question `json:"proposals,omitempty"`
 	Amendments []Task     `json:"amendments,omitempty"`
 	HumanTasks []Task     `json:"human_tasks,omitempty"`
+	// Decided are the questions that the service closed with the guess of the agent when their task was done, and
+	// that the user did not confirm (question 99): the newest first, 10 at most. DecidedCount is the number of all.
+	Decided      []QuestionRow `json:"decided_by_the_agent,omitempty"`
+	DecidedCount int           `json:"decided_by_the_agent_count,omitempty"`
 	// Flagged are tasks in progress or in review whose answer is against the guess of the agent.
 	Flagged []Task `json:"flagged,omitempty"`
 	// Titles are the titles of the items of the questions and proposals, so that a question stands alone.
@@ -219,10 +223,22 @@ func (s *Service) InboxOf(c Caller, f InboxFilter) (Inbox, error) {
 	limit := f.Limit
 	var out Inbox
 	err := s.do(c, OpInbox, func(t *tx) error {
+		// Questions of tasks that were done before question 99 was built.
+		if err := t.closeGuessed(); err != nil {
+			return err
+		}
 		var questions []Question
+		var decided []*Question
 		for _, id := range sortedKeys(t.st.questions) {
 			q := t.st.questions[id]
-			if q.State != QOpen || (len(f.IDs) > 0 && !slices.Contains(f.IDs, q.ID)) || (f.Blocking && !q.Blocking) {
+			named := len(f.IDs) > 0 && slices.Contains(f.IDs, q.ID)
+			if q.Unconfirmed && !named {
+				decided = append(decided, q)
+				continue
+			}
+			// A question that the agent decided is shown in full when the caller names it.
+			open := q.State == QOpen || (q.Unconfirmed && named)
+			if !open || (len(f.IDs) > 0 && !named) || (f.Blocking && !q.Blocking) {
 				continue
 			}
 			if q.Proposal != nil {
@@ -237,7 +253,21 @@ func (s *Service) InboxOf(c Caller, f InboxFilter) (Inbox, error) {
 			}
 			return questions[i].Created.Before(questions[j].Created)
 		})
-		out.Open = len(questions)
+		out.Open = 0
+		for _, q := range questions {
+			if q.State == QOpen {
+				out.Open++
+			}
+		}
+		sort.SliceStable(decided, func(i, j int) bool { return decided[i].AnsweredAt.After(decided[j].AnsweredAt) })
+		out.DecidedCount = len(decided)
+		for i, q := range decided {
+			if i == 10 {
+				break
+			}
+			out.Decided = append(out.Decided, QuestionRow{ID: q.ID, Item: q.Item, State: q.State, Text: cut(q.Text, 160),
+				Answer: cut(q.Answer, 120)})
+		}
 		if limit > 0 && len(questions) > limit {
 			out.More = len(questions) - limit
 			questions = questions[:limit]

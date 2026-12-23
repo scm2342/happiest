@@ -22,11 +22,12 @@ type AskSpec struct {
 
 var adrOrRequirement = regexp.MustCompile(`\b(ADR-\d+|R\d+)\b`)
 
-// forcedBlocking says if the service makes a question blocking (question 62): it refers to an ADR, a requirement,
-// or a subject on the list of the project.
+// forcedBlocking says if the service makes a question blocking (question 62): its refs name an ADR or a
+// requirement, or it names a subject on the list of the project. An ADR in the text only does not count
+// (question 101): an agent cites an ADR as a reason for many questions that change no ADR.
 func forcedBlocking(cfg Config, text string, refs []string) bool {
 	all := text + " " + strings.Join(refs, " ")
-	if adrOrRequirement.MatchString(all) {
+	if adrOrRequirement.MatchString(strings.Join(refs, " ")) {
 		return true
 	}
 	low := strings.ToLower(all)
@@ -203,6 +204,29 @@ func (s *Service) AnswerBatch(c Caller, answers []AnswerSpec) ([]AnswerResult, e
 	return out, nil
 }
 
+// NotConfirmed is the note of a question that the service closed with the guess of the agent.
+const NotConfirmed = "not confirmed by the user: the task is done on the guess of the agent"
+
+// closeGuessed closes the open questions of a done task that do not block, with the guess as the answer and the
+// mark Unconfirmed (question 99). The user sees them in the inbox as "decided by the agent" and can answer one
+// again. A question without a guess stays open.
+func (t *tx) closeGuessed() error {
+	for _, id := range sortedKeys(t.st.questions) {
+		q := t.st.questions[id]
+		if q.State != QOpen || q.Blocking || q.Proposal != nil || strings.TrimSpace(q.Guess) == "" {
+			continue
+		}
+		if task, ok := t.st.tasks[q.Item]; !ok || task.State != StateDone {
+			continue
+		}
+		q.State, q.Answer, q.Note, q.AnsweredAt, q.Unconfirmed = QAnswered, strings.TrimSpace(q.Guess), NotConfirmed, t.now, true
+		if err := t.save(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Answer records the answer of the user to a question (the text of the answer).
 func (s *Service) Answer(c Caller, id, text string) error {
 	_, err := s.answer(c, AnswerSpec{ID: id, Text: text})
@@ -218,7 +242,8 @@ func (s *Service) answer(c Caller, a AnswerSpec) (AnswerResult, error) {
 		if !ok {
 			return fmt.Errorf("no question %s", a.ID)
 		}
-		if q.State != QOpen {
+		// The user can answer a question again that the service closed with the guess of the agent (question 99).
+		if q.State != QOpen && !q.Unconfirmed {
 			return refused("%s is %s", a.ID, q.State)
 		}
 		text, note := strings.TrimSpace(a.Text), ""
@@ -237,6 +262,7 @@ func (s *Service) answer(c Caller, a AnswerSpec) (AnswerResult, error) {
 			return refused("an answer needs a text, an option or recommended")
 		}
 		q.State, q.Answer, q.Note, q.AnsweredBy, q.AnsweredAt = QAnswered, text, note, c.Session, t.now
+		q.Unconfirmed = false
 		res.Answer = text
 		if err := t.save(q); err != nil {
 			return err
@@ -266,13 +292,14 @@ func (s *Service) answer(c Caller, a AnswerSpec) (AnswerResult, error) {
 		if strings.EqualFold(text, strings.TrimSpace(q.Guess)) {
 			return nil
 		}
-		// The answer is against the guess on which the agent worked (plan 06, "Questions").
+		// The answer is against the guess on which the agent worked (plan 06, "Questions"). For a task that is done
+		// the new task is a draft: the user starts it (question 99).
 		if task.State == StateDone {
 			f, err := t.newTask(TaskSpec{Title: fmt.Sprintf("%s: the answer to %s is against the guess", task.ID, q.ID),
 				Kind: KindFinding, Role: RoleImplementer, Release: task.Release, Parent: task.ID, Base: task.Base,
 				Target: task.Target, Acceptance: []string{
 					fmt.Sprintf("The work of %s follows the answer to %s: %s (guess was: %s)", task.ID, q.ID, text, q.Guess)},
-			}, StateReady)
+			}, StateDraft)
 			if f != nil {
 				res.Finding = f.ID
 			}

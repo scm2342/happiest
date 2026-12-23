@@ -51,8 +51,10 @@ var Tools = []Tool{
 		"without your task: the question is one or two plain sentences that stand alone. Give two or more options; " +
 		"each option says the decision in its own short words (it becomes a button). guess is your recommendation: " +
 		"the text of one of the options, or its number. A blocking question parks the task, and the answer has your " +
-		"next task; with blocking false you continue on your guess. The service can make a question blocking (the " +
-		"answer says so in note); you can then still ask your other questions for the same item.",
+		"next task; with blocking false you continue on your guess, and when the task is done the guess is the " +
+		"answer. refs are the documents of the question; put an ADR or a requirement into refs only when an option " +
+		"changes it: the service then makes the question blocking (the answer says so in note), and you can still " +
+		"ask your other questions for the same item. An ADR that is only your reason belongs into the text.",
 		obj([]string{"question", "options", "guess"}, map[string]any{"item": str, "question": str, "options": strList,
 			"guess": str, "blocking": boolean, "refs": strList})},
 	{OpProposeAmendment, "Propose a change of a specification (a plan, an ADR, an item) that you found during the work.",
@@ -96,8 +98,9 @@ var Tools = []Tool{
 	{OpAnswer, "Record answers of the user, a batch in one call: answers is a list of {id, option, recommended, text}. " +
 		"option (from 1) takes the text of that option, recommended takes the recommendation of the agent; text is " +
 		"then a note of the user, else text is the answer. For a proposal, option 1 is accept and 2 is reject. Each " +
-		"answer is recorded alone: the result has ok or the error, and the task that became ready. Record only what " +
-		"the user said.", obj(nil, map[string]any{"answers": map[string]any{"type": "array", "items": obj([]string{"id"},
+		"answer is recorded alone: the result has ok or the error, and the task that became ready. A question of " +
+		"decided_by_the_agent can be answered too: recommended confirms it, another answer makes a task in draft " +
+		"(finding). Record only what the user said.", obj(nil, map[string]any{"answers": map[string]any{"type": "array", "items": obj([]string{"id"},
 		map[string]any{"id": str, "option": integer, "recommended": boolean, "text": str})}, "id": str, "option": integer,
 		"recommended": boolean, "text": str})},
 	{OpComplete, "Complete a task of the role human with the result that the user gives (a release task: the tag).",
@@ -105,7 +108,8 @@ var Tools = []Tool{
 	{OpCancel, "Cancel a task in draft, ready or blocked, with the reason of the user.",
 		obj([]string{"id", "reason"}, map[string]any{"id": str, "reason": str})},
 	{OpInbox, "Show what the user must look at: the open questions (blocking first, with the options and the " +
-		"recommendation), the proposals, the amendments, the tasks of the user, and the answers against a guess. limit " +
+		"recommendation), the proposals, the amendments, the tasks of the user, the answers against a guess, and " +
+		"decided_by_the_agent (questions of done tasks that the service closed with the guess of the agent). limit " +
 		"cuts the list of questions (use 1: show one question in a message); open is the number of all open " +
 		"questions. ids gives only these questions; blocking true gives only the blocking questions.",
 		obj(nil, map[string]any{"limit": integer, "ids": strList, "blocking": boolean})},
@@ -296,8 +300,8 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 			Blocking: a.Blocking, Refs: a.Refs})
 		out := Asked{Question: q, Next: n}
 		if q.Forced {
-			out.Note = "The service made this question blocking, because it names a subject that needs the user (for " +
-				"example an ADR). The task is parked until the answer. If you have more questions for this task, ask " +
+			out.Note = "The service made this question blocking, because its refs name an ADR or a requirement, or it " +
+				"names a subject that needs the user. The task is parked until the answer. If you have more questions for this task, ask " +
 				"them now with the same item; then follow next, or stop when there is no next."
 		}
 		return out, err

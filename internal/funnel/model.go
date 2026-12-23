@@ -172,7 +172,10 @@ type Question struct {
 	Note       string    `json:"note,omitempty"`
 	AnsweredBy string    `json:"answered_by,omitempty"`
 	AnsweredAt time.Time `json:"answered_at,omitzero"`
-	Proposal   *Change   `json:"proposal,omitempty"`
+	// Unconfirmed: the service closed the question with the guess of the agent when the task was done; the user
+	// did not answer it (question 99).
+	Unconfirmed bool    `json:"not_confirmed,omitempty"`
+	Proposal    *Change `json:"proposal,omitempty"`
 	// Notified: the dispatcher sent the user a notification for this blocking question.
 	Notified bool `json:"notified,omitempty"`
 	// Pushed: the dispatcher sent a message about this question to a session of the role inbox.

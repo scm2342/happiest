@@ -687,6 +687,9 @@ func (s *Service) Integrated(c Caller, id, commit string) (*Assignment, error) {
 		if err := t.save(task); err != nil {
 			return err
 		}
+		if err := t.closeGuessed(); err != nil {
+			return err
+		}
 		if r, ok := t.st.releases[task.Release]; ok {
 			r.LastIntegration, r.LastIntegratedBy = commit, c.Session
 			if err := t.save(r); err != nil {
@@ -744,6 +747,9 @@ func (s *Service) ReportCheck(c Caller, id, commit string, passed bool, summary 
 		task.CheckPassed, task.CheckSummary = &passed, summary
 		task.Notes = append(task.Notes, fmt.Sprintf("%s %s: checked %s", t.now.Format("2006-01-02T15:04Z"), c.Session, commit))
 		if err := t.save(task); err != nil {
+			return err
+		}
+		if err := t.closeGuessed(); err != nil {
 			return err
 		}
 		if r, ok := t.st.releases[task.Release]; ok && passed {

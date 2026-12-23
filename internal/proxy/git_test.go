@@ -31,6 +31,12 @@ func gitSetup(t *testing.T, tokens map[string]string) (front *httptest.Server, t
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		got <- gitSeen{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), b}
+		// A repository below /private/ needs a credential, as at a git host.
+		if strings.Contains(r.URL.Path, "/private/") && r.Header.Get("Authorization") == "" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		_, _ = io.WriteString(w, "upstream-ok")
 	}))
 	t.Cleanup(up.Close)
@@ -165,13 +171,36 @@ func TestGitRefusals(t *testing.T) {
 		{"unknown host", "GET", "/git/other/r.git/info/refs?service=git-upload-pack", tok, 404, "no git host"},
 		{"API path", "GET", "/git/test/api/v4/projects", tok, 403, "smart HTTP"},
 		{"bad service", "GET", "/git/test/r.git/info/refs?service=x", tok, 403, "smart HTTP"},
-		{"no token of the user", "GET", "/git/test/r.git/info/refs?service=git-upload-pack", tok, 403, "HAPPIEST_GIT_TOKEN_TEST"},
+		{"no token of the user: a push", "GET", "/git/test/r.git/info/refs?service=git-receive-pack", tok, 403, "HAPPIEST_GIT_TOKEN_TEST"},
+		{"no token of the user: the pack of a push", "POST", "/git/test/r.git/git-receive-pack", tok, 403, "HAPPIEST_GIT_TOKEN_TEST"},
 	}
 	for _, c := range cases {
 		code, body := gitReq(t, c.method, front.URL+c.path, c.token, nil, nil)
 		if code != c.want || !strings.Contains(body, c.text) {
 			t.Errorf("%s: %d %q", c.name, code, body)
 		}
+	}
+}
+
+// Question 103: without a token of the user a fetch reaches the host with no credential (the host decides: it
+// gives a public repository). The session token never goes to the host.
+func TestGitFetchWithoutATokenIsAnonymous(t *testing.T) {
+	front, tok, got := gitSetup(t, nil)
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/git/test/pub/r.git/info/refs?service=git-upload-pack"},
+		{"POST", "/git/test/pub/r.git/git-upload-pack"},
+	} {
+		code, _ := gitReq(t, c.method, front.URL+c.path, tok, strings.NewReader("x"), nil)
+		s := <-got
+		if code != 200 || s.auth != "" || !strings.HasPrefix(s.path, "/base/pub/r.git/") {
+			t.Fatalf("%s %s: %d, seen %+v", c.method, c.path, code, s)
+		}
+	}
+	// A private repository: the message about the token, and no request for a password.
+	code, body := gitReq(t, "GET", front.URL+"/git/test/private/r.git/info/refs?service=git-upload-pack", tok, nil, nil)
+	<-got
+	if code != 403 || !strings.Contains(body, "HAPPIEST_GIT_TOKEN_TEST") {
+		t.Fatalf("private repository without a token: %d %q", code, body)
 	}
 }
 
