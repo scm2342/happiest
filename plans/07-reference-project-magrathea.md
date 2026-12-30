@@ -72,6 +72,7 @@ sends these builds to build machines outside the cluster (02, "Build gate"; IDEA
    in the store and does not fetch. A new store of happiest has no such path: the evaluation of this check fails.
    Fix: an SSH user for each host in `gitHosts`. To check: the git fetcher of Nix reads the `GIT_CONFIG_*`
    variables.
+   Built 2026-12-30: `sshUser` (question 106).
    Update 2026-12-19: Magrathea has no Gitea input now, and its repository is on GitHub. The gap stays for a
    project on a Gitea host: the remote of Hotblack has the form `gitea@<host>:<owner>/hotblack.git` (08).
 2. **Sizes for one workspace.** The defaults are 2 CPU and 4 GiB for a session, 4 GiB for the builder, 50 GiB for

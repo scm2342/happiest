@@ -607,10 +607,13 @@ Built and tested in the VM test `k3s` (with `git http-backend` as the host); que
   token (HTTP Basic password); the proxy puts in the token of the user.
 - Push filter (question 37): a push starts with a list of commands (pkt-lines: old ID, new ID, ref name) before the
   pack. The proxy reads the list and refuses the push if a ref does not start with `refs/heads/happiest/` (also
-  tags). git shows the reason (`remote: happiest: push refused for …`).
+  tags). git shows the reason (`remote: happiest: push refused for …`). One exception: a release that the user
+  approved (ADR-0020). The proxy then asks `happiest-funnel` (`POST /sessions/push`) with the session, the repository,
+  the ref and the new commit ID.
 - The session pod gets git configuration only, as `GIT_CONFIG_*` variables of the launcher:
-  `url."<proxy>/git/<name>/".insteadOf` for `https://<host>/`, `git@<host>:` and `ssh://git@<host>/`, a credential
-  helper that gives the session token, and the author.
+  `url."<proxy>/git/<name>/".insteadOf` for `https://<host>/`, `git@<host>:` and `ssh://git@<host>/` (also with the user
+  `sshUser` of the host, for example `gitea`; question 106), a credential helper that gives the session token, and the
+  author.
 - The author: `HAPPIEST_GIT_NAME` and `HAPPIEST_GIT_EMAIL` in the backend; default `<user>` and `<user>@happiest`.
 - Not part of git: merge requests and pull requests, CI, branch protection. They use the API of each host. The user
   opens them in the web interface. An API route can come later (IDEA-0006).

@@ -59,7 +59,10 @@ type Config struct {
 	FindingSeverityFirst string     `json:"finding_severity_first,omitempty"`
 	ReleaseTemplates     []Template `json:"release_templates"`
 	PublishDir           string     `json:"publish_dir,omitempty"`
-	Leases               Durations  `json:"leases"`
+	// ReleasePush permits the push of a complete release onto its release branch from the session of the user, after
+	// the approval of the user (the tool publish; ADR-0020). Only the user can change it, in the terminal.
+	ReleasePush bool      `json:"release_push"`
+	Leases      Durations `json:"leases"`
 	// Push says how the dispatcher tells the user about an event (plan 06, "What happiest tells the user"): the
 	// event to its mode. A missing event has its default (PushEvents).
 	Push map[string]string `json:"push,omitempty"`

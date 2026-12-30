@@ -187,6 +187,9 @@ func run(log *slog.Logger, model *proxy.Model, git *proxy.Git, pairing *proxy.Pa
 	if git != nil {
 		git.Registry = reg
 		reg.OnGitTokens = git.SetGitTokens
+		if fl != nil {
+			git.Allow = fl.PushAllowed
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
 		return err

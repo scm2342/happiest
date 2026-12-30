@@ -48,9 +48,9 @@ agent did not build or run a part of Hotblack. The instance is the single-host i
 ## Gaps in happiest
 
 1. **The SSH user of a git host** (07, gap 1). The launcher changes `git@<host>:` and `ssh://git@<host>/` to the
-   route of the proxy. A Gitea instance has the SSH user `gitea`. Fix: an SSH user for each host in `gitHosts`.
-   Until then the workspace uses the HTTPS address. A session pushes `happiest/…` branches with a token of Gitea
-   (a saved secret, 02, "Git").
+   route of the proxy. A Gitea instance has the SSH user `gitea`. Built 2026-12-30: `sshUser` in
+   `gitHosts` (question 106). An instance without this setting uses the HTTPS address. A session pushes `happiest/…`
+   branches with a token of Gitea (a saved secret, 02, "Git").
 2. **The stop gate of the project.** The AGENTS.md of Hotblack tells each session to end its last message with
    `[hold]` or `[ready]`. The hook file is local and is not in a pod. A session with a role gets its stops from the
    hooks of 06. Fix: a change of the AGENTS.md (below).

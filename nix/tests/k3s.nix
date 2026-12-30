@@ -1121,6 +1121,8 @@ pkgs.testers.runNixOSTest {
         pod = pods("happiest.dev/session=git1")[0]["metadata"]["name"]
         rc, out = git_in(pod, "cd /tmp && git clone -q https://git.test/repo.git r && cat r/README")
         check(rc == 0 and out.strip().endswith("hi"), f"clone through the proxy with the token of the user: {out.strip()[-200:]}")
+        rc, out = git_in(pod, "cd /tmp && git clone -q gitea@git.test:repo.git rs && cat rs/README")
+        check(rc == 0 and out.strip().endswith("hi"), f"clone with the SSH URL of a host whose user is not git: {out.strip()[-200:]}")
         rc, out = git_in(pod, "cd /tmp/r && git checkout -qb happiest/t && echo x > f && git add f"
                               " && git commit -qm t && git log -1 --format=%an/%ae && git push -q origin happiest/t")
         check(rc == 0 and "${user}/${user}@happiest" in out, f"commit and push to happiest/t: {out.strip()[-200:]}")

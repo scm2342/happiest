@@ -463,9 +463,9 @@ The service checks it when a task goes from `draft` to `ready`, not at the other
 Limits:
 
 - `next_item` gives only tasks of a release that is `active`, and tasks without a release (the backlog).
-- While a release is active, `next_item` gives no task of a later release and no task of the backlog with the same
-  target branch (the user, question 71). Thus the commit of a release has only the work of this release. Risk:
-  when each task of the active release is parked, the sessions have no work.
+- While a release is active (not `complete`; question 108), `next_item` gives no task of a later release and no task of
+  the backlog with the same target branch (the user, question 71). Thus the commit of a release has only the work of
+  this release. Risk: when each task of the active release is parked, the sessions have no work.
 - A project can set a severity. `next_item` then gives each finding of this severity or higher before all other
   tasks of the same release.
 - A ready task that a registered session had before is kept for this session for 15 minutes.
@@ -856,7 +856,16 @@ manual in v1, and asks the user if `approve` merges to `main`. The user decided 
 - **The target branch** of a task is the target branch of its release; without a release, `happiest/integration`.
 - **The way to `main`.** The user puts the target branch onto the release branch of the project as a part of the
   release task (refer to "Releases and the roadmap"; question 68). There is no separate merge task.
-- **Push.** The service pushes nothing. A session pushes `happiest/…` branches through the route `/git`.
+- **Push** (question 104). The service pushes nothing. `happiest-task integrate` pushes the target branch to `origin`
+  after each integration. A failed push does not undo the integration; the next one pushes again. For the check of a
+  release, the answer of `next_item` has the command `push` (`happiest-task push PATH TARGET`): it makes sure that the
+  checked commit is on the remote, and prints the remote. `report_check` refuses a passed check without this value
+  (`none` for a repository without a remote). A target outside `happiest/` goes to `happiest/<target>` on the remote.
+- **Fetch** (question 107). `happiest-task worktree` for new work fetches `origin` first. A missing target branch starts
+  at its copy on the remote. New commits of the release branch go into the target branch (a fast-forward or a merge
+  commit). On a conflict the target stays, and the status tells the session to merge `origin/<release branch>` in its
+  task; the integration of that task then keeps the merge, also with the method `rebase`. A remote that does not answer
+  does not stop the work. The local `main` of the workspace does not change.
 - **Registers.** A file that many tasks change causes a conflict at almost each integration: a list of findings
   with a mark "done", a questions file, a status section. Thus the state of a finding and the answer to a question
   are state of the service, not a change of a file on a task branch (the user, question 63).
@@ -972,7 +981,8 @@ The user decided questions 99 to 103 on 2026-12-23.
   `ready` that started at once.
 - **The session of the user and the repository** (question 100). The brief of the role `inbox` says: never change
   a branch (no commit on the target, no `git update-ref`, no push). A change that the user dictates becomes a
-  task, with the checks and the review. This is a rule of the brief, not a technical limit.
+  task, with the checks and the review. This is a rule of the brief, not a technical limit. Changed on 2026-12-30
+  (question 105): the session pushes a branch `happiest/…` that exists, when the user asks.
 - **The rule that makes a question blocking** (question 101; it changes the rule of question 62). An ADR or a
   requirement counts only in `refs`, not in the text. The tool `ask` tells the agent to put an ADR into `refs`
   only when an option changes it. A subject of `blocking_subjects` counts in the text and in `refs`, as before.
@@ -1014,7 +1024,7 @@ The states of a release:
 | State | Meaning | Who |
 |-------|---------|-----|
 | planned | `next_item` does not give its tasks | A session with the role `spec`, or the user |
-| active | `next_item` gives its ready tasks. Only one release for each target branch is active (question 71) | The user, or a session with the role `inbox` (a `spec` session proposes it) |
+| active | `next_item` gives its ready tasks. Only one release for each target branch is active (question 71); a `complete` release does not count (question 108) | The user, or a session with the role `inbox` (a `spec` session proposes it) |
 | complete | The Definition of Done passes | The service |
 | released | The user completed the release task | The user |
 
@@ -1037,7 +1047,13 @@ branch (question 74). The user puts this commit onto the release branch, makes t
 signature, and pushes. The user completes the task with the result (the tag). The release is then `released`, and
 the publish step can run.
 
-- The user can leave the release task open; the release stays `complete`.
+- The user can leave the release task open; the release stays `complete`, and the user can activate the next one
+  (question 108). Its work goes onto the same target branch; the commit of the complete release does not change. When a
+  late task puts the first release back to `active`, both are active: the tasks of the first release come first, and
+  its new commit has the work of the second release up to then.
+- **From the phone** (ADR-0020, question 109). When the project permits it (`release_push`), the inbox session offers
+  the push of the release. The tool `publish` gives a permission for one push of the checked commit to the release
+  branch, and the command (`happiest-task publish`). The session then completes the release task.
 - A new task, a new blocking question or a new integration puts the release back to `active`. The service then
   cancels the open release task.
 - **The check of the user** (question 72). The commit ID and the result of the check are reports of sessions. The

@@ -1,6 +1,6 @@
 // Package gittask does the git steps of a task of the work funnel in a session pod (plan 06, "Code"; step F6): the
 // worktree of a task, the worktree of a check, the integration onto the target branch, and the removal of a
-// worktree. The program happiest-task in the session image calls it; the answer of next_item names the exact
+// worktree. It also keeps the target branch and the remote together (remote.go). The program happiest-task in the session image calls it; the answer of next_item names the exact
 // command, so that an agent does not make up the git commands.
 //
 // All worktrees are in the directory .w of the main checkout of the workspace (question 83): <repo>/.w/<name>. The
@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // WorktreeSpec is the worktree of a task.
@@ -69,6 +70,9 @@ func repoOf(ctx context.Context, path string) (string, error) {
 // git runs git in dir and gives stdout without the last newline. The error has stderr.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	// No session can type a password: a remote without a credential is an error, not a question.
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.WaitDelay = 5 * time.Second
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
@@ -163,6 +167,13 @@ func Worktree(ctx context.Context, s WorktreeSpec) (string, error) {
 		return "", err
 	}
 	var status strings.Builder
+	if s.Commit == "" { // new work, not a review: the base gets the new commits of the remote first
+		note, err := sync(ctx, repo, s.Base, s.From)
+		if err != nil {
+			return "", fmt.Errorf("the base of %s: %w", s.Branch, err)
+		}
+		status.WriteString(note)
+	}
 	if _, err := os.Stat(s.Path); err == nil {
 		if !isWorktree(ctx, s.Path) {
 			return "", fmt.Errorf("%s exists, but it is not a worktree", s.Path)
@@ -322,7 +333,14 @@ func Integrate(ctx context.Context, s IntegrateSpec) (string, error) {
 		}
 		return &ConflictError{Files: f}
 	}
-	switch s.Method {
+	method := s.Method
+	if o := "refs/remotes/origin/" + s.From; s.From != "" && commitOf(ctx, repo, o) != "" &&
+		isAncestor(ctx, repo, o, commit) && !isAncestor(ctx, repo, o, old) {
+		// The task merged the release branch (a conflict that sync reported). A squash would lose that merge, and the
+		// same conflict would come again.
+		method = "merge"
+	}
+	switch method {
 	case "rebase":
 		if _, err := git(ctx, s.Path, "merge", "-q", "--squash", commit); err != nil {
 			return "", conflict()

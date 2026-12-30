@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/scm2342/happiest/internal/funnel"
 	"github.com/scm2342/happiest/internal/metrics"
 )
 
@@ -30,6 +32,9 @@ type GitHost struct {
 	// Username for HTTP Basic with the token: GitLab "oauth2", GitHub "x-access-token". A saved secret
 	// "user:token" gives its own user name (Gitea).
 	Username string `json:"username,omitempty"`
+	// SSHUser is the user of the SSH URLs of the host, when it is not git (for example gitea): <user>@<host>:… goes to
+	// the route too.
+	SSHUser string `json:"sshUser,omitempty"`
 }
 
 // DefaultPushPrefix is the only ref prefix that a session may push to (question 37).
@@ -45,6 +50,8 @@ type Git struct {
 	// Transport to the hosts (tests).
 	Transport http.RoundTripper
 	Metrics   *metrics.Registry
+	// Allow decides about a push of one ref outside PushPrefix: an approved release (ADR-0020). nil: always refused.
+	Allow func(ctx context.Context, q funnel.PushRequest) (bool, error)
 
 	mu     sync.Mutex
 	tokens map[string]string // name -> token or user:token
@@ -156,6 +163,11 @@ func (g *Git) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			gitError(w, http.StatusBadRequest, "cannot read the push: "+err.Error())
 			return
 		}
+		if p.refused != "" && g.approved(r.Context(), e, h, repoPath, p) {
+			g.Log.Info("push of an approved release", "host", name, "path", repoPath, "ref", p.refused, "commit", p.commits[0],
+				"session", e.ID)
+			p.refused = ""
+		}
 		if p.refused != "" {
 			result = "refused_push"
 			g.Log.Warn("push refused", "host", name, "path", repoPath, "ref", p.refused, "session", e.ID)
@@ -219,6 +231,20 @@ func (g *Git) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp.ServeHTTP(w, r)
 }
 
+// approved asks if the user approved this push: only a push of exactly one ref can have an approval.
+func (g *Git) approved(ctx context.Context, e *Entry, h GitHost, repoPath string, p *push) bool {
+	if g.Allow == nil || len(p.refs) != 1 || e.ID == "" {
+		return false
+	}
+	repo := funnel.RepoKey("https://" + h.Host + "/" + strings.TrimSuffix(repoPath, "/git-receive-pack"))
+	ok, err := g.Allow(ctx, funnel.PushRequest{Session: e.ID, Repo: repo, Ref: p.refs[0], Commit: p.commits[0]})
+	if err != nil {
+		g.Log.Warn("push: the work funnel does not answer", "err", err)
+		return false
+	}
+	return ok
+}
+
 func (g *Git) prefix() string {
 	if g.PushPrefix == "" {
 		return DefaultPushPrefix
@@ -248,6 +274,7 @@ type push struct {
 	body    io.ReadCloser // the full request body (without gzip)
 	gzip    bool
 	refs    []string
+	commits []string // the new ID of each ref
 	caps    string
 	refused string // the first ref that is not permitted
 }
@@ -298,7 +325,7 @@ func (g *Git) checkPush(r *http.Request) (*push, error) {
 		if len(f) != 3 {
 			return nil, fmt.Errorf("bad command %q", cmd)
 		}
-		p.refs = append(p.refs, f[2])
+		p.refs, p.commits = append(p.refs, f[2]), append(p.commits, f[1])
 		if ref := f[2]; p.refused == "" && !strings.HasPrefix(ref, g.prefix()) {
 			p.refused = ref
 		}

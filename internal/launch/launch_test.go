@@ -226,7 +226,8 @@ func TestNixClaimNeedsTheMarker(t *testing.T) {
 }
 
 func TestGitConfigEnv(t *testing.T) {
-	env := GitConfigEnv("http://10.0.0.5:7001", []proxy.GitHost{{Name: "gitlab", Host: "gitlab.com"}}, "Sven", "s@example.org")
+	env := GitConfigEnv("http://10.0.0.5:7001", []proxy.GitHost{{Name: "gitlab", Host: "gitlab.com"},
+		{Name: "gitea", Host: "git.example", SSHUser: "gitea"}}, "Sven", "s@example.org")
 	got := map[string]string{}
 	for i := 0; ; i++ {
 		k, ok := env["GIT_CONFIG_KEY_"+strconv.Itoa(i)]
@@ -241,6 +242,9 @@ func TestGitConfigEnv(t *testing.T) {
 	for _, want := range []string{
 		"url.http://10.0.0.5:7001/git/gitlab/.insteadOf=https://gitlab.com/",
 		"url.http://10.0.0.5:7001/git/gitlab/.insteadOf=git@gitlab.com:",
+		"url.http://10.0.0.5:7001/git/gitea/.insteadOf=git@git.example:",
+		"url.http://10.0.0.5:7001/git/gitea/.insteadOf=gitea@git.example:",
+		"url.http://10.0.0.5:7001/git/gitea/.insteadOf=ssh://gitea@git.example/",
 		"user.name=Sven",
 		"user.email=s@example.org",
 	} {

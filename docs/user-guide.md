@@ -383,13 +383,26 @@ A release is complete only when its tasks of the role `human` are done.
 
 1. When all tasks of a release are done and the full check passed, the roadmap shows the release as `complete`, and
    you get one task: "release 0.38", with a commit ID.
-2. On your laptop: fetch, run your own check on that commit (the check of the agent is a report, not a proof), put
-   the commit onto `main`, make the tag, push.
+2. The commit is on your git host, in the branch `happiest/integration`; the task has the exact commands (ask your
+   `inbox` session to show them). On your laptop: fetch, run your own check on that commit (the check of the agent is a
+   report, not a proof), put the commit onto `main`, make the tag, push.
 3. Record the tag: `happiest-funnel complete T-0031 v0.38.0`. The release is `released`. The tasks that each release
    needs after the tag (for example a new upgrade test) are made for the next release.
 
-You can leave the release task open for as long as you want; the agents work on the next active release in the
-meantime only if it has another branch.
+You can leave the release task open for as long as you want. Activate the next release, and the agents work on it in the
+meantime. It builds on the release that waits for you.
+
+You can also push `main` yourself at any time: the next task of an agent starts with your new commits.
+
+**From your phone.** Your `inbox` session can push a complete release to `main` after your click. Turn this on once for
+the project, in the terminal of the machine, then start a new `inbox` session:
+
+```sh
+happiest-funnel config set release_push true
+```
+
+Each click permits one push of exactly the checked commit. You then do without your own check before the push: only an
+agent checked the release. Protect `main` at your git host against a forced push. Tags stay with you.
 
 ### "I want the agents to stop"
 
@@ -611,6 +624,8 @@ token.
   A public repository of a configured host can be cloned and fetched without a token. A private repository and
   each push need the token.
 - **Fetch and pull:** all branches and tags, as usual.
+- **Another SSH user:** a host whose URLs are `gitea@<host>:…` needs the setting `sshUser` of the admin. Without it, use
+  the HTTPS URL.
 - **Push:** only to branches that start with `happiest/`, for example `happiest/fix-login`. A push to another branch
   or a tag fails with `remote: happiest: push refused for …`. Tell the agent the branch name, or tell it to use a
   `happiest/` branch. To get the work into `main`, open a pull request or merge request in the web interface of the
@@ -800,7 +815,7 @@ Notes:
 | A session in a project has no tools of the work funnel | The workspace is not a project (`happiest-funnel init`), or the service did not answer at the start of the session: start a new session. |
 | An agent says that it cannot build remotely, searches for an SSH key, or thinks that it can push to `main` | The session did not get the text about its sandbox, or the text does not say enough. Ask it: "What does happiest tell you about this sandbox?" The admin can add facts with `sessionNotes` (section [For the admin](#for-the-admin)). |
 | git: "no token for …" | Save the token as `HAPPIEST_GIT_TOKEN_<HOST>` (section [Git](#git)), wait five minutes, then start a new session. |
-| git: "push refused for refs/heads/main" | The agent may push only to `happiest/…` branches. |
+| git: "push refused for refs/heads/main" | The agent may push only to `happiest/…` branches. For a release of the work funnel: [I want to make a release](#i-want-to-make-a-release). |
 | git: "Authentication failed" or "403" from the host | The token is expired or has not enough permissions or repositories (section [Git](#git)). Change the value of the saved secret, then start a new session. |
 | `nix`: a flake input cannot be fetched | Private inputs do not work yet (section [Project tools](#project-tools-envrc-and-flakenix)). Use a public input, or vendor the code. |
 | The agent says: "the environment of .envrc failed" | The log is in `/tmp/happiest-env/log` of the session; fix `.envrc`. |

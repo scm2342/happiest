@@ -46,7 +46,7 @@ func (a *About) Text(e *Entry) string {
 		fmt.Fprintf(&b, "- git: only these hosts, through the proxy, with their normal URLs (HTTPS and SSH form): %s. "+
 			"A push is permitted only to a branch that starts with %q. The proxy refuses a push to another branch or "+
 			"to a tag when git sends it; `git push --dry-run` does not show this. The user pushes the other "+
-			"branches.\n", strings.Join(hosts, "; "), strings.TrimPrefix(a.Git.prefix(), "refs/heads/"))
+			"branches; only an approved release of the work funnel can go to its release branch (the tool publish).\n", strings.Join(hosts, "; "), strings.TrimPrefix(a.Git.prefix(), "refs/heads/"))
 	} else {
 		b.WriteString("- git: no git host is configured; a session cannot fetch or push.\n")
 	}

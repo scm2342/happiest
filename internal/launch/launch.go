@@ -232,7 +232,11 @@ func GitConfigEnv(proxyURL string, hosts []proxy.GitHost, name, email string) ma
 	var kv [][2]string
 	for _, h := range hosts {
 		route := proxyURL + "/git/" + h.Name + "/"
-		for _, from := range []string{"https://" + h.Host + "/", "git@" + h.Host + ":", "ssh://git@" + h.Host + "/"} {
+		froms := []string{"https://" + h.Host + "/", "git@" + h.Host + ":", "ssh://git@" + h.Host + "/"}
+		if u := h.SSHUser; u != "" && u != "git" {
+			froms = append(froms, u+"@"+h.Host+":", "ssh://"+u+"@"+h.Host+"/")
+		}
+		for _, from := range froms {
 			kv = append(kv, [2]string{"url." + route + ".insteadOf", from})
 		}
 	}

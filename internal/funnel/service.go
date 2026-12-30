@@ -52,6 +52,7 @@ const (
 	OpPause             = "pause"
 	OpSetBudget         = "budget"
 	OpSessions          = "sessions"
+	OpPublish           = "publish"
 	OpSweep             = "sweep"
 )
 
@@ -64,7 +65,7 @@ var May = map[string][]string{
 		OpGetItem, OpListItems},
 	RoleSpec: append(slices.Clone(workerTools), OpCreateItem, OpUpdateItem, OpMarkReady),
 	RoleInbox: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpInbox,
-		OpRoadmap, OpSetModel, OpSetPush, OpPause, OpSetBudget, OpSessions},
+		OpRoadmap, OpSetModel, OpSetPush, OpPause, OpSetBudget, OpSessions, OpPublish},
 	RoleHuman: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpConfig,
 		OpSweep, OpNotified, OpPushed, OpArchived, OpInbox, OpRoadmap, OpSetModel, OpSetPush, OpPause,
 		OpSetBudget, OpSessions},

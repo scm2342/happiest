@@ -837,3 +837,24 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     - B. No change.
     Recommendation: A.
     **Decision (user, 2026-12-23):** A. Built: 02, "git".
+104. ~~**Who pushes the target branch to the remote?** (06, "Code"; question 53)~~
+    The service pushed nothing, and no brief told a session to push. The release task told the user to fetch a commit
+    that was only in the workspace. A task "push the branch" could not start, because the release was `complete`.
+    **Decision (user, 2026-12-30):** `happiest-task integrate` pushes the target branch after each integration. The
+    check of a release passes only with the commit on the remote. The release task has the exact commands. Built: 06,
+    "Code".
+105. ~~**Can the session of the user push a branch `happiest/…`?** (06, "The third run"; question 100)~~
+    **Decision (user, 2026-12-30):** yes, a branch that exists, when the user asks. This changes question 100 for the
+    push only: the session still makes no commit and moves no branch. Built (the brief of the role `inbox`).
+106. ~~**Which SSH URLs of a git host go to the proxy?** (02, "Git"; 07 and 08, gap 1)~~
+    **Decision (user, 2026-12-30):** also the URLs with the SSH user of the host: `sshUser` in `gitHosts`. Built.
+107. ~~**How do commits of the user on `main` reach the agents?** (06, "Code")~~
+    **Decision (user, 2026-12-30):** before new work, `happiest-task worktree` fetches and puts the new commits of the
+    release branch into the target branch. The next task resolves a conflict, with its review. Built: 06, "Code".
+108. ~~**Does a release that waits for the user hold back the next one?** (06, "Releases and the roadmap"; question
+     71)~~
+    **Decision (user, 2026-12-30):** no. Only an `active` release counts for the rule of question 71. Risk: the next
+    release builds on work that the user did not accept yet. Built.
+109. ~~**Can the user approve the push of a release to `main` in the inbox session?** (ADR-0020; questions 37, 68, 72)~~
+    **Decision (user, 2026-12-30):** yes, one push of the checked commit for each approval. Agent default: a setting of
+    the project (`release_push`), off until the user turns it on in the terminal. Built: ADR-0020.

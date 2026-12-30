@@ -36,9 +36,10 @@ cluster, the second instance) and F3 (the dispatcher) are built, tested in the V
 test `funnel-hooks` and deployed to dc1, not tested there with a project yet; step F5 (the inbox: batches of
 answers, the tools `inbox` and `roadmap` for the role `inbox`) is built, tested in Go tests and deployed to dc1;
 step F6 (a worktree for each task, the integration by the verifier: `happiest-task`) is built and tested in Go
-tests and in the VM test `k3s`, not on dc1; questions 50 to 83 are decided (ADR-0018 is the model credential, after
-ADR-0011 and ADR-0017). Open questions: 46 and 47. Next (2026-12-20): step F9 (the single-host instance,
-plan 09), then step F10 (Hotblack, plan 08).
+tests and in the VM test `k3s`, not on dc1; the push of the integration, the fetch before new work and the push of an
+approved release (ADR-0020, questions 104 to 109) are built; questions 50 to 83 are decided (ADR-0018 is the model
+credential, after ADR-0011 and ADR-0017). Open questions: 46 and 47. Next (2026-12-20): step F9 (the single-host
+instance, plan 09), then step F10 (Hotblack, plan 08).
 - The configuration of the host is not in this repository, and it has its own rules. A deploy is an action of the
   user. Never connect to a host of the user.
 - This repository becomes public. Keep the documents, the code comments and the commit messages general: no names

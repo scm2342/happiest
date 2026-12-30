@@ -6,7 +6,7 @@
 //     Claude Code), POST /sessions/bind (the role of a session that registers: a ticket, or inbox; question 80),
 //     POST /sessions/registered, /sessions/gone, /sessions/sync (the registry of the proxy), POST /sessions/role
 //     (the role that a session had, also for a prefix of its ID; question 69), POST /sessions/project (whether a
-//     workspace is a project; question 80), POST /limit (a refusal of the proxy
+//     workspace is a project; question 80), POST /sessions/push (a push of an approved release; ADR-0020), POST /limit (a refusal of the proxy
 //     because of a limit of the model requests; step F3).
 //   - The local socket: the trusted local clients (the command in the terminal, the dispatcher). A client acts as
 //     the user (role human). Routes: POST /op, GET /wait?gen=N (returns when the state changed; step F3).
@@ -339,6 +339,22 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, map[string]bool{"project": ev.Workspace != "" && slices.Contains(projects, ev.Workspace)})
+		return
+	case "push":
+		// ADR-0020: happiest-proxy asks for a push outside its push prefix. The permission is used up.
+		var q funnel.PushRequest
+		if err := json.Unmarshal(body, &q); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		allowed, err := s.Svc.PushAllowed(q)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		s.Log.Info("sessions", "event", "push", "session", q.Session, "repo", q.Repo, "ref", q.Ref, "commit", q.Commit,
+			"allowed", allowed)
+		writeJSON(w, map[string]bool{"allowed": allowed})
 		return
 	case "registered":
 		s.Svc.NoteSession(funnel.SessionInfo{ID: ev.Session, Role: ev.Role, Project: ev.Project})

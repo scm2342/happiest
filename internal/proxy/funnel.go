@@ -162,6 +162,16 @@ func (f *Funnel) isProject(ctx context.Context, ws string) (bool, error) {
 	return out.Project, err
 }
 
+// PushAllowed asks the service if the user approved a push outside the push prefix (ADR-0020). The answer yes uses the
+// approval up.
+func (f *Funnel) PushAllowed(ctx context.Context, q funnel.PushRequest) (bool, error) {
+	var out struct {
+		Allowed bool `json:"allowed"`
+	}
+	err := f.ask(ctx, "/sessions/push", q, &out)
+	return out.Allowed, err
+}
+
 // ask sends a question to the session socket of the service and reads the JSON answer into out.
 func (f *Funnel) ask(ctx context.Context, path string, body, out any) error {
 	f.init()

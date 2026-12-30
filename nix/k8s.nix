@@ -107,7 +107,8 @@ let
       sessionImage ? self.packages.${system}.image-session,
       # The git hosts of the route /git/<name>/ of happiest-proxy (plan 02, "Git"; question 36). A user binds a saved
       # secret to HAPPIEST_GIT_TOKEN_<NAME> (a token, or "user:token"); a host without a token is not available to
-      # this user. `url` is the upstream (default https://<host>); `username` the HTTP Basic user for a token.
+      # this user. `url` is the upstream (default https://<host>); `username` the HTTP Basic user for a token;
+      # `sshUser` the user of the SSH URLs of the host when it is not git (Gitea: often "gitea").
       gitHosts ? [
         {
           name = "github";

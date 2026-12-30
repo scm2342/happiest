@@ -197,13 +197,17 @@ type Release struct {
 	Owner         string `json:"owner"`
 	// LastIntegration is the commit of the last integration onto the target branch, and LastIntegratedBy its
 	// session. CheckPassed is the commit on which an integration check passed.
-	LastIntegration  string    `json:"last_integration,omitempty"`
-	LastIntegratedBy string    `json:"last_integrated_by,omitempty"`
-	CheckPassed      string    `json:"check_passed,omitempty"`
-	ReleaseTask      string    `json:"release_task,omitempty"`
-	Templates        bool      `json:"templates_made,omitempty"`
-	Tag              string    `json:"tag,omitempty"`
-	Aliases          []string  `json:"aliases,omitempty"`
-	Created          time.Time `json:"created"`
-	Body             string    `json:"-"`
+	LastIntegration  string `json:"last_integration,omitempty"`
+	LastIntegratedBy string `json:"last_integrated_by,omitempty"`
+	CheckPassed      string `json:"check_passed,omitempty"`
+	// Remote is the repository that has the checked commit, as the verifier reported it (happiest-task push), or "none".
+	Remote string `json:"remote,omitempty"`
+	// Grant is the open permission for one push onto the release branch (publish.go).
+	Grant       *PushGrant `json:"push_grant,omitempty"`
+	ReleaseTask string     `json:"release_task,omitempty"`
+	Templates   bool       `json:"templates_made,omitempty"`
+	Tag         string     `json:"tag,omitempty"`
+	Aliases     []string   `json:"aliases,omitempty"`
+	Created     time.Time  `json:"created"`
+	Body        string     `json:"-"`
 }

@@ -54,10 +54,12 @@ type Assignment struct {
 	// of the task (for a review with the submitted commit) or of the check, the integration onto the target (for the
 	// verifier), and the removal of the worktree. Checks are the commands of the level (config checks) and of the
 	// task.
-	Setup     string   `json:"setup,omitempty"`
-	Integrate string   `json:"integrate,omitempty"`
-	Cleanup   string   `json:"cleanup,omitempty"`
-	Checks    []string `json:"checks,omitempty"`
+	Setup     string `json:"setup,omitempty"`
+	Integrate string `json:"integrate,omitempty"`
+	Cleanup   string `json:"cleanup,omitempty"`
+	// Push is the command for a check: it makes sure that the checked commit is on the remote, for the user.
+	Push   string   `json:"push,omitempty"`
+	Checks []string `json:"checks,omitempty"`
 	// Commit is the commit to check, for a verifier.
 	Commit string `json:"commit,omitempty"`
 	// Answers are the answered questions of the task, the newest last (a maximum of MaxAnswers): the session that
@@ -405,6 +407,7 @@ func (t *tx) commands(task *Task, a *Assignment) {
 		}
 		a.Setup = "happiest-task checkout --from " + shellQuote(from) + " " + shellQuote(a.Worktree) + " " +
 			shellQuote(commit)
+		a.Push = "happiest-task push " + shellQuote(a.Worktree) + " " + shellQuote(a.Target)
 		a.Cleanup = remove
 		a.Checks = append([]string{}, t.cfg().Checks["integration"]...)
 		return
@@ -724,7 +727,7 @@ func (s *Service) IntegrationFailed(c Caller, id, reason string) (*Assignment, e
 }
 
 // ReportCheck ends a task of the kind check with its result. A failed check makes a task of the kind finding.
-func (s *Service) ReportCheck(c Caller, id, commit string, passed bool, summary string) (*Assignment, error) {
+func (s *Service) ReportCheck(c Caller, id, commit string, passed bool, summary, remote string) (*Assignment, error) {
 	var out *Assignment
 	err := s.do(c, OpReportCheck, func(t *tx) error {
 		task, err := t.task(id)
@@ -743,6 +746,11 @@ func (s *Service) ReportCheck(c Caller, id, commit string, passed bool, summary 
 		if err := commitHash(commit); err != nil {
 			return err
 		}
+		if passed && strings.TrimSpace(remote) == "" {
+			// The user gets the release from the remote (question 104): a commit that is only in the workspace is no use.
+			return refused("report_check of a passed check needs remote: run the command push of the task, and give the " +
+				"value that it printed after \"remote\". If the push fails, call ask with the task as item and blocking true")
+		}
 		task.State, task.Lease = StateDone, nil
 		task.CheckPassed, task.CheckSummary = &passed, summary
 		task.Notes = append(task.Notes, fmt.Sprintf("%s %s: checked %s", t.now.Format("2006-01-02T15:04Z"), c.Session, commit))
@@ -756,10 +764,10 @@ func (s *Service) ReportCheck(c Caller, id, commit string, passed bool, summary 
 			switch {
 			case r.LastIntegration == "" && task.CheckCommit == "":
 				// The check of the head of the target branch (question 74): the reported commit is the release.
-				r.CheckPassed = commit
+				r.CheckPassed, r.Remote = commit, strings.TrimSpace(remote)
 			case r.LastIntegration != "" && sameCommit(commit, r.LastIntegration) &&
 				sameCommit(task.CheckCommit, r.LastIntegration):
-				r.CheckPassed = r.LastIntegration
+				r.CheckPassed, r.Remote = r.LastIntegration, strings.TrimSpace(remote)
 			}
 			if err := t.save(r); err != nil {
 				return err

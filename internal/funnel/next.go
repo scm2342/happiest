@@ -18,7 +18,8 @@ func (t *tx) countHeld(session string) int {
 }
 
 // releaseAllows says if next_item may give a task of its release: only tasks of an active release, and a task
-// without a release only while no release on its target branch is active or complete (question 71).
+// without a release only while no release on its target branch is active (question 71). A complete release waits only for
+// the user, and its commit does not change: it does not hold back other work (question 108).
 func (t *tx) releaseAllows(task *Task) bool {
 	if task.Release != "" {
 		r, ok := t.st.releases[task.Release]
@@ -26,7 +27,7 @@ func (t *tx) releaseAllows(task *Task) bool {
 	}
 	tgt := t.target(task)
 	for _, r := range t.st.releases {
-		if r.Target == tgt && (r.State == RelActive || r.State == RelComplete) {
+		if r.Target == tgt && r.State == RelActive {
 			return false
 		}
 	}

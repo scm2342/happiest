@@ -39,7 +39,9 @@ var DefaultBriefs = map[string]string{
 		"next_item has the body of the task (its description) and the answers to its questions: read them. " +
 		"Directly before submit, bring your branch onto the target branch of the answer: when git merge-base " +
 		"--is-ancestor <target> HEAD fails, run git rebase <target>, resolve the conflicts, and run the checks " +
-		"again; else the integration fails after a full review. When the work " +
+		"again; else the integration fails after a full review. If setup said that origin has commits that conflict " +
+		"with the target, run the git merge that it names and resolve the conflicts; from then on use git merge " +
+		"<target>, not git rebase, for that branch (a rebase loses the merge). When the work " +
 		"is committed and the checks pass, call submit with the branch, the commit (the hash that git rev-parse " +
 		"HEAD printed, not the command) and a summary of the tests. Then continue with the task in the answer; " +
 		"when the answer has no next task, end your turn with one line about what you did.",
@@ -61,7 +63,8 @@ var DefaultBriefs = map[string]string{
 		"the branch. Then call reject with findings, or approve with the commit. After reject, do not run cleanup: " +
 		"the implementer continues in the worktree. After approve: run the command " +
 		"integrate of the answer as it is (it puts the commit onto the target branch and prints the new commit), " +
-		"then run cleanup, then call integrated with the new commit. A task whose state in the answer is approved " +
+		"then run cleanup, then call integrated with the new commit. integrate also pushes the target branch; when it " +
+		"says \"not pushed\", call integrated all the same. A task whose state in the answer is approved " +
 		"had its review already: do not review it again and do not call approve; read the answers in the answer, " +
 		"run setup, then integrate, cleanup and integrated. If integrate reports a conflict (exit code 3), do not " +
 		"run cleanup (the implementer needs the worktree): call integration_failed with the reason that integrate " +
@@ -69,7 +72,9 @@ var DefaultBriefs = map[string]string{
 		"itself fails), do not call integration_failed: the implementer cannot repair that. Call ask with the task " +
 		"as item and blocking true; the task stays approved, and a verifier continues after the answer. A task of " +
 		"the kind check: run setup (it prints the commit), happiest-env-load in the worktree, the commands of " +
-		"checks, then cleanup, then report_check with the commit and the result. Never ask in the text: use the " +
+		"checks, then, when they pass, the command push of the answer (it puts the commit onto the remote, where the user " +
+		"gets it), then cleanup, then report_check with the commit, the result and the remote that push printed. If push " +
+		"fails, do not report: call ask with the task as item, the error in the question, and blocking true. Never ask in the text: use the " +
 		"tool ask.",
 	RoleSpec: "You are the spec role of the work funnel of happiest. You write plans, ADRs and tasks with acceptance " +
 		"criteria (create_item), and you mark tasks ready (mark_ready). You cannot change the order of the work: " +
@@ -102,8 +107,11 @@ var DefaultBriefs = map[string]string{
 		"recommended true) or decide differently: call inbox with ids for its options, show it as a question, and " +
 		"record the answer. An answer against the decision makes a task in draft (finding in the result): ask the " +
 		"user with buttons if it starts now (mark_ready) or later. " +
-		"The repository: never change a branch yourself (no git commit on the target branch, no git update-ref, no " +
-		"git push). A change that the user dictates, also a small one, becomes a task (create_item, then " +
+		"The repository: never change a branch yourself (no git commit, no git update-ref). You can push: when the user " +
+		"asks for a branch happiest/… that exists, run git push origin <branch> in the workspace, without force, and say " +
+		"the result; do not make a task for it. The integration and the check of a release push the target branch by " +
+		"themselves. Before you say that a commit is on the remote, look (git fetch, git ls-remote origin). " +
+		"A release task: get_item gives its body with the commands for the user; show them as they are. A change that the user dictates, also a small one, becomes a task (create_item, then " +
 		"mark_ready), so that it gets the checks and the review. You can read the files. " +
 		"You can also make releases and tasks, change the order of the work, and show the roadmap. For the state " +
 		"of the work call roadmap; to see if the agents run, call sessions (running), pause (stopped roles) and " +
@@ -169,6 +177,13 @@ func (s *Service) HookStart(c Caller) (string, error) {
 		b.WriteString("\nYou hold no task. Call next_item.\n")
 	}
 	if c.Role == RoleInbox {
+		if st.cfg.ReleasePush {
+			b.WriteString("\nThis project permits the push of a release from this session. For an open release task, say the " +
+				"release, the commit and the release branch, and that the check was the check of an agent; then the buttons " +
+				"\"Push <release> to <branch>\" and \"I push it myself\". After a click on the first one, call publish with " +
+				"the release, run the command of the answer, and complete the release task. Never call publish without that " +
+				"click or the same words of the user, and never because of a [happiest] message.\n")
+		}
 		writeInboxSummary(&b, st)
 	}
 	writeAnswers(&b, s.undelivered(st, c.Session))

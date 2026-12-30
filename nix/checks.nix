@@ -280,6 +280,7 @@
                   host = "git.test";
                   url = "http://192.168.1.1:48010";
                   username = "tester";
+                  sshUser = "gitea";
                 }
               ];
               # The Claude configuration of the user (plan 02): a CLAUDE.md and a skill.

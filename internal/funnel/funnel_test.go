@@ -906,7 +906,7 @@ func TestReleaseLifecycle(t *testing.T) {
 	if a == nil || a.Task.ID != check || a.Commit != "c0ffee0b" {
 		t.Fatalf("%+v", a)
 	}
-	_, err = e.s.ReportCheck(cv, check, "c0ffee0b", true, "check: 68 of 68 passed")
+	_, err = e.s.ReportCheck(cv, check, "c0ffee0b", true, "check: 68 of 68 passed", "none")
 	e.ok(err)
 	rel := e.release(r.ID)
 	if rel.State != RelComplete || rel.ReleaseTask == "" {
@@ -953,7 +953,7 @@ func TestReleaseCheckFailsAndNewIntegration(t *testing.T) {
 	cv := e.caller(RoleVerifier, "v2")
 	a, err := e.s.NextItem(cv)
 	e.ok(err)
-	_, err = e.s.ReportCheck(cv, a.Task.ID, "aaa1111", false, "vm-test edge failed")
+	_, err = e.s.ReportCheck(cv, a.Task.ID, "aaa1111", false, "vm-test edge failed", "none")
 	e.ok(err)
 	if e.release(r.ID).State != RelActive {
 		t.Fatal("complete after a failed check")
@@ -979,7 +979,7 @@ func TestReleaseCheckFailsAndNewIntegration(t *testing.T) {
 	cv2 := e.caller(RoleVerifier, "v4")
 	a, err = e.s.NextItem(cv2)
 	e.ok(err)
-	_, err = e.s.ReportCheck(cv2, a.Task.ID, "aaa1111", true, "old")
+	_, err = e.s.ReportCheck(cv2, a.Task.ID, "aaa1111", true, "old", "none")
 	e.ok(err)
 	if e.release(r.ID).State == RelComplete {
 		t.Fatal("a check of an old commit completed the release")
@@ -1108,7 +1108,7 @@ func TestReleaseWithoutIntegration(t *testing.T) {
 		if a == nil || a.Task.ID != checks[0].ID {
 			t.Fatalf("%+v", a)
 		}
-		_, err = e.s.ReportCheck(v, a.Task.ID, "0123456789ab", true, "check: all passed")
+		_, err = e.s.ReportCheck(v, a.Task.ID, "0123456789ab", true, "check: all passed", "none")
 		e.ok(err)
 		rel := e.release(r.ID)
 		if rel.State != RelComplete || rel.CheckPassed != "0123456789ab" {
@@ -1143,7 +1143,7 @@ func TestAfterTagTasksCountForTheNextRelease(t *testing.T) {
 	v := e.caller(RoleVerifier, "v1")
 	a, err := e.s.NextItem(v)
 	e.ok(err)
-	_, err = e.s.ReportCheck(v, a.Task.ID, "1111111", true, "ok")
+	_, err = e.s.ReportCheck(v, a.Task.ID, "1111111", true, "ok", "none")
 	e.ok(err)
 	e.ok(e.s.Complete(e.human, e.release(r1.ID).ReleaseTask, "v1"))
 	after := mustList(e, Filter{Type: TypeTask, Release: r2.ID})
@@ -1192,7 +1192,7 @@ func TestFindingsOfTheServiceStayInTheRelease(t *testing.T) {
 	if a == nil || a.Task.Kind != KindCheck {
 		t.Fatalf("%+v", a)
 	}
-	_, err = e.s.ReportCheck(cv, a.Task.ID, "aaa1111", false, "vm test failed")
+	_, err = e.s.ReportCheck(cv, a.Task.ID, "aaa1111", false, "vm test failed", "none")
 	e.ok(err)
 	findings := mustList(e, Filter{Type: TypeTask, Kind: KindFinding})
 	if len(findings) != 2 {

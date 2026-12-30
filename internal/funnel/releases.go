@@ -5,14 +5,14 @@ import (
 	"math"
 )
 
-// activate makes a release active: only one release for each target branch (question 71). The first activation
-// makes the template tasks "before the tag".
+// activate makes a release active: only one release for each target branch (question 71). A complete release that
+// waits for the user does not count (question 108). The first activation makes the template tasks "before the tag".
 func (t *tx) activate(r *Release) error {
 	if r.State != RelPlanned {
 		return refused("%s is %s, not planned", r.ID, r.State)
 	}
 	for _, o := range t.st.releases {
-		if o.ID != r.ID && o.Target == r.Target && (o.State == RelActive || o.State == RelComplete) {
+		if o.ID != r.ID && o.Target == r.Target && o.State == RelActive {
 			return refused("%s on %s is %s: only one active release for each target branch", o.ID, o.Target, o.State)
 		}
 	}
@@ -125,8 +125,7 @@ func (t *tx) evalReleases() error {
 					fmt.Sprintf("Put commit %s onto %s, make the tag and the signature, and push", releaseCommit(r),
 						r.ReleaseBranch),
 					"Run the own check before the push: the commit ID and the check result are reports of sessions"},
-				Body: fmt.Sprintf("# Release %s\n\nCommit: %s (target branch %s)\nRelease branch: %s\n",
-					r.Name, releaseCommit(r), r.Target, r.ReleaseBranch)}, StateReady)
+				Body: releaseText(r, t.cfg().Project)}, StateReady)
 			if err != nil {
 				return err
 			}
@@ -160,7 +159,7 @@ func (t *tx) evalReleases() error {
 					return err
 				}
 			}
-			r.ReleaseTask = ""
+			r.ReleaseTask, r.Grant = "", nil
 			if err := t.save(r); err != nil {
 				return err
 			}
@@ -203,7 +202,7 @@ func (t *tx) released(task *Task) error {
 	if r.State != RelComplete || r.ReleaseTask != task.ID {
 		return refused("%s is %s", r.ID, r.State)
 	}
-	r.State, r.Tag = RelReleased, task.Result
+	r.State, r.Tag, r.Grant = RelReleased, task.Result, nil
 	if err := t.save(r); err != nil {
 		return err
 	}

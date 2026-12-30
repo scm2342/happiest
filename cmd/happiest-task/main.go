@@ -4,6 +4,8 @@
 //	happiest-task worktree [--from REF] [--commit C] PATH BRANCH BASE   the worktree of a task (review: --commit)
 //	happiest-task checkout [--from REF] PATH COMMIT                      a detached worktree for a check
 //	happiest-task integrate [--from REF] [--method M] PATH TARGET COMMIT MESSAGE
+//	happiest-task push PATH TARGET                                       the commit of a check is on the remote
+//	happiest-task publish REPO COMMIT BRANCH                             an approved release onto its release branch
 //	happiest-task remove PATH                                            delete a worktree (the branch stays)
 //
 // Exit codes: 0 done, 1 an error, 2 a usage error, 3 a conflict at the integration (the target did not change).
@@ -26,6 +28,8 @@ const usage = `usage:
   happiest-task worktree [--from REF] [--commit C] PATH BRANCH BASE
   happiest-task checkout [--from REF] PATH COMMIT
   happiest-task integrate [--from REF] [--method rebase|merge] PATH TARGET COMMIT MESSAGE
+  happiest-task push PATH TARGET
+  happiest-task publish REPO COMMIT BRANCH
   happiest-task remove PATH`
 
 var errUsage = errors.New("usage")
@@ -100,7 +104,27 @@ func dispatch(ctx context.Context, args []string, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
+		// The line with the commit is the last one: the session gives it to the tool integrated.
+		fmt.Fprint(stdout, gittask.PushTarget(ctx, a[0], a[1]))
 		fmt.Fprintf(stdout, "integrated onto %s\ncommit %s\n", a[1], c)
+	case "push":
+		if len(a) != 2 {
+			return fmt.Errorf("%w: push needs PATH TARGET", errUsage)
+		}
+		c, remote, err := gittask.Push(ctx, a[0], a[1])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "commit %s\nremote %s\n", c, remote)
+	case "publish":
+		if len(a) != 3 {
+			return fmt.Errorf("%w: publish needs REPO COMMIT BRANCH", errUsage)
+		}
+		st, err := gittask.Publish(ctx, a[0], a[1], a[2])
+		if err != nil {
+			return err
+		}
+		fmt.Fprint(stdout, st)
 	case "remove":
 		if len(a) != 1 {
 			return fmt.Errorf("%w: remove needs PATH", errUsage)
