@@ -35,7 +35,7 @@ func (s *Service) ListItems(c Caller, f Filter) (Items, error) {
 				task := t.st.tasks[id]
 				if (f.State == "" || task.State == f.State) && (f.Release == "" || task.Release == f.Release) &&
 					(f.Role == "" || task.Role == f.Role) && (f.Kind == "" || task.Kind == f.Kind) {
-					out.Tasks = append(out.Tasks, *task)
+					out.Tasks = append(out.Tasks, t.withWaits(task))
 				}
 			}
 		}
@@ -76,6 +76,7 @@ type TaskRow struct {
 	Release   string   `json:"release,omitempty"`
 	Priority  int      `json:"priority,omitempty"`
 	DependsOn []string `json:"depends_on,omitempty"`
+	WaitsFor  []string `json:"waits_for,omitempty"`
 	// Session holds the task now. Findings and OpenQuestions are numbers; LastNote is the newest note (cut).
 	Session       string `json:"session,omitempty"`
 	Findings      int    `json:"findings,omitempty"`
@@ -120,7 +121,7 @@ func (it Items) Rows() ItemRows {
 	}
 	for _, t := range it.Tasks {
 		r := TaskRow{ID: t.ID, Title: t.Title, State: t.State, Role: t.Role, Kind: t.Kind, Release: t.Release,
-			Priority: t.Priority, DependsOn: t.DependsOn, Findings: len(t.Findings), OpenQuestions: open[t.ID]}
+			Priority: t.Priority, DependsOn: t.DependsOn, WaitsFor: t.WaitsFor, Findings: len(t.Findings), OpenQuestions: open[t.ID]}
 		if t.Lease != nil {
 			r.Session = t.Lease.Session
 		} else if t.ReviewLease != nil {
@@ -169,7 +170,7 @@ func (s *Service) GetItem(c Caller, id string) (any, error) {
 	var out any
 	err := s.do(c, OpGetItem, func(t *tx) error {
 		if v, ok := t.st.tasks[id]; ok {
-			out = *v
+			out = t.withWaits(v)
 		} else if v, ok := t.st.questions[id]; ok {
 			out = *v
 		} else if v, ok := t.st.releases[id]; ok {

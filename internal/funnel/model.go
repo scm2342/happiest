@@ -113,6 +113,11 @@ type Task struct {
 	// AfterTag marks a template task that the service made after the tag of a release. It does not count for the
 	// Definition of Done.
 	AfterTag bool `json:"after_tag,omitempty"`
+	// Last: the task waits for the other tasks of its release (openLast, question 113).
+	Last bool `json:"last,omitempty"`
+	// WaitsFor are the tasks that a ready or queued task waits for. It is only in answers (withWaits), not in the
+	// store.
+	WaitsFor []string `json:"waits_for,omitempty"`
 
 	Lease       *Lease `json:"lease,omitempty"`
 	ReviewLease *Lease `json:"review_lease,omitempty"`

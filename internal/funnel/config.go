@@ -27,11 +27,12 @@ type RoleConfig struct {
 }
 
 // Template is a task that the service makes for each release: When is "active" (before the tag) or "released"
-// (after the tag).
+// (after the tag). Last: the task waits for the other tasks of its release (question 113; only with "active").
 type Template struct {
 	Title      string   `json:"title"`
 	Role       string   `json:"role"`
 	When       string   `json:"when"`
+	Last       bool     `json:"last,omitempty"`
 	Acceptance []string `json:"acceptance,omitempty"`
 }
 
@@ -222,6 +223,9 @@ func (c Config) Validate() error {
 	for _, t := range c.ReleaseTemplates {
 		if t.When != "active" && t.When != "released" {
 			return fmt.Errorf("config: release template %q: when must be active or released", t.Title)
+		}
+		if t.Last && t.When != "active" {
+			return fmt.Errorf("config: release template %q: last is only possible with when active", t.Title)
 		}
 		if !isTaskRole(t.Role) {
 			return fmt.Errorf("config: release template %q: role %q", t.Title, t.Role)

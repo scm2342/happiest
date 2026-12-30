@@ -591,13 +591,67 @@ func commitHash(v string) error {
 
 var commitRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 
-// depsOpen gives the dependencies of a task that are not done.
+// depsOpen gives the tasks that a task waits for: its dependencies that are not done, and for a task with Last the
+// other open tasks of its release.
 func (t *tx) depsOpen(task *Task) []string {
 	var out []string
 	for _, d := range task.DependsOn {
 		if dep, ok := t.st.tasks[d]; ok && dep.State != StateDone && dep.State != StateCancelled {
 			out = append(out, d)
 		}
+	}
+	if task.Last {
+		for _, id := range t.openLast(task) {
+			if !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
+// openLast gives the open tasks of the release that a task with Last waits for. It does not wait for another task
+// with Last, a task of the user, the check, the release task, or a task that itself waits for it (a circle).
+func (t *tx) openLast(task *Task) []string {
+	if task.Release == "" {
+		return nil
+	}
+	var out []string
+	for _, id := range sortedKeys(t.st.tasks) {
+		o := t.st.tasks[id]
+		if id == task.ID || o.Release != task.Release || o.Last || o.Role == RoleHuman || o.Kind == KindCheck ||
+			o.Kind == KindRelease || o.State == StateDone || o.State == StateCancelled ||
+			t.dependsOn(o, task.ID, map[string]bool{}) {
+			continue
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
+// dependsOn says if a task depends on the task id, also through other tasks.
+func (t *tx) dependsOn(task *Task, id string, seen map[string]bool) bool {
+	for _, d := range task.DependsOn {
+		if d == id {
+			return true
+		}
+		if dep, ok := t.st.tasks[d]; ok && !seen[d] {
+			seen[d] = true
+			if t.dependsOn(dep, id, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// withWaits gives a copy of a task for an answer, with the tasks that it waits for when it is ready or queued. A
+// ready task that waits looks as if a session could take it; next_item does not give it.
+func (t *tx) withWaits(task *Task) Task {
+	out := *task
+	out.WaitsFor = nil
+	if task.State == StateReady || (task.State == StateDraft && task.Queued) {
+		out.WaitsFor = t.depsOpen(task)
 	}
 	return out
 }
@@ -1009,6 +1063,12 @@ func (t *tx) updateTask(task *Task, fields map[string]string) error {
 			task.Parent = v
 		case "depends_on":
 			task.DependsOn = listValue(v)
+		case "last":
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return fmt.Errorf("last: %w", err)
+			}
+			task.Last = b
 		case "acceptance":
 			task.Acceptance = lineList(v)
 		case "queued":

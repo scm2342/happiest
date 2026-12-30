@@ -78,8 +78,9 @@ var Tools = []Tool{
 		obj([]string{"task", "commit", "passed", "summary"}, map[string]any{"task": str, "commit": str,
 			"passed": boolean, "summary": str, "remote": str})},
 	{OpGetItem, "Read one item with its body: a task, a question or a release.", obj([]string{"id"}, map[string]any{"id": str})},
-	{OpListItems, "List items in short rows (a task: id, title, state, role, release, depends_on, the session that " +
-		"holds it, the numbers of findings and open questions, the last note). All filters are optional; use them. " +
+	{OpListItems, "List items in short rows (a task: id, title, state, role, release, depends_on, waits_for, the session " +
+		"that holds it, the numbers of findings and open questions, the last note). All filters are optional; use them. " +
+		"A ready task with waits_for is held: no session gets it before these tasks are done. " +
 		"get_item gives one full item. full true gives the full records of all items: the answer can be too large.",
 		obj(nil, map[string]any{"type": str, "state": str, "release": str, "role": str, "kind": str, "full": boolean})},
 	{OpCreateItem, "Make a task (state draft) or a release (state planned). type is task or release. A text about " +
@@ -92,7 +93,8 @@ var Tools = []Tool{
 	{OpUpdateItem, "Change fields of a task or a release. A change of the order of the work from the role spec is a " +
 		"proposal for the user. Each value is a string. A list (depends_on, adrs, checks) is a JSON list or has " +
 		"commas between the entries; acceptance is a JSON list or has one criterion on each line. queued=false " +
-		"holds back a task that mark_ready queued.", obj([]string{"id", "fields"}, map[string]any{"id": str, "fields": strMap})},
+		"holds back a task that mark_ready queued. To hold back a ready task, set depends_on: no session gets it before " +
+		"these tasks are done. last=true: the task waits for all other tasks of its release.", obj([]string{"id", "fields"}, map[string]any{"id": str, "fields": strMap})},
 	{OpMarkReady, "Move a task from draft to ready, if the Definition of Ready passes. Give the status of each linked " +
 		"ADR as you read it on the integration branch. A task whose dependencies are not done yet is queued " +
 		"(the answer says queued): the service makes it ready when they are done, without a second call.", obj([]string{"id"}, map[string]any{"id": str, "adrs": strMap})},
@@ -271,6 +273,9 @@ type Done struct {
 type Updated struct {
 	OK       bool   `json:"ok"`
 	Proposal string `json:"proposal,omitempty"`
+	// WaitsFor and Note: the changed task is ready or queued, and waits for these tasks.
+	WaitsFor []string `json:"waits_for,omitempty"`
+	Note     string   `json:"note,omitempty"`
 }
 
 // ErrUnknownTool is the error of a tool that does not exist.
@@ -353,7 +358,17 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		return nil, fmt.Errorf("create_item: type %q (task or release)", a.Type)
 	case OpUpdateItem:
 		proposal, err := s.UpdateItem(c, a.ID, a.Fields)
-		return Updated{OK: err == nil && proposal == "", Proposal: proposal}, err
+		out := Updated{OK: err == nil && proposal == "", Proposal: proposal}
+		if out.OK {
+			if v, err := s.GetItem(c, a.ID); err == nil {
+				if task, ok := v.(Task); ok && len(task.WaitsFor) > 0 {
+					out.WaitsFor = task.WaitsFor
+					out.Note = fmt.Sprintf("%s is held: no session gets it before %s are done. Nothing more is necessary.",
+						a.ID, strings.Join(task.WaitsFor, ", "))
+				}
+			}
+		}
+		return out, err
 	case OpMarkReady:
 		return s.Mark(c, a.ID, a.ADRs)
 	case OpAnswer:

@@ -870,3 +870,9 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     A VM test of a workspace did not start, because an input was built before the workspace came onto the list.
     **Decision (user, 2026-12-30):** `"*"` in `buildWorkspaces` for all workspaces of a user, and the builder deletes
     results without a signature at its start. Built: 09.
+113. ~~**How does the user see that a ready task waits, and when does a template task start?** (06, "Releases and the
+     roadmap"; question 75)~~
+    A ready task with an open dependency looked free: the inbox session said that an agent could take it. The slides
+    task of a release was ready, without a dependency, before the work of the release started.
+    **Decision (user, 2026-12-30):** the answers show `waits_for`, and a template can have `last`: its task waits for
+    the other tasks of the release. Built: 06.

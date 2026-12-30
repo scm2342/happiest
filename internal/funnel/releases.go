@@ -41,8 +41,8 @@ func (t *tx) templates(r *Release, when, release string, afterTag bool) error {
 		if err != nil {
 			return err
 		}
-		if afterTag {
-			task.AfterTag = true
+		if afterTag || tpl.Last {
+			task.AfterTag, task.Last = afterTag, tpl.Last
 			if err := t.save(task); err != nil {
 				return err
 			}
@@ -71,7 +71,11 @@ func (t *tx) doneProblems(r *Release) (problems []string, needCheck bool) {
 	for _, task := range t.counted(r) {
 		if task.State != StateDone && task.State != StateCancelled {
 			allDone = false
-			problems = append(problems, task.ID+" is "+task.State)
+			p := task.ID + " is " + task.State
+			if w := t.withWaits(task).WaitsFor; len(w) > 0 {
+				p += " and waits for " + strings.Join(w, ", ")
+			}
+			problems = append(problems, p)
 		}
 		if qs := t.openBlocking(task.ID); len(qs) > 0 {
 			problems = append(problems, task.ID+" has open blocking questions")

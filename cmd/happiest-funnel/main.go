@@ -724,7 +724,11 @@ func (p printer) items(items funnel.Items) error {
 		fmt.Fprintf(w, "%s\trelease\t%s\t%s\torder %d, target %s\n", r.ID, r.State, r.Name, r.Order, r.Target)
 	}
 	for _, t := range items.Tasks {
-		fmt.Fprintf(w, "%s\t%s/%s\t%s\t%s\t%s\n", t.ID, t.Kind, t.Role, t.State, t.Release, t.Title)
+		title := t.Title
+		if len(t.WaitsFor) > 0 {
+			title += " (waits for " + strings.Join(t.WaitsFor, ", ") + ")"
+		}
+		fmt.Fprintf(w, "%s\t%s/%s\t%s\t%s\t%s\n", t.ID, t.Kind, t.Role, t.State, t.Release, title)
 	}
 	for _, q := range items.Questions {
 		fmt.Fprintf(w, "%s\tquestion\t%s\t%s\t%s\n", q.ID, q.State, q.Item, q.Text)

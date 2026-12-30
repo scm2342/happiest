@@ -921,7 +921,8 @@ sessions, the session of the user). The faults that the sessions show, and the c
   the answer of `ask` says in `note` that the service made the question blocking.
 - **A task became ready before its dependency was done.** The Definition of Ready holds a task back (`queued`),
   but an answer to a blocking question, or a reject, made the task `ready` without this check. Now `next_item` does
-  not give a ready task whose dependency is not done.
+  not give a ready task whose dependency is not done. Since question 113, the answers show this: `waits_for` has the
+  tasks that a ready or queued task waits for (`get_item`, `list_items`, `update_item`, the roadmap).
 - **The guess of a question** must be one of its options (the text, or the number). Before, each answer with an
   option counted as an answer against such a guess. An empty option is refused.
 - **The commit of `submit`, `integrated` and `report_check`** must be a hash (7 to 64 characters of 0-9 and a-f).
@@ -1074,6 +1075,11 @@ change of `VERSION`, the status in the README, the new upgrade test after the ta
 release becomes active (before the tag) or released (after the tag). A task after the tag belongs to the next
 release on the same target branch, and counts for its Definition of Done (question 75). Without a next release, it
 goes to the backlog.
+
+A template with `"last": true` makes a task that waits for the other open tasks of its release (question 113), for
+example the slides or the README. It also waits for a task that comes into the release later. It does not wait for
+another task with `last`, a task of the role `human`, the check, or a task that depends on it. `update_item` can set
+`last` on each task. `last` is only possible with `when` `active`.
 
 **Work without a release.** `next_item` gives a task of the backlog only while no release is active on its target
 branch. Its commits go to the release branch with the next release. A project without releases uses one milestone

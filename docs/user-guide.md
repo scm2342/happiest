@@ -381,6 +381,17 @@ happiest-funnel complete T-0012 "passed on Pixel 8, release 0.38"
 
 A release is complete only when its tasks of the role `human` are done.
 
+**Tasks that each release needs**, for example the slides or the change log: the service makes them when a release
+starts. With `"last": true`, such a task waits until the other tasks of the release are done:
+
+```sh
+happiest-funnel config set release_templates \
+  '[{"title":"Update the slides","role":"implementer","when":"active","last":true,"acceptance":["The slides agree with the plans"]}]'
+```
+
+A task that waits can have the state `ready`. The field `waits_for` then names the tasks that it waits for; no agent
+gets it before.
+
 ### "I want to make a release"
 
 1. When all tasks of a release are done and the full check passed, the roadmap shows the release as `complete`, and
