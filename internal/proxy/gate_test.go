@@ -165,6 +165,37 @@ func TestGateLookupAllBuilds(t *testing.T) {
 	}
 }
 
+// "*" in the list stands for each workspace (question 112), not for a session outside a workspace.
+func TestGateAllWorkspaces(t *testing.T) {
+	g := &Gate{MaxParallel: 1, Machines: []BuildMachine{
+		{Host: "host", HostKey: "ssh-ed25519 AAAA", MaxJobs: 8, Features: []string{"kvm"}, AllBuilds: true},
+	}}
+	addr, _, _ := gateSetup(t, g)
+	g.Workspaces = []string{AllWorkspaces}
+	for ip, want := range map[string]string{
+		"10.42.0.11": "ssh-ng://happiest-gate-w1-m0 x86_64-linux - 1 1 kvm -",
+		"10.42.0.12": "ssh-ng://happiest-gate-w2-m0 x86_64-linux - 1 1 kvm -",
+		"10.42.0.13": "",
+		"10.42.0.14": "",
+	} {
+		out, _, _ := gateCall(t, addr, map[string]string{"op": "lookup", "ip": ip})
+		if b, _ := out["builders"].(string); b != want {
+			t.Errorf("%s: %v", ip, out)
+		}
+	}
+	// The list permits the build (the next refusal is the credential); the name must still be one of a workspace.
+	out, _, _ := gateCall(t, addr, map[string]string{"op": "build", "target": "w2-m0"})
+	if e, _ := out["error"].(string); !strings.Contains(e, "HAPPIEST_NIXBUILD_TOKEN") {
+		t.Errorf("a build of w2: %v", out)
+	}
+	for _, target := range []string{"*-m0", "-m0"} {
+		out, _, _ := gateCall(t, addr, map[string]string{"op": "build", "target": target})
+		if e, _ := out["error"].(string); !strings.Contains(e, "buildWorkspaces") {
+			t.Errorf("the target %q: %v", target, out)
+		}
+	}
+}
+
 // A build: the gate checks the list again, takes the credential (the token of the user first, else the key of the
 // admin) and copies the bytes in both directions.
 func TestGateBuild(t *testing.T) {

@@ -232,6 +232,41 @@ let
         check(rc != 0 and "kvm" in out, "a derivation that needs kvm fails there, as without the gate")
         stop("a0")
 
+    with subtest("a result of the builder without a signature does not stay in the way"):
+        # All workspaces of a user share one store. A result that the builder made itself (a workspace that is not on
+        # the list, or before it came onto the list) has no signature: the machine refuses it as an input, and Nix does
+        # not build it again. The builder drops such results at its start, but not one that a GC root keeps (direnv).
+        pod = start_held("a2", "/workspaces/p1")["metadata"]["name"]
+        left = drv("left", script="echo left > $out")
+        rc, out = build_expr(pod, left)
+        left_path = store_path(out)
+        rc2, out = build_expr(pod, "let a = " + left + "; in " + drv("left-user", script="read l < ''${a}; echo $l > $out"))
+        left_user = store_path(out)
+        rc3, out = build_expr(pod, drv("rooted", script="echo rooted > $out"))
+        rooted = store_path(out)
+        check(rc == rc2 == rc3 == 0 and not on_remote(left_path), "the builder made three results itself")
+        builder = "kubectl -n ${ns} exec deploy/happiest-nix-${user} -c nix --"
+        machine.succeed(f"{builder} nix-store --realise {rooted} --add-root /nix/var/nix/gcroots/test-rooted")
+        stop("a2")
+        pod = start_held("a3", "/workspaces/w1")["metadata"]["name"]
+        dep = "let a = " + left + "; in " + drv("needs-left", script="read l < ''${a}; echo $l-used > $out")
+        rc, out = build_expr(pod, dep)
+        check(rc != 0 and "lacks a signature" in out, f"the machine refuses the result without a signature: {out.strip()[-200:]}")
+        stop("a3")
+        machine.succeed("kubectl -n ${ns} rollout restart deploy/happiest-nix-${user}")
+        machine.wait_until_succeeds("kubectl -n ${ns} rollout status deploy/happiest-nix-${user} --timeout=10s", timeout=400)
+        print(nix_log()[-3000:])
+        def in_store(path):
+            return machine.execute(f"{builder} test -e {path}")[0] == 0
+        kept = [in_store(p) for p in (left_path, left_user, rooted)]
+        check(kept == [False, False, True],
+              f"the start of the builder drops the results without a signature, not the one with a GC root: {kept}")
+        pod = start_held("a4", "/workspaces/w1")["metadata"]["name"]
+        rc, out = build_expr(pod, dep)
+        check(rc == 0 and on_remote(store_path(out)) and on_remote(left_path),
+              f"then the machine builds the input too: {out.strip()[-200:]}")
+        stop("a4")
+
   '';
 in
 pkgs.testers.runNixOSTest {

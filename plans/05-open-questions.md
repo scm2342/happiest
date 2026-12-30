@@ -865,3 +865,8 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     After a release, no session started, because no release was active, and nothing told the user.
     **Decision (user, 2026-12-30):** the inbox session offers it with a button. A project can set `release_auto`: the
     service then activates it. Off by default. Risk: the agents build on releases that the user did not see yet. Built.
+112. ~~**What occurs with results of the builder that the build machine refuses?** (09, "One store, more than one
+     workspace"; questions 44 and 92)~~
+    A VM test of a workspace did not start, because an input was built before the workspace came onto the list.
+    **Decision (user, 2026-12-30):** `"*"` in `buildWorkspaces` for all workspaces of a user, and the builder deletes
+    results without a signature at its start. Built: 09.

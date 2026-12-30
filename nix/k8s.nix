@@ -95,8 +95,8 @@ let
       # makes from this configuration (the git hosts, the push rule, where a build runs). Put here what only the
       # operator knows, for example what the build machine is and which command of a project it replaces.
       sessionNotes ? "",
-      # user -> the workspaces whose builds go to the machines (question 44); "*" for all other users (also the users of
-      # the provisioner). Empty by default: no source code leaves the cluster.
+      # user -> the workspaces whose builds go to the machines (question 44); the user "*": all other users (also the
+      # users of the provisioner); the workspace "*": all workspaces of the user (question 112). Empty by default: no source code leaves the cluster.
       buildWorkspaces ? { },
       # The limits of the gate for each user (07, gap 4: the sessions of a user share them): maxParallel,
       # maxConnections, queueTimeout.
@@ -481,6 +481,10 @@ let
                           "--gate"
                           gateAddr
                         ]
+                        # A machine that takes all builds refuses a result that the builder made itself (plan 09).
+                        ++ lib.optional (
+                          gateOn && userBuildWorkspaces != [ ] && lib.any (m: m.allBuilds or false) buildMachines
+                        ) "--drop-unsigned"
                         ++ [
                           "--"
                           "/bin/nix-daemon"

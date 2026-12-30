@@ -528,8 +528,9 @@ Credentials (question 49):
 
 Manifest options (all off by default): `buildMachines` (the machines: `host`, `hostKey`, `port`, `user`,
 `tokenUser`, `maxJobs`, `features`; `kvm` is necessary), `buildWorkspaces` (user to a list of workspace names, `"*"`
-for all other users, also the users of the provisioner; empty by default), `buildLimits` (`maxParallel`, default 2;
-`maxConnections`, default 4 × `maxParallel`; `queueTimeout`, default `30m`).
+for all other users, also the users of the provisioner; the workspace name `"*"` for all workspaces of the user,
+question 112; empty by default), `buildLimits` (`maxParallel`, default 2; `maxConnections`, default 4 ×
+`maxParallel`; `queueTimeout`, default `30m`).
 
 A machine with `allBuilds` (question 92; 09; built 2026-12-20, the VM test `build-gate-all`): its entry has no
 mandatory feature, and the daemon of the builder cannot build for a workspace on the list. Thus each build of the

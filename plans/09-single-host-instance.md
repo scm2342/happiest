@@ -95,6 +95,23 @@ Checked in the VM test `build-gate-all` (2026-12-20; the machine has a user with
   accepts it because of its own signature. Thus the host must sign its builds and trust its key; nixda does this.
 - A workspace that is not on the list builds in the builder, as before.
 
+- The store of the user has a result that the builder made itself, without a signature: the machine refuses it as an
+  input. After a restart of the builder, the machine builds it.
+
+### One store, more than one workspace
+
+All workspaces of a user share one store. A workspace that is not on the list fills it with results of the builder,
+and these have no signature. The same is true for the time before a workspace came onto the list. A build of a
+workspace on the list then fails with "lacks a signature by a trusted key", and Nix does not build the input again,
+because the store has it (seen 2026-12-30). Question 112:
+
+- `buildWorkspaces.<user> = [ "*" ]` puts all workspaces of the user on the list. This is the correct value for an
+  instance where all builds go to the host. A session outside a workspace still builds in the builder.
+- With a machine with `allBuilds` and a list that is not empty, the builder deletes these results at its start, before
+  it takes connections (`happiest-nix serve --drop-unsigned`). It keeps a path that a GC root needs: the image, and the
+  environments of direnv. A result that such a root keeps can still stop a build.
+- Not done: a signature key in the builder. A build there has no sandbox, thus the host must not trust it.
+
 Not checked: `nix develop` and `direnv` in a session when the builder builds nothing; a real flake.
 
 ### Risk: code of an agent builds on the host

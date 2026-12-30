@@ -71,7 +71,7 @@ func (a *About) builds(e *Entry) string {
 	if e != nil {
 		ws = e.Project
 	}
-	if ws == "" || !slices.Contains(a.Gate.Workspaces, ws) {
+	if !a.Gate.Listed(ws) {
 		return local + " This instance has a build machine, but this workspace is not on its list (buildWorkspaces); " +
 			"the operator can add it."
 	}

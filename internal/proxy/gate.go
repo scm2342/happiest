@@ -113,7 +113,8 @@ type BuildCredential struct {
 
 // Gate is the build gate of one user (one happiest-proxy).
 type Gate struct {
-	Machines   []BuildMachine
+	Machines []BuildMachine
+	// Workspaces is the list buildWorkspaces of the user; AllWorkspaces in it stands for each workspace.
 	Workspaces []string
 	// MaxParallel is the limit of parallel builds of the user on one machine (07, gap 4: the sessions of the user
 	// share it): the maxJobs of the entries.
@@ -185,6 +186,14 @@ func (g *Gate) NoLocal() bool {
 	return slices.ContainsFunc(g.Machines, func(m BuildMachine) bool { return m.AllBuilds })
 }
 
+// AllWorkspaces is the entry of the list buildWorkspaces for all workspaces of the user (question 112).
+const AllWorkspaces = "*"
+
+// Listed says that the builds of a workspace go to the machines. A session outside a workspace ("") is never listed.
+func (g *Gate) Listed(workspace string) bool {
+	return workspace != "" && (slices.Contains(g.Workspaces, workspace) || slices.Contains(g.Workspaces, AllWorkspaces))
+}
+
 // parseTarget splits "<workspace>-m<index>" (the host name of an entry without the prefix).
 func (g *Gate) parseTarget(target string) (string, int, bool) {
 	k := strings.LastIndex(target, "-m")
@@ -254,7 +263,7 @@ func (g *Gate) handle(ctx context.Context, c net.Conn) {
 			g.Log.Warn("gate: lookup", "ip", req.IP, "err", err)
 		}
 		rep := gateReply{Workspace: ws}
-		if ws != "" && slices.Contains(g.Workspaces, ws) {
+		if g.Listed(ws) {
 			rep.Builders = g.Entry(ws)
 			rep.NoLocal = g.NoLocal()
 		}
@@ -294,7 +303,7 @@ func (g *Gate) build(ctx context.Context, c net.Conn, in *bufio.Reader, enc *jso
 	if !ok {
 		ws = target
 	}
-	if !ok || !workspaceName.MatchString(ws) || !slices.Contains(g.Workspaces, ws) {
+	if !ok || !workspaceName.MatchString(ws) || !g.Listed(ws) {
 		g.Log.Warn("gate: refused", "workspace", ws, "reason", "not on the list")
 		g.Metrics.Inc("happiest_builds_total", "machine", "", "result", "refused_workspace", "credential", "")
 		_ = enc.Encode(gateReply{Error: fmt.Sprintf("the workspace %q is not on the list buildWorkspaces of the user "+

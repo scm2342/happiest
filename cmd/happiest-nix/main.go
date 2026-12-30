@@ -8,6 +8,9 @@
 // serve --gate host:7006: for a connection of a session in a workspace on the list buildWorkspaces, the build gate in
 // happiest-proxy gives the option builders (plan 02, "Build gate"). The builder image calls `happiest-nix ssh` as
 // `ssh` (a wrapper in the PATH of the builder only).
+//
+// serve --drop-unsigned: at the start, delete the results that this builder made itself; a build machine that takes all
+// builds refuses them as inputs (plan 09).
 package main
 
 import (
@@ -20,6 +23,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/scm2342/happiest/internal/nixfwd"
 )
@@ -52,6 +56,7 @@ func main() {
 		fs := flag.NewFlagSet("serve", flag.ExitOnError)
 		listen := fs.String("listen", ":7004", "TCP address")
 		gate := fs.String("gate", "", "the address of the build gate (happiest-proxy, port 7006); empty: off")
+		dropUnsigned := fs.Bool("drop-unsigned", false, "before the first connection, delete the results of this store that have no signature")
 		_ = fs.Parse(os.Args[2:])
 		if fs.NArg() == 0 {
 			usage()
@@ -69,6 +74,18 @@ func main() {
 					log.Info("build gate: builders for the connection", "ip", ip, "builders", b, "noLocal", noLocal)
 				}
 				return nixfwd.BuilderArgs(b, noLocal)
+			}
+		}
+		if *dropUnsigned {
+			dctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			start := time.Now()
+			dropped, kept, err := nixfwd.DropUnsigned(dctx, nixfwd.RunNix)
+			cancel()
+			if err != nil {
+				// The builder works without it; the build machine can refuse an input then.
+				log.Warn("results without a signature: not deleted", "err", err)
+			} else {
+				log.Info("results without a signature", "deleted", dropped, "kept for a GC root", kept, "time", time.Since(start).Round(time.Millisecond))
 			}
 		}
 		var l net.Listener
@@ -101,7 +118,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: happiest-nix serve [--listen :7004] -- command…\n"+
+	fmt.Fprintln(os.Stderr, "usage: happiest-nix serve [--listen :7004] [--gate host:port] [--drop-unsigned] -- command…\n"+
 		"       happiest-nix connect [--socket path] --to host:port\n"+
 		"       happiest-nix ssh [ssh options] happiest-gate-<workspace> [command…]")
 	os.Exit(2)
