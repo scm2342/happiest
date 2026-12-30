@@ -3,6 +3,7 @@ package funnel
 import (
 	"fmt"
 	"math"
+	"strings"
 )
 
 // activate makes a release active: only one release for each target branch (question 71). A complete release that
@@ -165,7 +166,115 @@ func (t *tx) evalReleases() error {
 			}
 		}
 	}
+	return t.autoActivate()
+}
+
+// NextRelease is a planned release that waits for its activation.
+type NextRelease struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// nextOn gives the first planned release of a target branch, by the order of the releases, that has an open task. Nil
+// when a release on the target is active. An empty release is not work: it is not next.
+func nextOn(st *store, target string) *Release {
+	var next *Release
+	for _, id := range sortedKeys(st.releases) {
+		r := st.releases[id]
+		if r.Target != target {
+			continue
+		}
+		if r.State == RelActive {
+			return nil
+		}
+		if r.State != RelPlanned || (next != nil && next.Order <= r.Order) {
+			continue
+		}
+		for _, task := range st.tasks {
+			if task.Release == r.ID && task.State != StateDone && task.State != StateCancelled {
+				next = r
+				break
+			}
+		}
+	}
+	return next
+}
+
+// nextRelease gives the release that the user can activate next, over all target branches, or nil.
+func nextRelease(st *store) *NextRelease {
+	var out *Release
+	for _, id := range sortedKeys(st.releases) {
+		if r := nextOn(st, st.releases[id].Target); r != nil && (out == nil || r.Order < out.Order) {
+			out = r
+		}
+	}
+	if out == nil {
+		return nil
+	}
+	return &NextRelease{ID: out.ID, Name: out.Name}
+}
+
+// autoActivate activates the next release of a target branch after a complete one, when the project wants it
+// (release_auto, question 111). The user starts the first release. A release whose tasks are all plain drafts is still
+// in planning: it waits, and no later release goes before it.
+func (t *tx) autoActivate() error {
+	if !t.cfg().ReleaseAuto {
+		return nil
+	}
+	for _, id := range sortedKeys(t.st.releases) {
+		done := t.st.releases[id]
+		if done.State != RelComplete && done.State != RelReleased {
+			continue
+		}
+		next := nextOn(t.st, done.Target)
+		if next == nil {
+			continue
+		}
+		for _, task := range t.st.tasks {
+			if task.Release == next.ID && !task.AfterTag && (task.Queued || (task.State != StateDraft &&
+				task.State != StateDone && task.State != StateCancelled)) {
+				if err := t.activate(next); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
 	return nil
+}
+
+// cancelRelease ends a planned or active release that has no open task (question 110). The check that the service made
+// for it goes away too.
+func (t *tx) cancelRelease(r *Release, reason string) error {
+	if r.State != RelPlanned && r.State != RelActive {
+		return refused("%s is %s: only a planned or active release can be cancelled", r.ID, r.State)
+	}
+	var open []string
+	var checks []*Task
+	for _, id := range sortedKeys(t.st.tasks) {
+		task := t.st.tasks[id]
+		switch {
+		case task.Release != r.ID || task.State == StateDone || task.State == StateCancelled:
+		case task.Kind == KindCheck && task.State == StateReady:
+			checks = append(checks, task)
+		default:
+			open = append(open, id)
+		}
+	}
+	if len(open) > 0 {
+		return refused("%s has open tasks (%s): cancel them, or move them with update_item (release)", r.ID,
+			strings.Join(open, ", "))
+	}
+	for _, task := range checks {
+		if err := t.cancel(task, "the release is cancelled"); err != nil {
+			return err
+		}
+	}
+	r.State, r.CancelReason = RelCancelled, reason
+	if err := t.save(r); err != nil {
+		return err
+	}
+	return t.withdraw(r.ID)
 }
 
 func (t *tx) hasOpenCheck(r *Release) bool {

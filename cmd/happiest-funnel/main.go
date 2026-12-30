@@ -102,7 +102,7 @@ const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket 
   answer ID TEXT [ID TEXT]…            answer questions: TEXT #N is option N, # is the recommendation (* in the
                                        inbox); accept or reject (#1 or #2) for a proposal
   complete ID RESULT                   complete a task of the role human (a release task: RESULT is the tag)
-  cancel ID REASON                     cancel a task in draft, ready or blocked
+  cancel ID REASON                     cancel a task in draft, ready or blocked, or a release without open tasks
   roadmap                              the releases in order, then the backlog
   ticket ROLE                          a ticket for a session of the role spec, implementer or verifier (5 minutes,
                                        once): HAPPIEST_FUNNEL_TICKET of the session gives the role`
@@ -512,7 +512,11 @@ func run(args []string, out io.Writer) error {
 		var err error
 		switch cmd {
 		case "complete":
-			err = be.call(funnel.OpComplete, funnel.Args{ID: rest[0], Result: rest[1]}, nil)
+			var done funnel.Completed
+			err = be.call(funnel.OpComplete, funnel.Args{ID: rest[0], Result: rest[1]}, &done)
+			if n := done.NextRelease; err == nil && n != nil {
+				defer fmt.Fprintf(out, "next: happiest-funnel update %s state=active (%s)\n", n.ID, n.Name)
+			}
 		case "cancel":
 			err = be.call(funnel.OpCancel, funnel.Args{ID: rest[0], Reason: rest[1]}, nil)
 		}

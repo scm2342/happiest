@@ -115,6 +115,9 @@ const (
 	// msgIdleAsk is the part of msgIdle for a blocking question.
 	msgIdleAsk = " Then show the blocking question %s (the tool inbox with ids) and end your message with its " +
 		"options as an options block (<options>, one <option> line for each choice, </options>)."
+	// msgIdleNext is the part of msgIdle for a release that waits for its activation, when no question is open.
+	msgIdleNext = " Then ask if the next release starts, and end your message with the options block: " +
+		"<option>Activate %s</option> and <option>Later</option>. Activate it (update_item, state active) only after the click."
 	msgDone = "[happiest] Done in the work funnel: %s. Tell the user in one line for each task."
 )
 
@@ -451,6 +454,9 @@ func idleText(a funnel.Activity) string {
 	if len(parts) > 0 {
 		out += " Waiting: " + strings.Join(parts, "; ") + "."
 	}
+	if n := a.NextRelease; n != nil {
+		out += fmt.Sprintf(" No release is active: the next one is %s (%s).", n.ID, n.Name)
+	}
 	return out
 }
 
@@ -550,6 +556,8 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 		ask := ""
 		if len(v.Activity.Blocking) > 0 {
 			ask = fmt.Sprintf(msgIdleAsk, v.Activity.Blocking[0])
+		} else if n := v.Activity.NextRelease; n != nil {
+			ask = fmt.Sprintf(msgIdleNext, n.ID)
 		}
 		if to == "" {
 			return errors.Join(errs...) // the message waits for an idle session

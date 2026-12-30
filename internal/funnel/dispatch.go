@@ -205,6 +205,8 @@ type Activity struct {
 	Human       []string `json:"human,omitempty"`
 	Draft       int      `json:"draft,omitempty"`
 	PausedRoles []string `json:"paused_roles,omitempty"`
+	// NextRelease is the planned release that the user can activate now.
+	NextRelease *NextRelease `json:"next_release,omitempty"`
 }
 
 // Busy says if work runs or can start.
@@ -431,6 +433,7 @@ func (s *Service) DispatchView(c Caller) (DispatchView, error) {
 			v.Activity.PausedRoles = append(v.Activity.PausedRoles, task.Role)
 		}
 	}
+	v.Activity.NextRelease = nextRelease(st)
 	for _, id := range sortedKeys(st.questions) {
 		q := st.questions[id]
 		if q.State == QOpen && q.Blocking && !q.Notified {

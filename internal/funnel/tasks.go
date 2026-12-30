@@ -117,8 +117,10 @@ func (t *tx) newTask(spec TaskSpec, state string) (*Task, error) {
 		return nil, fmt.Errorf("role %q cannot have a task", spec.Role)
 	}
 	if spec.Release != "" {
-		if _, ok := t.st.releases[spec.Release]; !ok {
+		if r, ok := t.st.releases[spec.Release]; !ok {
 			return nil, fmt.Errorf("no release %s", spec.Release)
+		} else if r.State == RelCancelled {
+			return nil, refused("%s is cancelled", r.ID)
 		}
 	}
 	if spec.Parent != "" {
@@ -193,7 +195,7 @@ func (s *Service) CreateRelease(c Caller, spec ReleaseSpec) (Release, error) {
 		}
 		order := 0
 		for _, r := range t.st.releases {
-			if r.Name == spec.Name {
+			if r.Name == spec.Name && r.State != RelCancelled {
 				return fmt.Errorf("release %s exists already (%s)", spec.Name, r.ID)
 			}
 			if r.Order > order {
@@ -790,7 +792,22 @@ func (s *Service) ReportCheck(c Caller, id, commit string, passed bool, summary,
 
 // Complete ends a task of the role human with a result. For the release task, the release is then released.
 func (s *Service) Complete(c Caller, id, result string) error {
-	return s.do(c, OpComplete, func(t *tx) error {
+	_, err := s.CompleteTask(c, id, result)
+	return err
+}
+
+// Completed is the answer of complete.
+type Completed struct {
+	OK bool `json:"ok"`
+	// NextRelease is the release that waits for its activation, after a release task.
+	NextRelease *NextRelease `json:"next_release,omitempty"`
+	Note        string       `json:"note,omitempty"`
+}
+
+// CompleteTask is the tool complete. After a release task the answer names the release that comes next.
+func (s *Service) CompleteTask(c Caller, id, result string) (Completed, error) {
+	out := Completed{}
+	err := s.do(c, OpComplete, func(t *tx) error {
 		task, err := t.task(id)
 		if err != nil {
 			return err
@@ -809,21 +826,36 @@ func (s *Service) Complete(c Caller, id, result string) error {
 			return err
 		}
 		if task.Kind == KindRelease {
-			return t.released(task)
+			if err := t.released(task); err != nil {
+				return err
+			}
+			if !t.cfg().ReleaseAuto {
+				if out.NextRelease = nextRelease(t.st); out.NextRelease != nil {
+					out.Note = "No release is active now, and the agents take no task of " + out.NextRelease.ID +
+						" before it is active. Ask the user, with the button \"Activate " + out.NextRelease.ID +
+						"\"; after the click call update_item with state active."
+				}
+			}
 		}
 		return nil
 	})
+	out.OK = err == nil
+	return out, err
 }
 
-// Cancel ends a task in draft, ready or blocked. The open questions of the task are withdrawn.
+// Cancel ends a task in draft, ready or blocked, or a release without open tasks (releases.go). The open questions of
+// the item are withdrawn.
 func (s *Service) Cancel(c Caller, id, reason string) error {
 	return s.do(c, OpCancel, func(t *tx) error {
+		if strings.TrimSpace(reason) == "" {
+			return refused("cancel needs a reason")
+		}
+		if r, ok := t.st.releases[id]; ok {
+			return t.cancelRelease(r, reason)
+		}
 		task, err := t.task(id)
 		if err != nil {
 			return err
-		}
-		if strings.TrimSpace(reason) == "" {
-			return refused("cancel needs a reason")
 		}
 		return t.cancel(task, reason)
 	})
@@ -839,9 +871,14 @@ func (t *tx) cancel(task *Task, reason string) error {
 	if err := t.save(task); err != nil {
 		return err
 	}
+	return t.withdraw(task.ID)
+}
+
+// withdraw ends the open questions of an item.
+func (t *tx) withdraw(item string) error {
 	for _, id := range sortedKeys(t.st.questions) {
 		q := t.st.questions[id]
-		if q.Item == task.ID && q.State == QOpen {
+		if q.Item == item && q.State == QOpen {
 			q.State = QWithdrawn
 			if err := t.save(q); err != nil {
 				return err
@@ -879,8 +916,8 @@ func (s *Service) UpdateItem(c Caller, id string, fields map[string]string) (str
 			return t.updateTask(task, fields)
 		}
 		if r, ok := t.st.releases[id]; ok {
-			if r.State == RelReleased {
-				return refused("%s is released", id)
+			if r.State == RelReleased || r.State == RelCancelled {
+				return refused("%s is %s", id, r.State)
 			}
 			order := false
 			for k := range fields {
@@ -951,8 +988,10 @@ func (t *tx) updateTask(task *Task, fields map[string]string) error {
 			}
 			task.Role = v
 		case "release":
-			if _, ok := t.st.releases[v]; v != "" && !ok {
+			if r, ok := t.st.releases[v]; v != "" && !ok {
 				return fmt.Errorf("no release %s", v)
+			} else if ok && r.State == RelCancelled {
+				return refused("%s is cancelled", v)
 			}
 			task.Release = v
 		case "priority":

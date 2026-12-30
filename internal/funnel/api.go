@@ -104,9 +104,11 @@ var Tools = []Tool{
 		"(finding). Record only what the user said.", obj(nil, map[string]any{"answers": map[string]any{"type": "array", "items": obj([]string{"id"},
 		map[string]any{"id": str, "option": integer, "recommended": boolean, "text": str})}, "id": str, "option": integer,
 		"recommended": boolean, "text": str})},
-	{OpComplete, "Complete a task of the role human with the result that the user gives (a release task: the tag).",
+	{OpComplete, "Complete a task of the role human with the result that the user gives (a release task: the tag, " +
+		"or the pushed commit). After a release task, next_release is the release to activate next.",
 		obj([]string{"id", "result"}, map[string]any{"id": str, "result": str})},
-	{OpCancel, "Cancel a task in draft, ready or blocked, with the reason of the user.",
+	{OpCancel, "Cancel a task in draft, ready or blocked, or a planned or active release without open tasks (the roadmap " +
+		"then does not show it), with the reason of the user.",
 		obj([]string{"id", "reason"}, map[string]any{"id": str, "reason": str})},
 	{OpInbox, "Show what the user must look at: the open questions (blocking first, with the options and the " +
 		"recommendation), the proposals, the amendments, the tasks of the user, the answers against a guess, and " +
@@ -363,7 +365,7 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		results, err := s.AnswerBatch(c, answers)
 		return Answered{results}, err
 	case OpComplete:
-		return Done{true}, s.Complete(c, a.ID, a.Result)
+		return s.CompleteTask(c, a.ID, a.Result)
 	case OpCancel:
 		return Done{true}, s.Cancel(c, a.ID, a.Reason)
 	case OpPublish:

@@ -319,6 +319,9 @@ func (s *Service) Roadmap(c Caller) ([]ReleaseView, error) {
 	err := s.do(c, OpRoadmap, func(t *tx) error {
 		views := map[string]*ReleaseView{"": {Release: Release{Name: "backlog", Order: math.MaxInt}, Tasks: map[string]int{}}}
 		for _, r := range t.st.releases {
+			if r.State == RelCancelled { // list_items and get_item still show it
+				continue
+			}
 			v := &ReleaseView{Release: *r, Tasks: map[string]int{}, ReleaseTaskID: r.ReleaseTask}
 			if r.State == RelActive || r.State == RelComplete {
 				v.DoneProblems, _ = t.doneProblems(r)

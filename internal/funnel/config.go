@@ -61,7 +61,10 @@ type Config struct {
 	PublishDir           string     `json:"publish_dir,omitempty"`
 	// ReleasePush permits the push of a complete release onto its release branch from the session of the user, after
 	// the approval of the user (the tool publish; ADR-0020). Only the user can change it, in the terminal.
-	ReleasePush bool      `json:"release_push"`
+	ReleasePush bool `json:"release_push"`
+	// ReleaseAuto: when the active release of a target branch is complete, the service activates the next planned one
+	// (question 111). Off: the user activates it.
+	ReleaseAuto bool      `json:"release_auto"`
 	Leases      Durations `json:"leases"`
 	// Push says how the dispatcher tells the user about an event (plan 06, "What happiest tells the user"): the
 	// event to its mode. A missing event has its default (PushEvents).

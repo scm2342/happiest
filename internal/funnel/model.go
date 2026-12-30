@@ -72,6 +72,8 @@ const (
 	RelActive   = "active"
 	RelComplete = "complete"
 	RelReleased = "released"
+	// RelCancelled: the user does not want the release (question 110).
+	RelCancelled = "cancelled"
 )
 
 // Lease is the claim of one session on a task. LastSeen and the time a session went away live only in the memory of
@@ -203,11 +205,12 @@ type Release struct {
 	// Remote is the repository that has the checked commit, as the verifier reported it (happiest-task push), or "none".
 	Remote string `json:"remote,omitempty"`
 	// Grant is the open permission for one push onto the release branch (publish.go).
-	Grant       *PushGrant `json:"push_grant,omitempty"`
-	ReleaseTask string     `json:"release_task,omitempty"`
-	Templates   bool       `json:"templates_made,omitempty"`
-	Tag         string     `json:"tag,omitempty"`
-	Aliases     []string   `json:"aliases,omitempty"`
-	Created     time.Time  `json:"created"`
-	Body        string     `json:"-"`
+	Grant        *PushGrant `json:"push_grant,omitempty"`
+	ReleaseTask  string     `json:"release_task,omitempty"`
+	Templates    bool       `json:"templates_made,omitempty"`
+	CancelReason string     `json:"cancel_reason,omitempty"`
+	Tag          string     `json:"tag,omitempty"`
+	Aliases      []string   `json:"aliases,omitempty"`
+	Created      time.Time  `json:"created"`
+	Body         string     `json:"-"`
 }

@@ -858,3 +858,10 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
 109. ~~**Can the user approve the push of a release to `main` in the inbox session?** (ADR-0020; questions 37, 68, 72)~~
     **Decision (user, 2026-12-30):** yes, one push of the checked commit for each approval. Agent default: a setting of
     the project (`release_push`), off until the user turns it on in the terminal. Built: ADR-0020.
+110. ~~**How does the user remove a release?** (06, "Releases and the roadmap")~~
+    The user moved the tasks of six releases into one. The five empty releases could not be removed.
+    **Decision (user, 2026-12-30):** `cancel` also ends a release. Agent default: only without open tasks. Built.
+111. ~~**Who activates the next release?** (06, "Releases and the roadmap"; questions 71 and 108)~~
+    After a release, no session started, because no release was active, and nothing told the user.
+    **Decision (user, 2026-12-30):** the inbox session offers it with a button. A project can set `release_auto`: the
+    service then activates it. Off by default. Risk: the agents build on releases that the user did not see yet. Built.

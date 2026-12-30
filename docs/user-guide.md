@@ -362,6 +362,8 @@ question waits in the inbox. If your answer is different, the verifier is told, 
 - **One task first:** `happiest-funnel update T-0007 priority=10` (higher is earlier), or tell your `inbox` session
   "do T-0007 first".
 - **A task into a later release:** `happiest-funnel update T-0007 release=R-0002`.
+- **A release is not wanted any more:** `happiest-funnel cancel R-0004 "<reason>"`, or tell your `inbox` session.
+  Move or cancel its open tasks first. The roadmap then does not show it.
 - **A task is not wanted any more:** `happiest-funnel cancel T-0007 "<reason>"`. This works for a task that is in
   draft, ready, or parked on a question; not for a task that an agent works on.
 - **A new idea in between:** tell your `inbox` session; it makes a task in draft. It goes into the queue only when it
@@ -391,6 +393,11 @@ A release is complete only when its tasks of the role `human` are done.
 
 You can leave the release task open for as long as you want. Activate the next release, and the agents work on it in the
 meantime. It builds on the release that waits for you.
+
+When a release is done and none is active, your `inbox` session offers the next one with a button. To let the releases
+follow each other without you: `happiest-funnel config set release_auto true`. As soon as a release is complete, the
+next planned one starts, if you marked a task of it ready. The agents then build on releases that you did not
+look at yet.
 
 You can also push `main` yourself at any time: the next task of an agent starts with your new commits.
 

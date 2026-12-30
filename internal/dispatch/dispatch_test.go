@@ -1078,3 +1078,11 @@ func TestAFinishedSessionStopsAfterItsTurn(t *testing.T) {
 		t.Fatal("not stopped after the grace time")
 	}
 }
+
+// Question 111: the message "no work runs" offers the next release.
+func TestIdleTextNamesTheNextRelease(t *testing.T) {
+	got := idleText(funnel.Activity{Open: 1, NextRelease: &funnel.NextRelease{ID: "R-0002", Name: "two"}})
+	if !strings.Contains(got, "No release is active: the next one is R-0002 (two).") {
+		t.Fatal(got)
+	}
+}

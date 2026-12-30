@@ -1027,6 +1027,15 @@ The states of a release:
 | active | `next_item` gives its ready tasks. Only one release for each target branch is active (question 71); a `complete` release does not count (question 108) | The user, or a session with the role `inbox` (a `spec` session proposes it) |
 | complete | The Definition of Done passes | The service |
 | released | The user completed the release task | The user |
+| cancelled | Not wanted (question 110). The roadmap does not show it; `list_items` does | The user, or a session with the role `inbox` |
+
+- **Cancel** (question 110). `cancel` ends a `planned` or `active` release without open tasks. The service refuses it
+  with the list of the open tasks. A `ready` check of the release is cancelled with it.
+- **The next release** (question 111). It is the first `planned` release on a target branch without an active one that
+  has an open task; an empty release is not next. The answer of `complete` for a release task and the message "no work
+  runs" name it, and the inbox session shows the button "Activate". With the setting `release_auto` the service
+  activates it when a release on the same target is `complete` or `released`. The user starts the first release. A next
+  release whose tasks are all in `draft` and not queued is still in planning: it waits, and no later one goes before it.
 
 **Definition of Done** of a release (the service checks it, question 67):
 
