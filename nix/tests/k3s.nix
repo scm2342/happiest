@@ -280,7 +280,6 @@ let
   };
   daemon = "kubectl -n ${ns} exec deploy/happier-daemon-${user} -c daemon --";
   # With stdin (to write files into the pod).
-  daemonIn = "kubectl -n ${ns} exec -i deploy/happier-daemon-${user} -c daemon --";
   # Environments (plan 02): a workspace with a .envrc that builds a tool through the Nix builder of the user (no
   # network: a derivation without nixpkgs), and one with a .envrc that fails.
   envrc = pkgs.writeText "envrc" ''
@@ -961,9 +960,15 @@ pkgs.testers.runNixOSTest {
         out = machine.succeed("${daemon} ls /nix-user/nix/var/happiest/seeded").strip()
         check(out.endswith("-closure-info"), f"the builder wrote the marker of the session image: {out}")
         machine.succeed("${daemon} mkdir -p /workspaces/env1/sub /workspaces/env2")
-        machine.succeed("${daemonIn} sh -c 'cat > /workspaces/env1/.envrc' < ${envrc}")
-        machine.succeed("${daemonIn} sh -c 'cat > /workspaces/env1/tool.nix' < ${toolNix}")
-        machine.succeed("${daemonIn} sh -c 'cat > /workspaces/env2/.envrc' < ${badEnvrc}")
+        # Not through the input of `kubectl exec -i`: it sometimes loses the data, and the file is then empty (seen
+        # 2026-12-31: an empty .envrc, thus a session without its environment).
+        def put_file(src, dest):
+            data = machine.succeed(f"base64 -w0 {src}").strip()
+            machine.succeed("${daemon} sh -c " + shlex.quote(f"echo {data} | base64 -d > {dest} && test -s {dest}"))
+
+        put_file("${envrc}", "/workspaces/env1/.envrc")
+        put_file("${toolNix}", "/workspaces/env1/tool.nix")
+        put_file("${badEnvrc}", "/workspaces/env2/.envrc")
 
         def env_state(pod):
             for _ in range(600):
@@ -1037,8 +1042,8 @@ pkgs.testers.runNixOSTest {
     with subtest("worktrees"):
         g = "git -c user.name=t -c user.email=t@t"
         machine.succeed("${daemon} mkdir -p /workspaces/wt")
-        machine.succeed("${daemonIn} sh -c 'cat > /workspaces/wt/.envrc' < ${wtEnvrc}")
-        machine.succeed("${daemonIn} sh -c 'cat > /workspaces/wt/tool.nix' < ${toolNix}")
+        put_file("${wtEnvrc}", "/workspaces/wt/.envrc")
+        put_file("${toolNix}", "/workspaces/wt/tool.nix")
         machine.succeed("${daemon} sh -c " + shlex.quote(
             f"cd /workspaces/wt && git init -q -b main && printf '.direnv/\\n.cache/\\n' > .gitignore"
             f" && git add . && {g} commit -qm init"))
