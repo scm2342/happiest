@@ -289,6 +289,14 @@ Step F2 (04) built these parts. The values below are the defaults of the agent.
   the answer of the registration).
 - **The briefs.** Each role has a short default brief in the code. A project replaces it with the file
   `config/briefs/<role>.md` in its state repository.
+- **A session says what it does** (question 117). The hook SessionStart adds a rule after the brief (`SayRule`), also
+  after a brief of the project: two or three sentences about the task directly after `next_item`, one or two before
+  each new step, the reason of a failed check, and the result at the end. The first prompt of the dispatcher says it
+  too. A session of the user gets a shorter rule (`SayRuleInbox`). A session without a role gets no rule.
+- **The title says the type of the session** (question 117). A new session of a worker role gets the title
+  `<role>: starting`, then the dispatcher sets `<role> <task ID>: <title of the task>`. The proxy refuses
+  `change_title` for a worker role, also when it is on the list `mcpRoleTools`: the session replaced the title of the
+  dispatcher. For the role `inbox` the proxy puts `inbox: ` before the title that the session gives itself.
 - **The tools of Happier for a role.** The proxy option `--mcp-role-tool` (manifest `mcpRoleTools`, default
   `change_title`) is the list of the tools of Happier for a session with a role. With the default list, a session
   with a role cannot start or control another session. The table of all tools of Happier (02, "MCP"; question 69;
@@ -981,7 +989,7 @@ sessions, the session of the user). The faults that the sessions show, and the c
   session holds its place in `max_sessions` until the stop.
 - **Titles and the archive.** The list of the app had about 100 sessions with titles such as "Verifier: funnel
   task".
-  - While a session of a worker role holds a task, the dispatcher sets its title: the task, the role, the title
+  - While a session of a worker role holds a task, the dispatcher sets its title: the role, the task, the title
     of the task (`happier session set-title`).
   - The dispatcher archives a session of a worker role (`happier session archive`) when its backend ended before
     the time of `archive_sessions` (default `10m`; `off`: never), and no task that is not done can come back to

@@ -44,7 +44,7 @@ var DefaultBriefs = map[string]string{
 		"<target>, not git rebase, for that branch (a rebase loses the merge). When the work " +
 		"is committed and the checks pass, call submit with the branch, the commit (the hash that git rev-parse " +
 		"HEAD printed, not the command) and a summary of the tests. Then continue with the task in the answer; " +
-		"when the answer has no next task, end your turn with one line about what you did.",
+		"when the answer has no next task, end your turn with a short summary of what you did.",
 	RoleVerifier: "You are a verifier of the work funnel of happiest. Call next_item to take a task. For a task in " +
 		"review: run the command setup of the answer as it is (it checks that the branch is at the submitted " +
 		"commit), change into the worktree, and run happiest-env-load there as a Bash command of its own, with a " +
@@ -151,6 +151,25 @@ const OptionsRule = "Choices are buttons: when a message asks the user to choose
 	"Do not repeat the labels as a numbered list, and never ask the user to type a number. The user can always " +
 	"type an answer instead of a click."
 
+// SayRule tells a session of a worker role to describe its work. Without it a session made only tool calls, and the
+// user could not see in the app what it did. It is not a part of the briefs: a project that replaces a brief keeps it.
+const SayRule = "Say what you do: the user follows your session on a phone and reads your text, not the tool calls. " +
+	"Directly after next_item, before the next tool call, write two or three sentences: the ID of the task, what it " +
+	"changes for the user of the project, and how you start. Then write one or two sentences before each new step " +
+	"(for example: read the code, make the change, run the checks, repair a failure, review a criterion, integrate): " +
+	"what you do now and why, and what the step before showed. Not before each tool call: a step can have many. When a " +
+	"check fails, say what failed and what you do about it. Before a long wait, say what runs. After submit, approve, " +
+	"reject or another end of a task, say the result in at most five lines: what changed, what you tested, and what is " +
+	"open. Use plain words, no logs and no code. This text is information only: do not wait for an answer to it, and a " +
+	"question still goes through the tool ask. Give heartbeat a note with one sentence about the present step that the " +
+	"user understands without your session (it goes into the progress report). Do not change the title of the " +
+	"session: happiest sets it to your role and your task."
+
+// SayRuleInbox is the rule for a session of the user, which already answers in text.
+const SayRuleInbox = "Before work that needs more than one or two tool calls, say in one line what you do; when it is " +
+	"done, say the result. When the session has no title yet, call the tool change_title of Happier with a title that " +
+	"starts with \"inbox: \" and then says the subject in a few words."
+
 // HookStart is the hook SessionStart: the brief of the role, the tasks that the session holds, and the answers that
 // arrived. A session without a role of the funnel gets "".
 func (s *Service) HookStart(c Caller) (string, error) {
@@ -171,6 +190,11 @@ func (s *Service) HookStart(c Caller) (string, error) {
 	delete(s.idleAt, c.Session)
 	var b strings.Builder
 	b.WriteString(brief(st.dir, c.Role))
+	if c.Role == RoleInbox {
+		b.WriteString("\n\n" + SayRuleInbox)
+	} else {
+		b.WriteString("\n\n" + SayRule)
+	}
 	fmt.Fprintf(&b, "\n\nProject: %s. Your role: %s. Your session: %s.\n", c.Project, c.Role, c.Session)
 	if held := heldBy(st, c.Session); len(held) > 0 {
 		b.WriteString("\nYou hold these tasks:\n")

@@ -66,7 +66,7 @@ type SessionView struct {
 	LimitWait bool `json:"limit_wait,omitempty"`
 	// LimitReached: happiest-proxy refused a model request of this session (the limit of each session).
 	LimitReached bool `json:"limit_reached,omitempty"`
-	// Title is the title that the session has in Happier while it holds a task: the task, the role, the title of
+	// Title is the title that the session has in Happier while it holds a task: the role, the task, the title of
 	// the task. "": the dispatcher does not set a title.
 	Title string `json:"title,omitempty"`
 }
@@ -81,7 +81,11 @@ type ArchiveSession struct {
 // ArchiveBatch is the maximum of sessions in DispatchView.Archive.
 const ArchiveBatch = 5
 
-// sessionTitle is the title of a session in Happier: its tasks, its role, and the title of the first task.
+// StartTitle is the title of a new session of a worker role, until it has a task. Each title of a session of the
+// work funnel starts with the role.
+func StartTitle(role string) string { return role + ": starting" }
+
+// sessionTitle is the title of a session in Happier: its role, its tasks, and the title of the first task.
 func sessionTitle(role string, tasks []*Task) string {
 	if len(tasks) == 0 {
 		return role + ": no task"
@@ -93,7 +97,7 @@ func sessionTitle(role string, tasks []*Task) string {
 	if len(ids) > 3 {
 		ids = append(ids[:3], "…")
 	}
-	return cut(strings.Join(ids, " ")+" "+role+": "+tasks[0].Title, 70)
+	return cut(role+" "+strings.Join(ids, " ")+": "+tasks[0].Title, 70)
 }
 
 // tasksOf gives the tasks that a session worked on, in the order of their IDs.

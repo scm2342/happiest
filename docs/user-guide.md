@@ -504,7 +504,11 @@ a changelog, a status list in the README. In one day of use, 17 of 19 conflicts 
 
 happiest cleans the list by itself.
 
-- A session of an agent has the title of its task, for example `T-0012 implementer: add the loader`.
+- Each title starts with the type of the session: `implementer T-0012: add the loader`, `verifier T-0012: …`,
+  `spec T-0013: …`, `inbox: …`. A new session of an agent has the title `implementer: starting` until it has a task.
+  An agent cannot change its title. You can rename each session in the app.
+- In the session, the agent says in short sentences what it works on: the task at the start, each new step, a failed
+  check, and the result. Sessions that started before this change do not do that.
 - Ten minutes after a session of an agent ended, happiest archives it, when no task can come back to it. An
   implementer session stays while its task is in review, because a reject goes back to it.
 - An archived session is not deleted: the app shows it in its archive, and your `inbox` session can still read

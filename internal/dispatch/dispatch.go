@@ -39,6 +39,7 @@ type CreateOptions struct {
 	Backend        string // the ID of the backend entry (without acpBackend:)
 	Path           string
 	Tag            string
+	Title          string // the title in the app ("": Happier makes one from the prompt)
 	Env            map[string]string
 	PermissionMode string
 	Prompt         string
@@ -94,7 +95,8 @@ const (
 // The messages to the sessions.
 const (
 	msgStart = "You are a session of the work funnel of happiest with the role %s. Call the tool next_item of the " +
-		"MCP server funnel and follow its answer and your brief."
+		"MCP server funnel and follow its answer and your brief. Say in short sentences what you work on, so that the " +
+		"user can follow."
 	msgReady     = "A task of the work funnel is ready for your role. Call the tool next_item."
 	msgAgain     = "Your task %s of the work funnel is ready again. Call the tool next_item."
 	msgLimitOver = "The usage limit of the model provider is over. Continue with your task %s of the work funnel: " +
@@ -993,7 +995,7 @@ func (d *Dispatcher) role(ctx context.Context, v funnel.DispatchView, role strin
 			break
 		}
 		o := CreateOptions{Backend: rc.BackendIDFor(role), Path: strings.TrimSuffix(d.Workspaces, "/") + "/" + v.Project,
-			Tag: "funnel-" + v.Project + "-" + role, Env: map[string]string{TicketEnv: tk},
+			Tag: "funnel-" + v.Project + "-" + role, Title: funnel.StartTitle(role), Env: map[string]string{TicketEnv: tk},
 			PermissionMode: rc.PermissionModeFor(), Prompt: fmt.Sprintf(msgStart, role)}
 		id, err := d.Happier.Create(ctx, o)
 		if err != nil {

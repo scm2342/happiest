@@ -35,6 +35,13 @@ const (
 	classRefused = "refused"
 )
 
+// titleTool changes the title of the own session. A title of a session of the role inbox starts with inboxTitle, so
+// that the list of the app shows the type of each session of the work funnel (question 117).
+const (
+	titleTool  = "change_title"
+	inboxTitle = "inbox: "
+)
+
 type toolSpec struct {
 	class string
 	// notOwn: the tool must not have the own session as its target (an agent answers the permission requests of
@@ -156,6 +163,13 @@ func (r *Registry) checkCall(ctx context.Context, e *Entry, allowed map[string]b
 		return false, spec.why
 	case allowed != nil && !allowed[name]:
 		return false, "it is not on the list of the tools of this session; the user can permit it in the happiest configuration"
+	}
+	if name == titleTool && e != nil && e.Role == funnel.RoleInbox {
+		title, _ := args["title"].(string)
+		if title = strings.TrimSpace(title); title != "" && !strings.HasPrefix(strings.ToLower(title), "inbox:") {
+			args["title"] = inboxTitle + title
+			return true, ""
+		}
 	}
 	switch spec.class {
 	case classRead:

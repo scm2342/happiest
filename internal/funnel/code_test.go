@@ -1,6 +1,8 @@
 package funnel
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -121,6 +123,38 @@ func TestShellQuote(t *testing.T) {
 		"happiest/T-1": "happiest/T-1", "$(x)": "'$(x)'"} {
 		if got := shellQuote(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A session says what it works on, also with a brief of the project (question 117).
+func TestSessionsSayWhatTheyDo(t *testing.T) {
+	e := setup(t)
+	for _, own := range []bool{false, true} {
+		for _, role := range append(slices.Clone(WorkerRoles), RoleInbox) {
+			st, err := e.s.open(e.caller(role, "x").Project)
+			e.ok(err)
+			if own {
+				dir := filepath.Join(st.dir, "config", "briefs")
+				e.ok(os.MkdirAll(dir, 0o755))
+				e.ok(os.WriteFile(filepath.Join(dir, role+".md"), []byte("An own brief."), 0o644))
+			}
+			out, err := e.s.HookStart(e.caller(role, "say-"+role))
+			e.ok(err)
+			if own != strings.Contains(out, "An own brief.") {
+				t.Errorf("%s: own brief %v: %s", role, own, out)
+			}
+			want := SayRule
+			if role == RoleInbox {
+				want = SayRuleInbox
+			}
+			if strings.Count(out, want) != 1 {
+				t.Errorf("%s (own brief %v): the rule is not there one time", role, own)
+			}
+			// The text about the sandbox needs room too: aboutLimit of internal/proxy/about.go.
+			if len(out) > MaxContext-3000 {
+				t.Errorf("%s: %d characters", role, len(out))
+			}
 		}
 	}
 }

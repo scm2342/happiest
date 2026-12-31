@@ -377,8 +377,8 @@ func TestRoleMCPTools(t *testing.T) {
 	if out := call(role, "kr", "session_list"); !strings.Contains(out, "not permitted") {
 		t.Fatalf("a session with a role called session_list: %s", out)
 	}
-	if out := call(role, "kr", "change_title"); strings.Contains(out, "not permitted") {
-		t.Fatalf("a session with a role cannot change its title: %s", out)
+	if out := call(role, "kr", "change_title"); !strings.Contains(out, "not permitted") {
+		t.Fatalf("a session of an agent replaced the title of the dispatcher: %s", out)
 	}
 }
 

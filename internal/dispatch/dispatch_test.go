@@ -226,7 +226,7 @@ func TestReadyTaskStartsASession(t *testing.T) {
 	want(t, e.tick(), "create happiest/implementer new1")
 	o := e.h.creates[0]
 	if o.Path != "/workspaces/p" || o.Env[TicketEnv] == "" || o.PermissionMode != "yolo" ||
-		o.Tag != "funnel-p-implementer" || !strings.Contains(o.Prompt, "next_item") {
+		o.Tag != "funnel-p-implementer" || o.Title != "implementer: starting" || !strings.Contains(o.Prompt, "next_item") {
 		t.Fatalf("create options: %+v", o)
 	}
 	// The started session did not register yet: no second session.
@@ -972,7 +972,7 @@ func TestSessionsGetATitleAndAreArchived(t *testing.T) {
 	e.tick()
 	e.claim(a)
 	e.tick()
-	if got := e.h.titles["A"]; got != t1+" implementer: add the loader" {
+	if got := e.h.titles["A"]; got != "implementer "+t1+": add the loader" {
 		t.Fatalf("the title of A: %q", got)
 	}
 	// The task is in review, and the sessions ended: the implementer stays (a reject comes back to it), the
@@ -1005,7 +1005,7 @@ func TestSessionsGetATitleAndAreArchived(t *testing.T) {
 	if got := strings.Join(e.h.archived, " "); got != "W A V" {
 		t.Fatalf("archived %q", got)
 	}
-	if got := e.h.titles["V"]; got != t1+" verifier: add the loader" {
+	if got := e.h.titles["V"]; got != "verifier "+t1+": add the loader" {
 		t.Fatalf("the title of V: %q", got)
 	}
 	// off: nothing is archived. A failure is tried ArchiveFails times.

@@ -350,8 +350,10 @@ pkgs.testers.runNixOSTest {
     # set-title` and `happier session archive`.
     with subtest("the dispatcher gives the sessions titles and archives the ended sessions"):
         hl = flog("happier.log")
-        check(re.search(r"^session set-title \S+ T-\d+ (implementer|verifier): ", hl, re.M) is not None,
+        check(re.search(r"^session set-title \S+ (implementer|verifier) T-\d+: ", hl, re.M) is not None,
               "a session with a task got a title")
+        check(re.search(r"^session create .* --title implementer: starting ", hl, re.M) is not None,
+              "a new session has a title with its role")
         ok("${happiest}/bin/happiest-funnel --socket /tmp/fn/local.sock --project p config set archive_sessions 1s")
         wait_log("dispatch2.log", r"dispatch: archived")
         time.sleep(5)

@@ -892,3 +892,8 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     sign that the work continues.
     **Decision (user, 2026-12-31):** a ready task can go back to draft, `answer` has `park`, and the answers have a note
     in the two other cases. Built: 06.
+117. ~~**How does the user see what a session of an agent works on?** (06, "The service in the cluster")~~
+    A session of an implementer made 12 tool calls and wrote no text. Its title was "Funnel implementer: next task".
+    **Decision (user, 2026-12-31):** the sessions of all roles describe their work. Agent default: at each new step, not
+    at each tool call, because the text uses tokens. Each title starts with the type of the session, and an agent cannot
+    change its title. Built: 06.

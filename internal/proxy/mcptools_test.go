@@ -345,8 +345,28 @@ func TestMCPListsLimitTheTable(t *testing.T) {
 	if text := r.call("session_list", `{}`); text == "" {
 		t.Error("a session with a role: a tool outside the role list permitted")
 	}
-	if text := r.call("change_title", `{"title":"x"}`); text != "" {
-		t.Errorf("a session with a role: change_title refused: %s", text)
+	if text := r.call("change_title", `{"title":"x"}`); text == "" {
+		t.Error("a session of an agent: change_title permitted; the dispatcher sets its title")
+	}
+}
+
+// The title of each session of the work funnel says its type (question 117): the proxy puts "inbox: " before the
+// title that a session of the user gives itself. A session without a role keeps its title.
+func TestTitleSaysTheType(t *testing.T) {
+	for _, c := range []struct{ role, title, want string }{
+		{"inbox", "Release plan", `"title":"inbox: Release plan"`},
+		{"inbox", "Inbox: release plan", `"title":"Inbox: release plan"`},
+		{"", "Release plan", `"title":"Release plan"`},
+	} {
+		e := newMCPEnv(t, nil, c.role)
+		if text := e.call("change_title", `{"title":"`+c.title+`"}`); text != "" {
+			t.Fatalf("%q: refused: %s", c.role, text)
+		}
+		e.mu.Lock()
+		if got := e.bodies[len(e.bodies)-1]; !strings.Contains(got, c.want) {
+			t.Errorf("%q %q: %s", c.role, c.title, got)
+		}
+		e.mu.Unlock()
 	}
 }
 

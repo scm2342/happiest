@@ -55,6 +55,9 @@ func (c CLI) Create(ctx context.Context, o CreateOptions) (string, error) {
 	if o.Tag != "" {
 		args = append(args, "--tag", o.Tag)
 	}
+	if o.Title != "" {
+		args = append(args, "--title", o.Title)
+	}
 	keys := make([]string, 0, len(o.Env))
 	for k := range o.Env {
 		keys = append(keys, k)

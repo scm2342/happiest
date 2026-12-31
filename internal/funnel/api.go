@@ -44,7 +44,8 @@ var Tools = []Tool{
 		"(verifier), the checks to run, and the answers to the questions of the task; null when no task is ready. " +
 		"Call heartbeat with the task ID after setup.",
 		obj(nil, map[string]any{})},
-	{OpHeartbeat, "Keep the lease of a task alive and leave a progress note. The first heartbeat of a claimed task " +
+	{OpHeartbeat, "Keep the lease of a task alive and leave a progress note: one sentence about the present step, for the " +
+		"progress report of the user. The first heartbeat of a claimed task " +
 		"starts the work. The answer has the answers to your questions that arrived.",
 		obj([]string{"task"}, map[string]any{"task": str, "note": str})},
 	{OpAsk, "Record a question. Never ask in the text of a turn: use this tool. The user reads it on a phone, " +
