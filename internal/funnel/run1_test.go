@@ -281,7 +281,7 @@ func TestSetPush(t *testing.T) {
 	v, err := e.s.Dispatch(in, OpSetPush, json.RawMessage(`{}`))
 	e.ok(err)
 	def := map[string]string{PushIdle: PushBoth, PushQuestions: PushSession, PushBlocking: PushNotify, PushTaskDone: PushOff,
-		PushRelease: PushSession, PushBudget: PushNotify}
+		PushRelease: PushSession, PushBudget: PushBoth}
 	if p := v.(Pushes).Push; len(p) != len(def) {
 		t.Fatalf("the defaults: %v", p)
 	} else {

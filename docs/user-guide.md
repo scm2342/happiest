@@ -460,8 +460,10 @@ happiest-funnel budget 5h off
 
 Or tell your `inbox` session: "stop the agents at 80 percent of the 5-hour window".
 
-- At the budget the agents stop as with `pause --now`, and you get one notification. Your own `inbox` session
-  continues to work.
+- At the budget the agents stop as with `pause --now`. You get one notification, and your `inbox` session tells you why
+  they stopped, when they continue, and later that they work again. Your `inbox` session itself continues to work.
+- In the app, a session that happiest stopped in the middle of its work ends with "Provider reported an error". This
+  text comes from Happier. Ask your `inbox` session "why did the agent stop?" to see if it was the budget or a pause.
 - The budget is a setting of each project. Give the less important project a lower percent: it stops first.
 - The usage is known after the first answer of the model since the last start of happiest.
 - With an API key instead of a subscription there is no such usage, and the budget does nothing.
@@ -545,7 +547,7 @@ happiest tells you by itself, you do not have to ask "status?":
 | `blocking` | `notify` | A new question that blocks a task |
 | `task_done` | `off` | A task is done |
 | `release_started` | `session` | Auto mode started the next release |
-| `budget` | `notify` | The agents stopped because the budget is reached |
+| `budget` | `both` | The agents stopped because the budget is reached; the `inbox` session also hears when they continue |
 
 `notify` is a notification of Happier on your devices. `session` is a message to your `inbox` session when it is
 open and idle; the session then tells you the state. `both` is the two. `idle` comes once, about one minute after

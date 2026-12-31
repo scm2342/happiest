@@ -39,14 +39,28 @@ func (b BudgetStop) Key() string {
 	return fmt.Sprintf("%s %s %v", b.Window, b.Until.Format(time.RFC3339), b.CostLimit)
 }
 
-// Text says why the agents are stopped and when they continue.
-func (b BudgetStop) Text() string {
+// Text says why the agents are stopped and when they continue. The time that is left comes first: the user can be in
+// another time zone than the service.
+func (b BudgetStop) Text(now time.Time) string {
 	if b.Window == BudgetCost {
 		return fmt.Sprintf("The cost of the project is %.2f dollars (budget %.2f). The sessions of the agents stop "+
 			"until the user gives the next amount (budget cost +N).", b.Cost, b.CostLimit)
 	}
 	return fmt.Sprintf("The usage of the window %s is %d %% (budget %d %%). The sessions of the agents stop. They "+
-		"continue at %s.", b.Window, b.Percent, b.Limit, b.Until.Format(time.RFC3339))
+		"continue by themselves in about %s (at %s).", b.Window, b.Percent, b.Limit, left(b.Until.Sub(now)),
+		b.Until.Format(time.RFC3339))
+}
+
+// left gives a time in minutes, hours or days.
+func left(d time.Duration) string {
+	m := max(int(math.Ceil(d.Minutes())), 1)
+	switch {
+	case m < 60:
+		return fmt.Sprintf("%d min", m)
+	case m < 48*60:
+		return fmt.Sprintf("%d h %d min", m/60, m%60)
+	}
+	return fmt.Sprintf("%d days", m/(24*60))
 }
 
 // usageAge is the time for which a usage without a reset time stops the agents.
@@ -119,6 +133,33 @@ func (s *Service) frozen(st *store, role string, now time.Time) string {
 		return HaltBudget
 	}
 	return ""
+}
+
+// AppError is the text that the app shows in a session that happiest stopped in the middle of a turn.
+const AppError = "Provider reported an error"
+
+// stops says why sessions of the agents do not work now: the budget, a pause with the mode now, a limit of the
+// provider. Empty: nothing stops them.
+func (s *Service) stops(st *store, now time.Time) []string {
+	var out []string
+	if b := s.budgetStop(st, now); b != nil {
+		out = append(out, b.Text(now))
+	}
+	for _, r := range WorkerRoles {
+		if s.frozen(st, r, now) == HaltPause {
+			out = append(out, fmt.Sprintf("The user stopped the role %s (pause, mode now). It continues after pause with "+
+				"the mode off.", r))
+		}
+	}
+	if len(out) > 0 {
+		out = append(out, "A stopped session keeps its task and its files. The app shows such a stop as \""+AppError+
+			"\": it is not a fault.")
+	}
+	if l := s.modelLimit(now); l != nil {
+		out = append(out, fmt.Sprintf("Model requests are refused (%s). The sessions continue by themselves in about %s.",
+			l.Reason, left(l.Until.Sub(now))))
+	}
+	return out
 }
 
 // thaw starts the clocks of the leases again for each role whose stop ended since the last sweep: the grace time
@@ -320,6 +361,8 @@ type SessionRow struct {
 	Running       bool       `json:"running"`
 	LastCall      *time.Time `json:"last_call,omitempty"`
 	WaitsForLimit bool       `json:"waits_for_limit,omitempty"`
+	// Stopped is why happiest stopped the session, which holds a task (HaltPause, HaltBudget).
+	Stopped string `json:"stopped,omitempty"`
 }
 
 // ModelLimit says that a limit of the model requests stops the sessions until a time.
@@ -341,7 +384,9 @@ type SessionList struct {
 	// ModelLimit: the provider (or a limit of happiest) refuses model requests until a time; the sessions wait and
 	// continue by themselves.
 	ModelLimit *ModelLimit `json:"model_limit,omitempty"`
-	Note       string      `json:"note,omitempty"`
+	// Stopped says why the agents do not work now, and when they continue.
+	Stopped []string `json:"agents_stopped,omitempty"`
+	Note    string   `json:"note,omitempty"`
 }
 
 // Sessions is the tool sessions: the sessions of the project with their roles and their tasks, so that the user
@@ -399,10 +444,14 @@ func (s *Service) Sessions(c Caller, task string) (SessionList, error) {
 			}
 		}
 		for _, id := range sortedKeys(rows) {
+			if r := rows[id]; len(r.Holds) > 0 && !r.Running {
+				r.Stopped = t.s.frozen(t.st, r.Role, t.now)
+			}
 			out.Sessions = append(out.Sessions, *rows[id])
 		}
 		sort.SliceStable(out.Sessions, func(i, j int) bool { return out.Sessions[i].Role < out.Sessions[j].Role })
 		out.ModelLimit = t.s.modelLimit(t.now)
+		out.Stopped = t.s.stops(t.st, t.now)
 		out.Note = fmt.Sprintf("%d sessions. Read a session with the tools of Happier: session_transcript_get or "+
 			"session_history_get with its id as sessionId.", len(out.Sessions))
 		return nil

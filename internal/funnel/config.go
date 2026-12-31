@@ -148,7 +148,8 @@ var PushEvents = []PushEvent{
 	{PushTaskDone, PushOff, []string{PushOff, PushNotify, PushSession, PushBoth}, "a task is done"},
 	{PushRelease, PushSession, []string{PushOff, PushNotify, PushSession, PushBoth},
 		"auto mode started a release"},
-	{PushBudget, PushNotify, []string{PushOff, PushNotify}, "the agents stopped because the budget is reached"},
+	{PushBudget, PushBoth, []string{PushOff, PushNotify, PushSession, PushBoth},
+		"the agents stopped because the budget is reached; the session also hears when they continue"},
 }
 
 func pushEvent(name string) (PushEvent, bool) {

@@ -182,7 +182,7 @@ tells the user (`set_push`), the stop of the agents (`pause`), the budget (`budg
     the roles `inbox` and `human` does the same. The default is no budget.
   - When the usage of a window is at its budget or above, the agents of the project stop as with `pause --now`,
     until the reset time of the window. Without a reset time the stop lasts 1 hour after the last answer. The user
-    gets one notification (the event `budget`: `notify` or `off`).
+    gets one notification and a message in its session (the event `budget`).
   - The session of the user (the role `inbox`) continues: the budget keeps a part of the subscription for the
     user. Its model answers also give the service the new usage.
   - The usage is one value for the user, and the budget is a value of each project. Thus a project with a lower
@@ -791,7 +791,7 @@ session with the role `inbox` (question 54).
   | `blocking` | `notify` | `off`, `notify` | A new blocking question (step F3) |
   | `task_done` | `off` | all | A task is done |
   | `release_started` | `session` | all | Auto mode (`release_auto`) started a release |
-  | `budget` | `notify` | `off`, `notify` | The usage reached the budget, and the agents stopped ("Configuration") |
+  | `budget` | `both` | `off`, `notify`, `session`, `both` | The usage reached the budget, and the agents stopped ("Configuration") |
 
   - The user sets a mode with `happiest-funnel push <event> <mode|default>`, or tells the inbox session (the tool
     `set_push`, for the roles `inbox` and `human`). `happiest-funnel push` shows the modes.
@@ -807,6 +807,11 @@ session with the role `inbox` (question 54).
     message names both. When the release task of the earlier release still waits for the user, the message says so, with
     a button for the push when `release_push` is on. The state has a mark when the user was told: thus the message comes
     once, also after a restart.
+  - **budget** (question 118). The message to the session says why the agents stopped, which tasks wait, and when the
+    agents continue, with a button to continue now. After the stop a second message says that they work again. The
+    dispatcher keeps in memory what it told: a restart during a stop can repeat the message. While this message explains
+    the stop, the message of `idle` waits. The answers of `sessions` and `progress` have `agents_stopped` (the budget, a
+    pause with the mode `now`, a limit of the provider), and the log of the dispatcher has the reason of each stop.
   - **The progress report** (question 115). The key `progress_report` is a time (default `5m`, minimum `1m`) or `off`.
     The dispatcher sends a message to the idle session of the user. The session calls the tool `progress` and tells the
     user in some lines what is done, what runs and what waits. All these conditions must be true:

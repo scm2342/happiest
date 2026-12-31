@@ -897,3 +897,8 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     **Decision (user, 2026-12-31):** the sessions of all roles describe their work. Agent default: at each new step, not
     at each tool call, because the text uses tokens. Each title starts with the type of the session, and an agent cannot
     change its title. Built: 06.
+118. ~~**How does the user see that happiest stopped an agent, and why?** (06, "What happiest tells the user by itself")~~
+    The usage reached the budget, and the dispatcher stopped a session in the middle of its turn. The app showed
+    "Provider reported an error", and the user took it for a fault. No log had the reason.
+    **Decision (user, 2026-12-31):** a message to the inbox session at the stop and at the end of the stop, the reason in
+    the answers of `sessions` and `progress`, and the reason in the log. Built: 06.

@@ -23,6 +23,8 @@ type ProgressTask struct {
 	// Minutes is the time since the session took the task.
 	Minutes int    `json:"minutes,omitempty"`
 	Note    string `json:"note,omitempty"`
+	// Stopped is why the session of the task does not work now (HaltPause, HaltBudget).
+	Stopped string `json:"stopped,omitempty"`
 }
 
 // ProgressRelease is a release that is active, or complete and not released.
@@ -46,7 +48,9 @@ type ProgressView struct {
 	Questions []string `json:"open_questions,omitempty"`
 	Human     []string `json:"tasks_of_the_user,omitempty"`
 	Paused    []string `json:"paused_roles,omitempty"`
-	Note      string   `json:"note"`
+	// Stopped says why the agents do not work now, and when they continue.
+	Stopped []string `json:"agents_stopped,omitempty"`
+	Note    string   `json:"note"`
 }
 
 // Progress is the tool progress. The user and the role inbox.
@@ -73,6 +77,9 @@ func (s *Service) Progress(c Caller, minutes int) (ProgressView, error) {
 			case task.State == StateCancelled:
 			case lease != nil:
 				p.State, p.Role, p.Minutes = task.State, role, int(t.now.Sub(lease.Since).Minutes())
+				if !t.s.registered[lease.Session] {
+					p.Stopped = t.s.frozen(t.st, role, t.now)
+				}
 				if n := len(task.Notes); n > 0 {
 					p.Note = cut(task.Notes[n-1], 200)
 				}
@@ -115,6 +122,7 @@ func (s *Service) Progress(c Caller, minutes int) (ProgressView, error) {
 				out.Paused = append(out.Paused, r)
 			}
 		}
+		out.Stopped = t.s.stops(t.st, t.now)
 		return nil
 	})
 	return out, err

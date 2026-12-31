@@ -132,6 +132,14 @@ const (
 		"minutes %d. Then tell the user in at most five lines what is done since the last report, what runs now, and " +
 		"what waits for the user. Do not change anything. When an earlier question of yours to the user has no " +
 		"answer yet, end your message with its options block again."
+	// msgBudget says that the agents stopped at the budget; the last part is the button that lets them continue.
+	msgBudget = "[happiest] The agents of the project %s stopped at the budget. This is not a fault. %s %sTell the user " +
+		"in at most three lines why they stopped, which tasks wait, and when they continue. Say also that the app shows " +
+		"such a stop as \"" + funnel.AppError + "\". End your message with the options block: <option>%s</option> and " +
+		"<option>Wait</option>. Change the budget (the tool budget) only after the click."
+	// msgContinue comes only after msgBudget.
+	msgContinue = "[happiest] The agents of the project %s work again: the stop at the budget is over. Tell the user in " +
+		"one line. Do not start work yourself."
 	msgDone = "[happiest] Done in the work funnel: %s. Tell the user in one line for each task."
 )
 
@@ -156,6 +164,8 @@ type activity struct {
 	sentAt     time.Time
 	reportAt   time.Time
 	reportMark string
+	// budgetTold is the window of the budget stop that the session of the user knows ("": none).
+	budgetTold string
 }
 
 func (d *Dispatcher) activityOf(project string) *activity {
@@ -356,7 +366,8 @@ func (d *Dispatcher) finishGrace() time.Duration {
 	return FinishGrace
 }
 
-func (d *Dispatcher) stop(ctx context.Context, id string, s *sess) error {
+// stop stops a session. why goes into the log: a stop looks like an error of the provider in the app.
+func (d *Dispatcher) stop(ctx context.Context, id string, s *sess, why string) error {
 	if s.stopped {
 		return nil
 	}
@@ -364,7 +375,7 @@ func (d *Dispatcher) stop(ctx context.Context, id string, s *sess) error {
 		return fmt.Errorf("session stop %s: %w", id, err)
 	}
 	s.stopped, s.stoppedAt = true, d.Now()
-	d.Log.Info("dispatch: stopped", "session", id, "role", s.role)
+	d.Log.Info("dispatch: stopped", "session", id, "role", s.role, "why", why)
 	return nil
 }
 
@@ -373,7 +384,7 @@ func (d *Dispatcher) stop(ctx context.Context, id string, s *sess) error {
 func (d *Dispatcher) send(ctx context.Context, id string, s *sess, registered bool, msg string, calls int) error {
 	start := false
 	if !registered {
-		if err := d.stop(ctx, id, s); err != nil {
+		if err := d.stop(ctx, id, s, "before a wake"); err != nil {
 			return err
 		}
 		if wait := StopSettle - d.Now().Sub(s.stoppedAt); wait > 0 {
@@ -532,6 +543,11 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 		to = "" // the questions went out in this run: one message to the session in one run
 	}
 
+	// budget
+	if err := d.budget(ctx, v, a, &to, now); err != nil {
+		errs = append(errs, err)
+	}
+
 	// release_started
 	if err := d.started(ctx, v, a, &to); err != nil {
 		errs = append(errs, err)
@@ -590,7 +606,7 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 	mode = v.PushModes[funnel.PushIdle]
 	text := idleText(v.Activity)
 	if b := v.Budget; b != nil {
-		text += " " + b.Text()
+		text += " " + b.Text(now)
 	}
 	if !a.notified {
 		a.notified = true
@@ -605,7 +621,9 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 		} else if n := v.Activity.NextRelease; n != nil {
 			ask = fmt.Sprintf(msgIdleNext, n.ID)
 		}
-		if to == "" {
+		// The message about the budget said why nothing runs. This one waits until the budget is over.
+		budgetSaysIt := v.Budget != nil && v.Activity.Open > 0 && sessionMode(v.PushModes[funnel.PushBudget])
+		if to == "" || budgetSaysIt {
 			return errors.Join(errs...) // the message waits for an idle session
 		}
 		if err := d.toUser(ctx, v.Project, to, fmt.Sprintf(msgIdle, v.Project, text, ask)); err != nil {
@@ -616,6 +634,50 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 	a.busy, a.sent = false, true
 	a.reportAt, a.reportMark = now, v.ProgressMark // the message told the user what is done
 	return errors.Join(errs...)
+}
+
+// budget tells the session of the user that the agents stopped at the budget, and later that they continue. Each
+// message waits for an idle session. A stop that ends before its message gives no message.
+func (d *Dispatcher) budget(ctx context.Context, v funnel.DispatchView, a *activity, to *string, now time.Time) error {
+	if !sessionMode(v.PushModes[funnel.PushBudget]) || v.Roles[funnel.RoleInbox].Paused {
+		a.budgetTold = ""
+		return nil
+	}
+	b, window := v.Budget, ""
+	if b != nil {
+		window = b.Window
+	}
+	if window == a.budgetTold || *to == "" {
+		return nil
+	}
+	var msg string
+	if b == nil {
+		if len(v.Halt) > 0 {
+			return nil // the user stopped a role: the agents do not all work again
+		}
+		msg = fmt.Sprintf(msgContinue, v.Project)
+	} else {
+		var held []string
+		for _, sv := range v.Sessions {
+			if v.Halt[sv.Role] != "" {
+				held = append(held, sv.Holds...)
+			}
+		}
+		waits := ""
+		if len(held) > 0 {
+			waits = "These tasks wait, each with its session: " + short(held) + ". "
+		}
+		button := "Continue now: remove the budget of " + b.Window
+		if b.Window == funnel.BudgetCost {
+			button = "Give 5 dollars more"
+		}
+		msg = fmt.Sprintf(msgBudget, v.Project, b.Text(now), waits, button)
+	}
+	if err := d.toUser(ctx, v.Project, *to, msg); err != nil {
+		return fmt.Errorf("message about the budget to %s: %w", *to, err)
+	}
+	a.budgetTold, *to = window, ""
+	return nil
 }
 
 // started tells the user about the releases that auto mode started (question 115). The message waits for an idle
@@ -749,7 +811,7 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 		// A session whose backend ended gets a stop, but not while a wake of it is pending: the new backend did not
 		// register yet, and a stop would end the resume.
 		if !sv.Registered && !s.stopped && (s.actionAt.IsZero() || !s.start) {
-			if err := d.stop(ctx, sv.ID, s); err != nil {
+			if err := d.stop(ctx, sv.ID, s, "its backend ended"); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -757,7 +819,7 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 		// task (the service holds the lease), and rule 2 wakes it when the role runs again.
 		if v.Halt[sv.Role] != "" && sv.Registered && now.Sub(s.haltAt) >= HaltRepeat {
 			s.haltAt = now
-			if err := d.stop(ctx, sv.ID, s); err != nil {
+			if err := d.stop(ctx, sv.ID, s, v.Halt[sv.Role]); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -775,7 +837,7 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 		if s.managed && sv.Registered && len(sv.Holds) == 0 && s.actionAt.IsZero() && !wakes[sv.ID] && turnOver &&
 			(sv.LimitReached || (rc.TasksPerSession > 0 && sv.Held >= rc.TasksPerSession)) {
 			s.finished = true
-			if err := d.stop(ctx, sv.ID, s); err != nil {
+			if err := d.stop(ctx, sv.ID, s, "its work is finished"); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -822,8 +884,9 @@ func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {
 		delete(d.budgetSent, v.Project)
 	} else if d.budgetSent[v.Project] != b.Key() {
 		d.budgetSent[v.Project] = b.Key()
+		d.Log.Info("dispatch: the budget is reached", "project", v.Project, "why", b.Text(now))
 		if notifyMode(v.PushModes[funnel.PushBudget]) {
-			d.notify(ctx, "happiest: the budget is reached ("+v.Project+")", b.Text())
+			d.notify(ctx, "happiest: the budget is reached ("+v.Project+")", b.Text(now))
 		}
 	}
 

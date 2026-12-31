@@ -261,7 +261,7 @@ func run(args []string, out io.Writer) error {
 			fmt.Fprintf(out, "%-12s %s\n", r, ps.Roles[r])
 		}
 		if b := ps.Budget; b != nil {
-			fmt.Fprintln(out, "stopped by the budget: "+b.Text())
+			fmt.Fprintln(out, "stopped by the budget: "+b.Text(time.Now()))
 		}
 		if ps.Note != "" {
 			fmt.Fprintln(out, ps.Note)
@@ -343,7 +343,7 @@ func run(args []string, out io.Writer) error {
 			fmt.Fprintln(out, "no price in the table (counted at the highest price): "+strings.Join(bs.Spend.Unpriced, ", "))
 		}
 		if b := bs.Stopped; b != nil {
-			fmt.Fprintln(out, "the agents are stopped: "+b.Text())
+			fmt.Fprintln(out, "the agents are stopped: "+b.Text(time.Now()))
 		}
 		if bs.Note != "" {
 			fmt.Fprintln(out, bs.Note)
