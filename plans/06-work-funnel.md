@@ -126,10 +126,20 @@ Parts of the funnel specification that this plan does not take (the user, questi
 
 ## Configuration
 
-Only the service writes the state repository, also its configuration. No session can change it. There is one
-exception: the role `inbox` can set the model of a role (the tool `set_model`), what happiest tells the user
-(the tool `set_push`), the stop of the agents (the tool `pause`) and the budget (the tool `budget`), when the user
-says so.
+Only the service writes the state repository, also its configuration. The sessions of the agents cannot change it. The
+role `inbox` can change a part of it, when the user says so: the model of a role (the tool `set_model`), what happiest
+tells the user (`set_push`), the stop of the agents (`pause`), the budget (`budget`), and the keys of the tool
+`settings` below.
+
+- **The tool `settings`** (question 114), for the roles `inbox` and `human`. Without a key it shows the settings. With
+  a key and a value it changes one key: one commit. The value `default` sets the default again.
+  - It changes: `roles.<role>.max_sessions` (1 to 10) and `tasks_per_session` of the agents, `release_auto`,
+    `release_templates`, `progress_report`, `archive_sessions`, `finding_severity_first`, `leases.*`.
+  - Only the terminal changes all other keys, for example `release_push` (ADR-0020), `checks`, `blocking_subjects`, the
+    permission mode, the credential, the backend, the branches, the ID formats. The tool shows the important ones, and a
+    refusal has the command for the terminal.
+  - The reason: the session reads text of other agents and of the repository. Such a text could mislead it. It must not
+    be able to remove a check or to open a push. The keys of the tool can cost usage or start work too early.
 
 - `config/project.yaml` in the state repository of a project. Its keys:
   - the ID formats and the first free numbers;
@@ -445,6 +455,8 @@ The service checks it when a task goes from `draft` to `ready`, not at the other
 | claimed, in\_progress | ready | The lease ends | The work on the branch stays |
 | review, approved | the same state, without a lease | The review lease ends | Another verifier takes the task |
 | ready | done | `complete` with a `result`: the user, for a task of the role `human` | No lease, no branch, no review |
+| ready | draft | `update_item` with `state` `draft`: the user holds the task back (question 116) | A queued task is not queued any more. `mark_ready` is the way back |
+| blocked, ready | draft | `answer` with `park`: the answer of the user means that the task waits (question 116) | The branch, the worktree and the last session stay |
 | draft, ready, blocked | cancelled | `cancel` with a reason: the user | The service withdraws the open questions of the task |
 
 - A task of the kind `check` has the role `verifier` and no review. The verifier ends it with `report_check`: the
@@ -770,6 +782,7 @@ session with the role `inbox` (question 54).
   | `questions` | `session` | `off`, `session` | A new question, blocking or not (above) |
   | `blocking` | `notify` | `off`, `notify` | A new blocking question (step F3) |
   | `task_done` | `off` | all | A task is done |
+  | `release_started` | `session` | all | Auto mode (`release_auto`) started a release |
   | `budget` | `notify` | `off`, `notify` | The usage reached the budget, and the agents stopped ("Configuration") |
 
   - The user sets a mode with `happiest-funnel push <event> <mode|default>`, or tells the inbox session (the tool
@@ -782,6 +795,19 @@ session with the role `inbox` (question 54).
     it. The dispatcher keeps this in memory: after its restart it says nothing until work ran again.
   - **task_done.** The dispatcher remembers the done tasks of the last view. The done tasks of its first view are
     known, not new. Some tasks give one message to the session.
+  - **release_started** (question 115). The release keeps that the service started it, and after which release. The
+    message names both. When the release task of the earlier release still waits for the user, the message says so, with
+    a button for the push when `release_push` is on. The state has a mark when the user was told: thus the message comes
+    once, also after a restart.
+  - **The progress report** (question 115). The key `progress_report` is a time (default `5m`, minimum `1m`) or `off`.
+    The dispatcher sends a message to the idle session of the user. The session calls the tool `progress` and tells the
+    user in some lines what is done, what runs and what waits. All these conditions must be true:
+    - work runs (else the event `idle` tells the user);
+    - the session is idle for the full time, and no message of the dispatcher went to it in this time;
+    - a task, a note of an agent, a release or a question changed since the last report;
+    - no limit of the provider and no budget stops the agents, and `roles.inbox.paused` is off.
+  - The message has no text of an agent: the titles and the notes come as the answer of the tool, thus as data. A report
+    is a turn of the model, and it counts for the usage and the cost.
   - With the mode `off` of `questions` or `blocking`, the dispatcher records the questions as told. Thus a later
     change of the mode does not send old questions.
   - Not an event of this table: the notifications "a role stopped" and "the daily limit" (step F3). They are faults,

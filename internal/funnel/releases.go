@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 )
 
 // activate makes a release active: only one release for each target branch (question 71). A complete release that
@@ -225,18 +226,32 @@ func (t *tx) autoActivate() error {
 	if !t.cfg().ReleaseAuto {
 		return nil
 	}
+	// The release that became complete last, for each target branch.
+	last := map[string]*Release{}
+	completeAt := func(r *Release) time.Time {
+		if task, ok := t.st.tasks[r.ReleaseTask]; ok {
+			return task.Created
+		}
+		return time.Time{}
+	}
 	for _, id := range sortedKeys(t.st.releases) {
-		done := t.st.releases[id]
-		if done.State != RelComplete && done.State != RelReleased {
+		r := t.st.releases[id]
+		if r.State != RelComplete && r.State != RelReleased {
 			continue
 		}
-		next := nextOn(t.st, done.Target)
+		if o := last[r.Target]; o == nil || !completeAt(r).Before(completeAt(o)) {
+			last[r.Target] = r
+		}
+	}
+	for _, target := range sortedKeys(last) {
+		next := nextOn(t.st, target)
 		if next == nil {
 			continue
 		}
 		for _, task := range t.st.tasks {
 			if task.Release == next.ID && !task.AfterTag && (task.Queued || (task.State != StateDraft &&
 				task.State != StateDone && task.State != StateCancelled)) {
+				next.AutoStarted, next.StartedAfter = true, last[target].ID
 				if err := t.activate(next); err != nil {
 					return err
 				}

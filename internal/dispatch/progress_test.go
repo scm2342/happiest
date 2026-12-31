@@ -1,0 +1,155 @@
+package dispatch
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/scm2342/happiest/internal/funnel"
+)
+
+func (e *env) stopTurn(c funnel.Caller) {
+	e.t.Helper()
+	if block, _, err := e.svc.HookStop(c, funnel.StopInput{}); err != nil || block {
+		e.t.Fatalf("the Stop hook: %v %v", block, err)
+	}
+}
+
+// Question 115: while work runs, the idle session of the user gets a progress report each 5 minutes (the default), when
+// something changed.
+func TestProgressReport(t *testing.T) {
+	e := setup(t)
+	e.ok(e.svc.ConfigSet(e.human, "progress_report", ""))
+	c := e.session("S", funnel.RoleImplementer)
+	in := e.inboxIdle("IN")
+	task := e.ready("one", funnel.RoleImplementer)
+	e.claim(c)
+	note := func(s string) { e.op(c, funnel.OpHeartbeat, map[string]any{"task": task, "note": s}) }
+	want(t, e.tick())
+	note("secret words of an agent")
+	e.clk.advance(4 * time.Minute)
+	want(t, e.tick())
+	e.clk.advance(time.Minute)
+	got := e.tick()
+	want(t, got, "send IN [happiest] The regular progress report of the project p is due. Call the tool progress with minutes 5.")
+	if strings.Contains(got[0], "secret") {
+		t.Fatalf("the text of an agent is in the message: %s", got[0])
+	}
+	// The message did not start a turn yet, and a change comes: no second message.
+	note("b")
+	e.clk.advance(30 * time.Second)
+	want(t, e.tick())
+	// The user works with the session: the time starts again at the end of the turn.
+	e.svc.HookPrompt(in)
+	e.clk.advance(6 * time.Minute)
+	want(t, e.tick())
+	e.stopTurn(in)
+	e.clk.advance(4 * time.Minute)
+	want(t, e.tick())
+	e.clk.advance(time.Minute)
+	want(t, e.tick(), "send IN [happiest] The regular progress report")
+	e.svc.HookPrompt(in)
+	e.stopTurn(in)
+	// Nothing changed: no report.
+	e.clk.advance(20 * time.Minute)
+	want(t, e.tick())
+	note("c")
+	want(t, e.tick(), "send IN [happiest] The regular progress report")
+	e.svc.HookPrompt(in)
+	e.stopTurn(in)
+	// Another time, and off.
+	e.op(in, funnel.OpSettings, map[string]any{"key": "progress_report", "value": "15m"})
+	e.stopTurn(in)
+	note("d")
+	e.clk.advance(14 * time.Minute)
+	want(t, e.tick())
+	e.clk.advance(time.Minute)
+	want(t, e.tick(), "send IN [happiest] The regular progress report")
+	e.op(in, funnel.OpSettings, map[string]any{"key": "progress_report", "value": "off"})
+	e.stopTurn(in)
+	note("e")
+	e.clk.advance(time.Hour)
+	want(t, e.tick())
+}
+
+// A stop of the agents (the limit of the provider) gives no report: the report costs tokens too.
+func TestNoProgressReportAtALimit(t *testing.T) {
+	e := setup(t)
+	e.ok(e.svc.ConfigSet(e.human, "progress_report", "5m"))
+	c := e.session("S", funnel.RoleImplementer)
+	e.inboxIdle("IN")
+	task := e.ready("one", funnel.RoleImplementer)
+	e.claim(c)
+	want(t, e.tick())
+	e.op(c, funnel.OpHeartbeat, map[string]any{"task": task, "note": "x"})
+	e.svc.SetModelLimit("limit_day", "", e.clk.t.Add(time.Hour))
+	e.clk.advance(10 * time.Minute)
+	for _, call := range e.tick() {
+		if strings.HasPrefix(call, "send IN") {
+			t.Fatalf("a report at the limit: %s", call)
+		}
+	}
+}
+
+// Question 115: the session of the user hears that auto mode started a release, once, also after a restart.
+func TestAutoStartOfAReleaseIsTold(t *testing.T) {
+	for _, mode := range []string{"default", funnel.PushOff, funnel.PushBoth} {
+		t.Run(mode, func(t *testing.T) {
+			e := setup(t)
+			e.ok(e.svc.ConfigSet(e.human, "release_auto", "true"))
+			e.ok(e.svc.ConfigSet(e.human, "release_push", "true"))
+			e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushRelease, "mode": mode})
+			release := func(name string) (string, string) {
+				r := e.op(e.human, funnel.OpCreateItem, map[string]any{"type": "release", "name": name}).(funnel.Release)
+				task := e.op(e.human, funnel.OpCreateItem, map[string]any{"title": "work " + name, "role": "implementer",
+					"release": r.ID, "acceptance": []string{"x"}}).(funnel.Task)
+				e.op(e.human, funnel.OpMarkReady, map[string]any{"id": task.ID})
+				return r.ID, task.ID
+			}
+			r1, t1 := release("one")
+			r2, _ := release("two")
+			e.op(e.human, funnel.OpUpdateItem, map[string]any{"id": r1, "fields": map[string]string{"state": "active"}})
+			c := e.session("S", funnel.RoleImplementer)
+			in := e.session("IN", funnel.RoleInbox) // a turn runs
+			e.claim(c)
+			want(t, e.tick()) // the user started the first release: no message
+			e.done(c, t1, "V")
+			v := e.session("V2", funnel.RoleVerifier)
+			check := e.claim(v)
+			e.op(v, funnel.OpReportCheck, map[string]any{"task": check, "commit": "def5678", "passed": true, "summary": "ok",
+				"remote": "https://git.example/p.git"})
+			// The dispatcher restarts, then the turn of the user ends.
+			var got []string
+			calls := func() {
+				for _, call := range e.tick() {
+					if strings.HasPrefix(call, "send IN") || strings.HasPrefix(call, "notify happiest: release") {
+						got = append(got, call)
+					}
+				}
+			}
+			calls()
+			if mode == "default" {
+				e.newDispatcher()
+				calls()
+			}
+			e.stopTurn(in)
+			e.clk.advance(PushSettle)
+			calls()
+			e.clk.advance(time.Minute)
+			calls()
+			switch mode {
+			case funnel.PushOff:
+				want(t, got)
+				return
+			case funnel.PushBoth:
+				want(t, got[:1], "notify happiest: release "+r2+" started (p)")
+				got = got[1:]
+			}
+			want(t, got, "send IN [happiest] Auto mode: the work on the release "+r2+` ("two") of the project p started by `+
+				"itself after "+r1+".")
+			if !strings.Contains(got[0], "<option>Push "+r1) {
+				t.Fatalf("the release that waits for the user: %s", got[0])
+			}
+		})
+	}
+}

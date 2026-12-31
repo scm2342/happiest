@@ -79,8 +79,11 @@ type Config struct {
 	BudgetCost float64 `json:"budget_cost,omitempty"`
 	// ArchiveSessions is the time after the end of a session of an agent after which the dispatcher archives it in
 	// Happier, when no task can come back to it (plan 06, "The third run"). "" is ArchiveDefault; "off": never.
-	ArchiveSessions string           `json:"archive_sessions,omitempty"`
-	Prices          map[string]Price `json:"prices,omitempty"`
+	ArchiveSessions string `json:"archive_sessions,omitempty"`
+	// ProgressReport is the time between two progress reports to the idle session of the user while work runs
+	// (question 115). "" is ProgressDefault; "off": never.
+	ProgressReport string           `json:"progress_report,omitempty"`
+	Prices         map[string]Price `json:"prices,omitempty"`
 }
 
 // The modes of an event of Config.Push.
@@ -101,6 +104,8 @@ const (
 	PushIdle = "idle"
 	// PushTaskDone: a task is done.
 	PushTaskDone = "task_done"
+	// PushRelease: the service started a release by itself (release_auto).
+	PushRelease = "release_started"
 	// PushBudget: the usage of the subscription reached the budget of the project, and the agents stopped.
 	PushBudget = "budget"
 )
@@ -110,6 +115,18 @@ var BudgetWindows = []string{"5h", "7d"}
 
 // ArchiveDefault is the default of Config.ArchiveSessions.
 const ArchiveDefault = "10m"
+
+// ProgressDefault is the default of Config.ProgressReport.
+const ProgressDefault = "5m"
+
+// ProgressEvery is the time between two progress reports; 0 is off.
+func (c Config) ProgressEvery() time.Duration {
+	v := c.ProgressReport
+	if v == "" {
+		v = ProgressDefault
+	}
+	return c.duration(v) // "off" is not a duration: 0
+}
 
 // BudgetCost is the name of the budget of the cost in the tool budget.
 const BudgetCost = "cost"
@@ -129,6 +146,8 @@ var PushEvents = []PushEvent{
 	{PushQuestions, PushSession, []string{PushOff, PushSession}, "a new question, blocking or not"},
 	{PushBlocking, PushNotify, []string{PushOff, PushNotify}, "a new blocking question"},
 	{PushTaskDone, PushOff, []string{PushOff, PushNotify, PushSession, PushBoth}, "a task is done"},
+	{PushRelease, PushSession, []string{PushOff, PushNotify, PushSession, PushBoth},
+		"auto mode started a release"},
 	{PushBudget, PushNotify, []string{PushOff, PushNotify}, "the agents stopped because the budget is reached"},
 }
 
@@ -209,6 +228,11 @@ func (c Config) Validate() error {
 	for _, d := range []string{c.Leases.Grace, c.Leases.Idle, c.Leases.Hold} {
 		if _, err := time.ParseDuration(d); err != nil {
 			return fmt.Errorf("config: leases: %w", err)
+		}
+	}
+	if v := c.ProgressReport; v != "" && v != "off" {
+		if d, err := time.ParseDuration(v); err != nil || d < time.Minute {
+			return fmt.Errorf("config: progress_report %q: a time of 1m or more, or off", v)
 		}
 	}
 	for k, m := range c.Push {

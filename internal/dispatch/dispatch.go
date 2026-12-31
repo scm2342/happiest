@@ -51,6 +51,7 @@ type Funnel interface {
 	MarkNotified(project string, ids []string) error
 	MarkPushed(project string, ids []string) error
 	MarkArchived(project string, ids []string) error
+	MarkStartTold(project string, ids []string) error
 	Wait(ctx context.Context, since uint64) (uint64, error)
 	// Ticket gives a ticket for a session of the role in the project (question 80).
 	Ticket(project, role string) (string, error)
@@ -118,6 +119,17 @@ const (
 	// msgIdleNext is the part of msgIdle for a release that waits for its activation, when no question is open.
 	msgIdleNext = " Then ask if the next release starts, and end your message with the options block: " +
 		"<option>Activate %s</option> and <option>Later</option>. Activate it (update_item, state active) only after the click."
+	// msgStarted says that auto mode started a release; msgStartedWaits is its part for the release before, when its
+	// release task still waits for the user.
+	msgStarted = "[happiest] Auto mode: the work on the release %s (%q) of the project %s started by itself%s. Tell the " +
+		"user that in one or two lines.%s Do not start work yourself."
+	msgStartedWaits = " Say also that %s is complete, and that its release task %s waits for the user; end your message " +
+		"with the options block: %s<option>Later</option>."
+	// msgProgress asks for the regular report. The text of the agents comes with the tool, not with this message.
+	msgProgress = "[happiest] The regular progress report of the project %s is due. Call the tool progress with " +
+		"minutes %d. Then tell the user in at most five lines what is done since the last report, what runs now, and " +
+		"what waits for the user. Do not change anything. When an earlier question of yours to the user has no " +
+		"answer yet, end your message with its options block again."
 	msgDone = "[happiest] Done in the work funnel: %s. Tell the user in one line for each task."
 )
 
@@ -135,6 +147,31 @@ type activity struct {
 	done   map[string]bool
 	known  bool
 	toSend []funnel.DoneTask
+	// startNotified are the started releases that the user got a notification for.
+	startNotified map[string]bool
+	// sentAt is the time of the last message to a session of the user. reportAt and reportMark are the time and the
+	// state (DispatchView.ProgressMark) of the last progress report, or of the first view after a start.
+	sentAt     time.Time
+	reportAt   time.Time
+	reportMark string
+}
+
+func (d *Dispatcher) activityOf(project string) *activity {
+	a := d.activity[project]
+	if a == nil {
+		a = &activity{done: map[string]bool{}, startNotified: map[string]bool{}}
+		d.activity[project] = a
+	}
+	return a
+}
+
+// toUser sends a message to a session of the user.
+func (d *Dispatcher) toUser(ctx context.Context, project, session, msg string) error {
+	if err := d.Happier.Send(ctx, session, msg); err != nil {
+		return err
+	}
+	d.activityOf(project).sentAt = d.Now()
+	return nil
 }
 
 // sess is what the dispatcher remembers about a session.
@@ -424,7 +461,7 @@ func (d *Dispatcher) push(ctx context.Context, v funnel.DispatchView, now time.T
 	if len(list) > 10 {
 		list = append(slices.Clone(list[:10]), "…")
 	}
-	if err := d.Happier.Send(ctx, to, fmt.Sprintf(msgPush, len(ids), word, strings.Join(list, ", "), first)); err != nil {
+	if err := d.toUser(ctx, v.Project, to, fmt.Sprintf(msgPush, len(ids), word, strings.Join(list, ", "), first)); err != nil {
 		return fmt.Errorf("push of the questions to %s: %w", to, err)
 	}
 	delete(d.pushSeen, v.Project)
@@ -477,7 +514,7 @@ func short(ids []string) string {
 	return strings.Join(ids, ", ")
 }
 
-// tell handles the events idle and task_done (plan 06, "What happiest tells the user").
+// tell handles the events release_started, idle and task_done, and the progress report (plan 06, "What happiest tells the user").
 //
 // idle: work ran, and now no session holds a task and no session can start one, for IdleSettle. The user gets one
 // notification and one message to the idle session of the user, as the mode says. The message waits for an idle
@@ -486,13 +523,17 @@ func short(ids []string) string {
 // task_done: a task that is done now and was not done in the last view. The tasks that are done in the first view
 // after a start are known, not new.
 func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.Time) error {
-	a := d.activity[v.Project]
-	if a == nil {
-		a = &activity{done: map[string]bool{}}
-		d.activity[v.Project] = a
-	}
+	a := d.activityOf(v.Project)
 	var errs []error
 	to := idleInbox(v, now)
+	if a.sentAt.Equal(now) {
+		to = "" // the questions went out in this run: one message to the session in one run
+	}
+
+	// release_started
+	if err := d.started(ctx, v, a, &to); err != nil {
+		errs = append(errs, err)
+	}
 
 	// task_done
 	mode := v.PushModes[funnel.PushTaskDone]
@@ -520,7 +561,7 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 		for _, t := range a.toSend {
 			list = append(list, fmt.Sprintf("%s %q", t.ID, shorten(t.Title, 80)))
 		}
-		if err := d.Happier.Send(ctx, to, fmt.Sprintf(msgDone, strings.Join(list, ", "))); err != nil {
+		if err := d.toUser(ctx, v.Project, to, fmt.Sprintf(msgDone, strings.Join(list, ", "))); err != nil {
 			errs = append(errs, fmt.Errorf("message about done tasks to %s: %w", to, err))
 		} else {
 			a.toSend, to = nil, "" // one message to the session in one run
@@ -530,6 +571,9 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 	// idle
 	if v.Activity.Busy() {
 		a.busy, a.idleSince, a.notified, a.sent = true, time.Time{}, false, false
+		if err := d.report(ctx, v, a, to, now); err != nil {
+			errs = append(errs, err)
+		}
 		return errors.Join(errs...)
 	}
 	if !a.busy {
@@ -562,13 +606,81 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 		if to == "" {
 			return errors.Join(errs...) // the message waits for an idle session
 		}
-		if err := d.Happier.Send(ctx, to, fmt.Sprintf(msgIdle, v.Project, text, ask)); err != nil {
+		if err := d.toUser(ctx, v.Project, to, fmt.Sprintf(msgIdle, v.Project, text, ask)); err != nil {
 			return errors.Join(append(errs, fmt.Errorf("message \"no work runs\" to %s: %w", to, err))...)
 		}
 		d.Log.Info("dispatch: no work runs: message to the session of the user", "session", to)
 	}
 	a.busy, a.sent = false, true
+	a.reportAt, a.reportMark = now, v.ProgressMark // the message told the user what is done
 	return errors.Join(errs...)
+}
+
+// started tells the user about the releases that auto mode started (question 115). The message waits for an idle
+// session. The service keeps what the user knows, so that a restart loses nothing.
+func (d *Dispatcher) started(ctx context.Context, v funnel.DispatchView, a *activity, to *string) error {
+	mode := v.PushModes[funnel.PushRelease]
+	var told []string
+	var err error
+	for _, r := range v.Started {
+		if notifyMode(mode) && !a.startNotified[r.ID] {
+			a.startNotified[r.ID] = true
+			d.notify(ctx, fmt.Sprintf("happiest: release %s started (%s)", r.ID, v.Project), shorten(r.Name, 200))
+		}
+		if sessionMode(mode) && !v.Roles[funnel.RoleInbox].Paused {
+			if *to == "" {
+				continue
+			}
+			after, waits := "", ""
+			if r.After != "" {
+				after = " after " + r.After
+			}
+			if r.Task != "" {
+				push := ""
+				if r.Push {
+					push = "<option>Push " + r.After + " to its release branch</option> and "
+				}
+				waits = fmt.Sprintf(msgStartedWaits, r.After, r.Task, push)
+			}
+			if err = d.toUser(ctx, v.Project, *to, fmt.Sprintf(msgStarted, r.ID, shorten(r.Name, 80), v.Project, after,
+				waits)); err != nil {
+				err = fmt.Errorf("message about the release %s to %s: %w", r.ID, *to, err)
+				break
+			}
+			*to = ""
+		}
+		told = append(told, r.ID)
+	}
+	if len(told) > 0 {
+		err = errors.Join(err, d.Funnel.MarkStartTold(v.Project, told))
+	}
+	return err
+}
+
+// report asks the session of the user for a progress report while work runs (question 115): the session is idle for
+// the time of progress_report, no message of the dispatcher went to it in this time, and something changed since the last
+// report. A stop because of a limit or the budget gives no report: a report costs tokens too.
+func (d *Dispatcher) report(ctx context.Context, v funnel.DispatchView, a *activity, to string, now time.Time) error {
+	if a.reportAt.IsZero() || v.ProgressEvery <= 0 {
+		a.reportAt, a.reportMark = now, v.ProgressMark
+		return nil
+	}
+	if to == "" || v.Roles[funnel.RoleInbox].Paused || v.ProgressMark == a.reportMark || v.Budget != nil ||
+		now.Before(v.ModelLimitUntil) || now.Sub(a.reportAt) < v.ProgressEvery || now.Sub(a.sentAt) < v.ProgressEvery {
+		return nil
+	}
+	for _, sv := range v.Sessions {
+		if sv.ID == to && now.Sub(sv.IdleSince) < v.ProgressEvery {
+			return nil
+		}
+	}
+	minutes := int((now.Sub(a.reportAt) + time.Minute - 1) / time.Minute)
+	if err := d.toUser(ctx, v.Project, to, fmt.Sprintf(msgProgress, v.Project, minutes)); err != nil {
+		return fmt.Errorf("progress report to %s: %w", to, err)
+	}
+	a.reportAt, a.reportMark = now, v.ProgressMark
+	d.Log.Info("dispatch: progress report", "session", to)
+	return nil
 }
 
 func (d *Dispatcher) project(ctx context.Context, v funnel.DispatchView) error {

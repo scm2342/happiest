@@ -88,12 +88,13 @@ const usageText = `usage: happiest-funnel [--state DIR] [--project P] [--socket 
   budget tasks                         as budget, with the tokens and the cost of each task
   sessions [TASK]                      the sessions of the project with their roles and tasks (or of one task)
   push [EVENT MODE]                    show what happiest tells you by itself, or set it: EVENT is idle, questions,
-                                       blocking or task_done; MODE is off, notify, session, both or default
+                                       blocking, task_done, release_started or budget; MODE is off, notify, session, both or default
   model [ROLE MODEL]                   show the model of each role, or set it: ROLE is a role or all, MODEL is an
                                        alias of Claude Code (opus, sonnet, haiku), a model ID, or default
   create task --title T [options]      make a task in the state draft (create task -h: the options)
   create release --name N [options]    make a release in the state planned
-  update ID KEY=VALUE…                 change fields of a task or a release (state=active activates a release)
+  update ID KEY=VALUE…                 change fields of a task or a release (state=active activates a release,
+                                       state=draft holds a ready task back)
   list [--type T] [--state S] [--release R] [--role R] [--kind K]
   show ID                              show one item
   mark-ready ID [--adr ADR-N=STATUS]…  draft -> ready, if the Definition of Ready passes
@@ -605,7 +606,7 @@ func configCmd(be backend, rest []string, out io.Writer) error {
 		fmt.Fprintln(out, v.Value)
 		return nil
 	case len(rest) == 3 && rest[0] == "set":
-		if err := be.call(funnel.OpConfigSet, funnel.Args{Key: rest[1], Value: rest[2]}, nil); err != nil {
+		if err := be.call(funnel.OpConfigSet, funnel.Args{Key: rest[1], Value: funnel.Text(rest[2])}, nil); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, "set", rest[1])

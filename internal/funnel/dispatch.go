@@ -17,6 +17,7 @@ const (
 	OpNotified     = "notified"
 	OpPushed       = "pushed"
 	OpArchived     = "archived"
+	OpStartTold    = "start_told"
 	OpProjects     = "projects"
 )
 
@@ -231,6 +232,11 @@ type DispatchView struct {
 	// Activity is for the event idle; Done are the tasks in the state done, for the event task_done.
 	Activity Activity   `json:"activity"`
 	Done     []DoneTask `json:"done,omitempty"`
+	// Started are the releases that auto mode started, for the event release_started. ProgressEvery is the time between
+	// two progress reports (0: off); ProgressMark changes when there is progress to report.
+	Started       []StartedRelease `json:"started,omitempty"`
+	ProgressEvery time.Duration    `json:"progress_every,omitempty"`
+	ProgressMark  string           `json:"progress_mark,omitempty"`
 	// ModelLimitUntil: happiest-proxy refused a model request because of the daily limit; no session starts before.
 	ModelLimitUntil  time.Time `json:"model_limit_until,omitzero"`
 	ModelLimitReason string    `json:"model_limit_reason,omitempty"`
@@ -434,6 +440,8 @@ func (s *Service) DispatchView(c Caller) (DispatchView, error) {
 		}
 	}
 	v.Activity.NextRelease = nextRelease(st)
+	v.Started = startedReleases(st)
+	v.ProgressEvery, v.ProgressMark = st.cfg.ProgressEvery(), progressMark(st)
 	for _, id := range sortedKeys(st.questions) {
 		q := st.questions[id]
 		if q.State == QOpen && q.Blocking && !q.Notified {

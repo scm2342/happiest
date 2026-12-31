@@ -103,9 +103,11 @@ var Tools = []Tool{
 		"then a note of the user, else text is the answer. For a proposal, option 1 is accept and 2 is reject. Each " +
 		"answer is recorded alone: the result has ok or the error, and the task that became ready. A question of " +
 		"decided_by_the_agent can be answered too: recommended confirms it, another answer makes a task in draft " +
-		"(finding). Record only what the user said.", obj(nil, map[string]any{"answers": map[string]any{"type": "array", "items": obj([]string{"id"},
-		map[string]any{"id": str, "option": integer, "recommended": boolean, "text": str})}, "id": str, "option": integer,
-		"recommended": boolean, "text": str})},
+		"(finding). park true: the answer means that the task waits (\"park it\", \"wait for X\"); the task then goes to " +
+		"draft, and no agent gets it before mark_ready. Without park the task is ready again at once. " +
+		"Record only what the user said.", obj(nil, map[string]any{"answers": map[string]any{"type": "array", "items": obj([]string{"id"},
+		map[string]any{"id": str, "option": integer, "recommended": boolean, "text": str, "park": boolean})}, "id": str,
+		"option": integer, "recommended": boolean, "text": str, "park": boolean})},
 	{OpComplete, "Complete a task of the role human with the result that the user gives (a release task: the tag, " +
 		"or the pushed commit). After a release task, next_release is the release to activate next.",
 		obj([]string{"id", "result"}, map[string]any{"id": str, "result": str})},
@@ -123,9 +125,10 @@ var Tools = []Tool{
 		"role the tool only shows the models. A session uses the model from its next start. Call it only when the " +
 		"user asks for it.", obj(nil, map[string]any{"role": str, "model": str})},
 	{OpSetPush, "Show or set what happiest tells the user by itself. event is idle (no work runs any more), " +
-		"questions (a new question), blocking (a new blocking question) or task_done (a task is done). mode is off, " +
+		"questions (a new question), blocking (a new blocking question), task_done (a task is done), " +
+		"release_started (auto mode started a release) or budget (the agents stopped at the budget). mode is off, " +
 		"notify (a notification of Happier), session (a message to this session when it is idle), both, or default. " +
-		"questions has only off and session; blocking has only off and notify. Without event the tool only shows " +
+		"questions has only off and session; blocking and budget have only off and notify. Without event the tool only shows " +
 		"the modes. Call it only when the user asks for it.", obj(nil, map[string]any{"event": str, "mode": str})},
 	{OpPause, "Show, stop or start the work of the agents. mode on: the roles get no new task and no new session, " +
 		"and a running session finishes its task. mode now: the running sessions also stop at once; each task stays " +
@@ -140,6 +143,14 @@ var Tools = []Tool{
 		"also has the count of each task. Without window the tool only shows. Set a budget only when the user asks " +
 		"for it.", obj(nil, map[string]any{"window": str, "percent": integer, "amount": map[string]any{"type": "number"},
 		"add": boolean, "tasks": boolean})},
+	{OpSettings, "Show or change the settings of the project: how many sessions work at the same time, auto mode " +
+		"(release_auto), the tasks of each release, the progress report, the archive, the times of the leases. Without " +
+		"key the tool shows all settings with their values; look there before you say how the project is set. With key " +
+		"and value it changes one; the value default sets the default again. Change a setting only when the user asks " +
+		"for it.", obj(nil, map[string]any{"key": str, "value": str})},
+	{OpProgress, "Show in short what occurs: the tasks done in the last minutes (default 60), the running tasks with the " +
+		"last note of the agent, what comes next, the releases, and what waits for the user. Use it for \"what is " +
+		"happening?\" and for the progress report.", obj(nil, map[string]any{"minutes": integer})},
 	{OpSessions, "List the sessions of the project with their roles and the tasks that each one held (task: only " +
 		"the sessions of that task). Use it to find the session that did a task, then read that session with the " +
 		"tools of Happier (session_transcript_get, session_history_get; sessionId is the id of the list), for " +
@@ -201,6 +212,8 @@ type Args struct {
 	Answers     []AnswerSpec `json:"answers"`
 	Option      int          `json:"option"`
 	Recommended bool         `json:"recommended"`
+	Park        bool         `json:"park"`
+	Minutes     int          `json:"minutes"`
 	Limit       int          `json:"limit"`
 
 	Type     string            `json:"type"`
@@ -221,7 +234,7 @@ type Args struct {
 	ADRs     map[string]string `json:"adrs"`
 	ADRList  []string          `json:"-"`
 	Key      string            `json:"key"`
-	Value    string            `json:"value"`
+	Value    Text              `json:"value"`
 	Project  string            `json:"project"`
 	Owner    string            `json:"owner"`
 	Title    string            `json:"title"`
@@ -367,6 +380,9 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 						a.ID, strings.Join(task.WaitsFor, ", "))
 				}
 			}
+			if note := s.changeNote(c, a.ID, a.Fields); note != "" {
+				out.Note = strings.TrimSpace(out.Note + " " + note)
+			}
 		}
 		return out, err
 	case OpMarkReady:
@@ -374,7 +390,8 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 	case OpAnswer:
 		answers := a.Answers
 		if a.ID != "" {
-			answers = append([]AnswerSpec{{ID: a.ID, Text: a.Text, Option: a.Option, Recommended: a.Recommended}},
+			answers = append([]AnswerSpec{{ID: a.ID, Text: a.Text, Option: a.Option, Recommended: a.Recommended,
+				Park: a.Park}},
 				answers...)
 		}
 		results, err := s.AnswerBatch(c, answers)
@@ -402,7 +419,13 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		v, err := s.ConfigGet(c, a.Key)
 		return map[string]string{"value": v}, err
 	case OpConfigSet:
-		return Done{true}, s.ConfigSet(c, a.Key, a.Value)
+		return Done{true}, s.ConfigSet(c, a.Key, string(a.Value))
+	case OpSettings:
+		return s.Settings(c, a.Key, string(a.Value))
+	case OpProgress:
+		return s.Progress(c, a.Minutes)
+	case OpStartTold:
+		return Done{true}, s.MarkStartTold(c, a.IDs)
 	case OpInbox:
 		in, err := s.InboxOf(c, InboxFilter{Limit: a.Limit, IDs: a.IDs, Blocking: a.Blocking})
 		if c.Role == RoleInbox {

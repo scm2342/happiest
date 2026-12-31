@@ -149,7 +149,9 @@ type Task struct {
 	GuessContradict []string `json:"guess_contradicted,omitempty"`
 
 	Created time.Time `json:"created"`
-	Body    string    `json:"-"`
+	// DoneAt is when the task became done (not set for a task from before 2026-12-31).
+	DoneAt time.Time `json:"done_at,omitzero"`
+	Body   string    `json:"-"`
 }
 
 // Change is the change that a proposal applies when the user accepts it.
@@ -202,6 +204,11 @@ type Release struct {
 	ReleaseBranch string `json:"release_branch"`
 	State         string `json:"state"`
 	Owner         string `json:"owner"`
+	// AutoStarted: the service started the release by itself (release_auto), after the release StartedAfter. StartTold:
+	// the user got the message about it.
+	AutoStarted  bool   `json:"auto_started,omitempty"`
+	StartedAfter string `json:"started_after,omitempty"`
+	StartTold    bool   `json:"start_told,omitempty"`
 	// LastIntegration is the commit of the last integration onto the target branch, and LastIntegratedBy its
 	// session. CheckPassed is the commit on which an integration check passed.
 	LastIntegration  string `json:"last_integration,omitempty"`

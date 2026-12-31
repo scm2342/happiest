@@ -53,6 +53,8 @@ const (
 	OpSetBudget         = "budget"
 	OpSessions          = "sessions"
 	OpPublish           = "publish"
+	OpSettings          = "settings"
+	OpProgress          = "progress"
 	OpSweep             = "sweep"
 )
 
@@ -65,10 +67,11 @@ var May = map[string][]string{
 		OpGetItem, OpListItems},
 	RoleSpec: append(slices.Clone(workerTools), OpCreateItem, OpUpdateItem, OpMarkReady),
 	RoleInbox: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpInbox,
-		OpRoadmap, OpSetModel, OpSetPush, OpPause, OpSetBudget, OpSessions, OpPublish},
+		OpRoadmap, OpSetModel, OpSetPush, OpPause, OpSetBudget, OpSessions, OpPublish, OpSettings,
+		OpProgress},
 	RoleHuman: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpConfig,
 		OpSweep, OpNotified, OpPushed, OpArchived, OpInbox, OpRoadmap, OpSetModel, OpSetPush, OpPause,
-		OpSetBudget, OpSessions},
+		OpSetBudget, OpSessions, OpSettings, OpProgress, OpStartTold},
 }
 
 // ErrRefused is the error of an operation that the role of the caller may not do, or that the state refuses.
@@ -190,6 +193,9 @@ type tx struct {
 
 func (t *tx) save(items ...any) error {
 	for _, it := range items {
+		if task, ok := it.(*Task); ok && task.State == StateDone && task.DoneAt.IsZero() {
+			task.DoneAt = t.now
+		}
 		if err := t.st.put(it); err != nil {
 			return err
 		}

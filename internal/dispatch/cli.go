@@ -170,6 +170,11 @@ func (l Local) MarkPushed(project string, ids []string) error {
 	return l.Client.Call(project, l.User, funnel.OpPushed, map[string]any{"ids": ids}, nil)
 }
 
+// MarkStartTold implements Funnel.
+func (l Local) MarkStartTold(project string, ids []string) error {
+	return l.Client.Call(project, l.User, funnel.OpStartTold, map[string]any{"ids": ids}, nil)
+}
+
 func (l Local) MarkArchived(project string, ids []string) error {
 	return l.Client.Call(project, l.User, funnel.OpArchived, map[string]any{"ids": ids}, nil)
 }

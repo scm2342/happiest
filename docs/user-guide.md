@@ -364,6 +364,8 @@ question waits in the inbox. If your answer is different, the verifier is told, 
 - **A task into a later release:** `happiest-funnel update T-0007 release=R-0002`.
 - **A release is not wanted any more:** `happiest-funnel cancel R-0004 "<reason>"`, or tell your `inbox` session.
   Move or cancel its open tasks first. The roadmap then does not show it.
+- **A task must wait:** tell your `inbox` session "set T-0007 back to draft", or `happiest-funnel update T-0007
+  state=draft`. No agent gets it until it is marked ready again. When a question of a task is open, answer "park it".
 - **A task is not wanted any more:** `happiest-funnel cancel T-0007 "<reason>"`. This works for a task that is in
   draft, ready, or parked on a question; not for a task that an agent works on.
 - **A new idea in between:** tell your `inbox` session; it makes a task in draft. It goes into the queue only when it
@@ -406,9 +408,10 @@ You can leave the release task open for as long as you want. Activate the next r
 meantime. It builds on the release that waits for you.
 
 When a release is done and none is active, your `inbox` session offers the next one with a button. To let the releases
-follow each other without you: `happiest-funnel config set release_auto true`. As soon as a release is complete, the
-next planned one starts, if you marked a task of it ready. The agents then build on releases that you did not
-look at yet.
+follow each other without you, tell your `inbox` session "turn auto mode on", or run
+`happiest-funnel config set release_auto true`. As soon as a release is complete, the next planned one starts, if you
+marked a task of it ready. The agents then build on releases that you did not look at yet. Your `inbox` session tells
+you each time that a release started by itself.
 
 You can also push `main` yourself at any time: the next task of an agent starts with your new commits.
 
@@ -537,6 +540,7 @@ happiest tells you by itself, you do not have to ask "status?":
 | `questions` | `session` | A new question |
 | `blocking` | `notify` | A new question that blocks a task |
 | `task_done` | `off` | A task is done |
+| `release_started` | `session` | Auto mode started the next release |
 | `budget` | `notify` | The agents stopped because the budget is reached |
 
 `notify` is a notification of Happier on your devices. `session` is a message to your `inbox` session when it is
@@ -550,6 +554,24 @@ happiest-funnel push idle off
 ```
 
 Or tell your `inbox` session: "also tell me when a task is done".
+
+**The progress report.** While the agents work, your `inbox` session tells you each 5 minutes in some lines what is
+done, what runs and what waits for you. It comes only when the session is open and idle for this time, and only when
+something changed. Each report is a turn of the model and uses a small part of your subscription. Tell your `inbox`
+session "a report each 30 minutes" or "no progress reports", or use the terminal:
+
+```sh
+happiest-funnel config set progress_report 30m   # or off
+```
+
+### "I want to change a setting from my phone"
+
+Ask your `inbox` session: "show the settings", "let two implementers work at the same time", "turn auto mode on". It
+can change the number of sessions, auto mode, the tasks of each release, the progress report, the archive and the times
+of the leases; also the model, the messages, the pause and the budget.
+
+Some settings need the terminal of the machine, because they control what the agents may do: `release_push`, the checks,
+the subjects that always block, the permission mode, the credential and the branches. The session gives you the command.
 
 ### "I want another model for the agents"
 

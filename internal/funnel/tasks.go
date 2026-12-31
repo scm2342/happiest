@@ -329,6 +329,11 @@ func (s *Service) Mark(c Caller, id string, adrStatus map[string]string) (Marked
 		out = Marked{OK: true}
 		return t.save(task)
 	})
+	if err == nil {
+		if note := s.changeNote(c, id, nil); note != "" {
+			out.Note = strings.TrimSpace(out.Note + " " + note)
+		}
+	}
 	return out, err
 }
 
@@ -1023,6 +1028,15 @@ func lineList(v string) []string {
 	return l
 }
 
+// toDraft holds a task back until the next mark_ready. The task keeps its branch and its last session.
+func (t *tx) toDraft(task *Task) error {
+	if task.Kind == KindRelease || task.Kind == KindCheck {
+		return refused("the service makes the tasks of the kind %s: they cannot go back to draft", task.Kind)
+	}
+	task.State, task.Queued, task.QueuedADRs = StateDraft, false, nil
+	return t.save(task)
+}
+
 func (t *tx) updateTask(task *Task, fields map[string]string) error {
 	for _, k := range sortedKeys(fields) {
 		v := fields[k]
@@ -1071,6 +1085,19 @@ func (t *tx) updateTask(task *Task, fields map[string]string) error {
 			task.Last = b
 		case "acceptance":
 			task.Acceptance = lineList(v)
+		case "state":
+			// Only draft: the user holds a ready or queued task back. mark_ready is the way to ready.
+			switch {
+			case v != StateDraft:
+				return refused("the state of a task can only be set to draft; mark_ready makes it ready")
+			case task.State == StateBlocked:
+				return refused("%s waits for an answer: answer the question with park true, then the task goes to draft", task.ID)
+			case task.State != StateDraft && task.State != StateReady:
+				return refused("%s is %s: only a ready task can go back to draft", task.ID, task.State)
+			}
+			if err := t.toDraft(task); err != nil {
+				return err
+			}
 		case "queued":
 			// Only false: the user holds a queued task back. mark_ready queues it again.
 			if v != "false" {

@@ -170,9 +170,12 @@ type AnswerSpec struct {
 	Text        string `json:"text,omitempty"`
 	Option      int    `json:"option,omitempty"`
 	Recommended bool   `json:"recommended,omitempty"`
+	// Park: the user wants the task to wait. It goes to draft, not to ready.
+	Park bool `json:"park,omitempty"`
 }
 
-// AnswerResult is the effect of one answer: Ready is the task that the answer put back to ready, Flagged the task
+// AnswerResult is the effect of one answer: Ready is the task that the answer put back to ready, Parked the task that
+// waits in draft until mark_ready, Flagged the task
 // that the answer flags for the verifier, Finding the task of the kind finding that the answer made.
 type AnswerResult struct {
 	ID      string `json:"id"`
@@ -180,6 +183,7 @@ type AnswerResult struct {
 	Error   string `json:"error,omitempty"`
 	Answer  string `json:"answer,omitempty"`
 	Ready   string `json:"ready,omitempty"`
+	Parked  string `json:"parked,omitempty"`
 	Flagged string `json:"flagged,omitempty"`
 	Finding string `json:"finding,omitempty"`
 }
@@ -266,6 +270,17 @@ func (s *Service) answer(c Caller, a AnswerSpec) (AnswerResult, error) {
 		res.Answer = text
 		if err := t.save(q); err != nil {
 			return err
+		}
+		if a.Park {
+			task, ok := t.st.tasks[q.Item]
+			if !ok || q.Proposal != nil {
+				return refused("%s is not a question about a task: park is not possible", q.ID)
+			}
+			if task.State != StateBlocked && task.State != StateReady {
+				return refused("%s is %s: only a blocked or ready task can be parked", task.ID, task.State)
+			}
+			res.Parked = task.ID
+			return t.toDraft(task)
 		}
 		if q.Proposal != nil {
 			switch strings.ToLower(text) {

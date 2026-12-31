@@ -113,6 +113,9 @@ func (l inproc) MarkPushed(p string, ids []string) error {
 func (l inproc) MarkArchived(p string, ids []string) error {
 	return l.call(p, funnel.OpArchived, map[string]any{"ids": ids}, nil)
 }
+func (l inproc) MarkStartTold(p string, ids []string) error {
+	return l.call(p, funnel.OpStartTold, map[string]any{"ids": ids}, nil)
+}
 func (l inproc) Wait(ctx context.Context, since uint64) (uint64, error) {
 	return l.svc.WaitChange(ctx, since), nil
 }
@@ -145,6 +148,8 @@ func setup(t *testing.T) *env {
 	// The rules of most tests are for a session with more than one task: no limit for the implementer (the default
 	// is 1).
 	e.ok(e.svc.ConfigSet(e.human, "roles.implementer.tasks_per_session", "0"))
+	// Most tests let much time pass: no progress report in them.
+	e.ok(e.svc.ConfigSet(e.human, "progress_report", "off"))
 	e.newDispatcher()
 	return e
 }

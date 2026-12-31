@@ -876,3 +876,19 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     task of a release was ready, without a dependency, before the work of the release started.
     **Decision (user, 2026-12-30):** the answers show `waits_for`, and a template can have `last`: its task waits for
     the other tasks of the release. Built: 06.
+114. ~~**Which settings can the inbox session change?** (06, "Configuration"; ADR-0020)~~
+    The user asked the inbox session if the next release starts by itself. The session could not see `release_auto`, and
+    its guess was wrong. Most settings needed the terminal.
+    **Decision (user, 2026-12-31):** the tool `settings` shows the settings and changes the keys that weaken no control.
+    `release_push`, the checks, the permission mode, the credential and the branches stay with the terminal. Built: 06.
+115. ~~**What does the user hear while the work runs?** (06, "What happiest tells the user by itself"; question 111)~~
+    With auto mode a release started, and the user did not hear of it.
+    **Decision (user, 2026-12-31):** a message to the inbox session when auto mode started a release, and a regular
+    progress report, each 5 minutes by default, only to an idle session. Agent default: no report when nothing changed,
+    because each report is a turn of the model. Built: 06.
+116. ~~**How does the user hold a ready task back?** (06, "Task states")~~
+    A ready task could only be cancelled. The answer "park the task until …" made the task ready again at once.
+    `mark_ready` did not say that the release of the task was not active, and a new dependency of a running task gave no
+    sign that the work continues.
+    **Decision (user, 2026-12-31):** a ready task can go back to draft, `answer` has `park`, and the answers have a note
+    in the two other cases. Built: 06.

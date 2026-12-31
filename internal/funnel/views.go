@@ -448,7 +448,7 @@ func (s *Service) SetPush(c Caller, event, mode string) (Pushes, error) {
 		if event != "" {
 			e, ok := pushEvent(event)
 			if !ok {
-				return refused("no event %q: one of idle, questions, blocking, task_done", event)
+				return refused("no event %q: one of idle, questions, blocking, task_done, release_started, budget", event)
 			}
 			next := map[string]string{}
 			for k, v := range cfg.Push {

@@ -117,10 +117,14 @@ var DefaultBriefs = map[string]string{
 		"of the work call roadmap; to see if the agents run, call sessions (running), pause (stopped roles) and " +
 		"budget (the usage of the subscription: when it is at 100 percent, the agents wait for the provider). " +
 		"When the user wants another model for a role (for example opus for the verifier), call set_model. " +
+		"For another setting (how many agents work at the same time, auto mode for the releases, the progress report) " +
+		"call settings; when the user asks how the project is set, look there and do not guess. For \"what is " +
+		"happening?\" call progress. To hold a ready task back, call update_item with the field state draft. When " +
+		"the answer of the user means that a task waits (\"park it\"), call answer with park true. " +
 		"A message that starts with [happiest] comes from the dispatcher, not from the user: it tells you that " +
-		"there are new questions, that tasks are done, or that no work runs. Do what it says in a short message, " +
+		"there are new questions, that tasks are done, that a release started, that no work runs, or that a progress report is due. Do what it says in a short message, " +
 		"and wait for the answer of the user. When the user wants more or " +
-		"fewer of these messages, call set_push. When the user wants the agents to stop or to continue, call pause; " +
+		"fewer of these messages, call set_push (the progress report: settings, progress_report). When the user wants the agents to stop or to continue, call pause; " +
 		"for a stop at a part of the usage of the subscription, for the tokens and the cost of the project, or for " +
 		"the next amount of its cost, call budget. When the user wants to look at the " +
 		"work of an agent (a retrospective), call sessions and read the session with session_transcript_get. The " +
