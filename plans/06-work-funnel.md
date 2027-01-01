@@ -296,7 +296,8 @@ Step F2 (04) built these parts. The values below are the defaults of the agent.
 - **The title says the type of the session** (question 117). A new session of a worker role gets the title
   `<role>: starting`, then the dispatcher sets `<role> <task ID>: <title of the task>`. The proxy refuses
   `change_title` for a worker role, also when it is on the list `mcpRoleTools`: the session replaced the title of the
-  dispatcher. For the role `inbox` the proxy puts `inbox: ` before the title that the session gives itself.
+  dispatcher. The dispatcher also sets the title of the role `updates`. For the role `inbox` the proxy puts
+  `inbox: ` before the title that the session gives itself.
 - **The tools of Happier for a role.** The proxy option `--mcp-role-tool` (manifest `mcpRoleTools`, default
   `change_title`) is the list of the tools of Happier for a session with a role. With the default list, a session
   with a role cannot start or control another session. The table of all tools of Happier (02, "MCP"; question 69;
@@ -544,6 +545,12 @@ specification.
   - **A session that the user starts** in the workspace of a project, without a ticket, gets the role `inbox`: the
     session that talks to the user. The role `inbox` has the tools to make releases and tasks, to mark them ready,
     to answer and to complete tasks of the user. Thus it is also the place where the user writes specifications.
+  - **The updates session** (question 119): a new session of the role `inbox` calls the tool `start_updates`, when the
+    first message of the user is `updates`. The service then binds the role `updates` to its session ID. The tool
+    refuses a session that called another tool before, so that the inbox of the user does not lose its role by a
+    mistake. There is no way back. `happiest-proxy` gives the role of the registration (`inbox`) until the session
+    registers again; the service replaces it by the bound role for each call, each hook and the list of the tools. Until
+    then the session can also use the read tools of Happier of the role `inbox`; they change nothing.
   - A session outside the workspace of a project has no role, as today.
   - The role stays bound to the session ID: a resume keeps it.
 - **An agent must not get a role.** A tool of Happier can start a session with environment variables of the caller.
@@ -573,6 +580,7 @@ specification.
 | `verifier` | `next_item`, `heartbeat`, `ask`, `approve`, `reject`, `integrated`, `integration_failed`, `report_check`, `get_item`, `list_items` | Blocks while it has work |
 | `spec` | The tools of `implementer`, and `create_item`, `update_item`, `mark_ready` (a session of the dispatcher, for a task of the role `spec`) | Blocks while it has work |
 | `inbox` | `inbox`, `roadmap`, `list_items`, `get_item`, `create_item`, `update_item`, `mark_ready`, `answer`, `complete`, `cancel` (each session that the user starts in a project) | Never blocks: the session talks to the user |
+| `updates` | `progress`, `sessions`, `roadmap`, `list_items`, `get_item` (a session of the user that called `start_updates`) | Never blocks |
 
 - `update_item` from a session with the role `spec` changes only a task in `draft`, and a release in `planned`. A
   change of the order of the work from this role is a proposal (refer to "Questions").
@@ -607,8 +615,8 @@ The design:
 | Hook | Effect |
 |------|--------|
 | SessionStart | Registers the session at the service. Returns the brief of the role and the tasks that the session holds, as `additionalContext` (a maximum of 10,000 characters). Runs again after a compaction |
-| Stop | For a worker role: blocks while the session has work. Else the session stops. For the role `inbox`: never blocks; the service records that the session is idle |
-| UserPromptSubmit | For the role `inbox`: the service records that a turn runs. No output |
+| Stop | For a worker role: blocks while the session has work. Else the session stops. For the roles `inbox` and `updates`: never blocks; the service records that the session is idle |
+| UserPromptSubmit | For the roles `inbox` and `updates`: the service records that a turn runs. No output |
 
 - **A hook never claims a task.** Only `next_item` does. The brief tells a new session to call `next_item`.
 - "The session has work" means one of the two:
@@ -789,7 +797,7 @@ session with the role `inbox` (question 54).
   | `idle` | `both` | all | No work runs any more: no session holds a task, and no session can start one |
   | `questions` | `session` | `off`, `session` | A new question, blocking or not (above) |
   | `blocking` | `notify` | `off`, `notify` | A new blocking question (step F3) |
-  | `task_done` | `off` | all | A task is done |
+  | `task_done` | `off` | all | A task is done (`session`: the role `updates`) |
   | `release_started` | `session` | all | Auto mode (`release_auto`) started a release |
   | `budget` | `both` | `off`, `notify`, `session`, `both` | The usage reached the budget, and the agents stopped ("Configuration") |
 
@@ -812,13 +820,18 @@ session with the role `inbox` (question 54).
     dispatcher keeps in memory what it told: a restart during a stop can repeat the message. While this message explains
     the stop, the message of `idle` waits. The answers of `sessions` and `progress` have `agents_stopped` (the budget, a
     pause with the mode `now`, a limit of the provider), and the log of the dispatcher has the reason of each stop.
-  - **The progress report** (question 115). The key `progress_report` is a time (default `5m`, minimum `1m`) or `off`.
-    The dispatcher sends a message to the idle session of the user. The session calls the tool `progress` and tells the
-    user in some lines what is done, what runs and what waits. All these conditions must be true:
-    - work runs (else the event `idle` tells the user);
-    - the session is idle for the full time, and no message of the dispatcher went to it in this time;
+  - **The progress report** (questions 115 and 119). The key `progress_report` is a time (default `5m`, minimum `1m`) or
+    `off`. The dispatcher sends a message to the idle session of the role `updates`. The session calls the tool
+    `progress` and tells the user in some lines what is done, what runs and what waits. All these conditions must be
+    true:
+    - a session of the role `updates` is registered; without one there is no report, also not in the inbox, and a later
+      session hears only what changed after its start;
+    - work runs, or ran since the last report (one last report after the end of the work);
+    - the session is idle for the full time;
     - a task, a note of an agent, a release or a question changed since the last report;
-    - no limit of the provider and no budget stops the agents, and `roles.inbox.paused` is off.
+    - no limit of the provider and no budget stops the agents.
+  - The message of `task_done` goes to the session of the role `updates` too. Without one it is dropped. All other
+    messages go to the role `inbox`, because the user can have to act on them.
   - The message has no text of an agent: the titles and the notes come as the answer of the tool, thus as data. A report
     is a turn of the model, and it counts for the usage and the cost.
   - With the mode `off` of `questions` or `blocking`, the dispatcher records the questions as told. Thus a later

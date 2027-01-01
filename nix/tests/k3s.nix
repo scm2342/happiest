@@ -897,6 +897,20 @@ pkgs.testers.runNixOSTest {
         check('"Sess_I": "implementer"' in roles and '"Sess_U": "inbox"' in roles and "Sess_F" not in roles,
               f"the service keeps the bound roles: {roles}")
 
+        # Question 119: a session of the user becomes the updates session: it reads, it changes nothing, also after a
+        # resume.
+        w = launch("Sess_W", ["mcp funnel start_updates {}", "mcp funnel progress {}",
+                              'mcp funnel settings {"key":"progress_report","value":"off"}'])
+        rep = w.get("replies", []) + [""] * 3
+        check("updates session" in rep[0], f"start_updates gives the brief: {rep[0][:160]}")
+        check('"running"' in rep[1], f"the updates session reads the progress: {rep[1][:160]}")
+        check("may not call settings" in rep[2], f"the updates session changes no setting: {rep[2][:160]}")
+        w = launch("Sess_W", ["mcp funnel -list", "post /funnel/hook/SessionStart {}"])
+        rep = w.get("replies", []) + [""] * 2
+        check("progress" in rep[0] and "answer" not in rep[0] and "settings" not in rep[0],
+              f"after a resume the session has the tools of the role updates: {rep[0][:200]}")
+        check("You are the updates session" in rep[1], f"after a resume it gets its brief: {rep[1][:200]}")
+
         # A restart of the proxy: the service gets the new (empty) list; the lease gets the grace time, not an end.
         machine.succeed(f"{fn} config set leases.grace 20s")
         tk = machine.succeed(f"{fn} ticket implementer").strip()

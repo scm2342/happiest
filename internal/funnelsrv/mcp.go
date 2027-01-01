@@ -39,7 +39,7 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c, err := caller(r)
+	c, err := s.caller(r)
 	if err != nil {
 		http.Error(w, "happiest-funnel: "+err.Error(), http.StatusForbidden)
 		return

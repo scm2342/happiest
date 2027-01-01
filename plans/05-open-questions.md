@@ -902,3 +902,10 @@ answered 38, 39 and 50 to 82 on 2026-12-05 and 2026-12-06. Questions 84 to 88 ar
     "Provider reported an error", and the user took it for a fault. No log had the reason.
     **Decision (user, 2026-12-31):** a message to the inbox session at the stop and at the end of the stop, the reason in
     the answers of `sessions` and `progress`, and the reason in the log. Built: 06.
+119. ~~**Where do the progress reports go?** (06, "What happiest tells the user by itself"; question 115)~~
+    The reports are good when the user wants to watch, and a disturbance in the inbox session when not. Happier 0.2.28
+    cannot switch off the notifications of one session.
+    **Decision (user, 2027-01-01):** a separate session of the type `updates` gets the reports and the done tasks.
+    Without one there are no reports. Agent default: the user starts a session in the project and writes `updates`; the
+    tool `start_updates` changes the role one time, and the role can only read the work funnel. A patch of Happier for
+    the notifications is not built. Built: 06.

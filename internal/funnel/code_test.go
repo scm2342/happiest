@@ -131,7 +131,7 @@ func TestShellQuote(t *testing.T) {
 func TestSessionsSayWhatTheyDo(t *testing.T) {
 	e := setup(t)
 	for _, own := range []bool{false, true} {
-		for _, role := range append(slices.Clone(WorkerRoles), RoleInbox) {
+		for _, role := range SessionRoles {
 			st, err := e.s.open(e.caller(role, "x").Project)
 			e.ok(err)
 			if own {
@@ -147,6 +147,9 @@ func TestSessionsSayWhatTheyDo(t *testing.T) {
 			want := SayRule
 			if role == RoleInbox {
 				want = SayRuleInbox
+			}
+			if role == RoleUpdates {
+				want = "Your role: updates." // its brief says what it writes
 			}
 			if strings.Count(out, want) != 1 {
 				t.Errorf("%s (own brief %v): the rule is not there one time", role, own)

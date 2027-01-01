@@ -68,7 +68,8 @@ var May = map[string][]string{
 	RoleSpec: append(slices.Clone(workerTools), OpCreateItem, OpUpdateItem, OpMarkReady),
 	RoleInbox: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpInbox,
 		OpRoadmap, OpSetModel, OpSetPush, OpPause, OpSetBudget, OpSessions, OpPublish, OpSettings,
-		OpProgress},
+		OpProgress, OpStartUpdates},
+	RoleUpdates: {OpProgress, OpSessions, OpRoadmap, OpListItems, OpGetItem},
 	RoleHuman: {OpListItems, OpGetItem, OpCreateItem, OpUpdateItem, OpMarkReady, OpAnswer, OpComplete, OpCancel, OpConfig,
 		OpSweep, OpNotified, OpPushed, OpArchived, OpInbox, OpRoadmap, OpSetModel, OpSetPush, OpPause,
 		OpSetBudget, OpSessions, OpSettings, OpProgress, OpStartTold},
@@ -93,7 +94,7 @@ type Service struct {
 	registered map[string]bool
 	goneAt     map[string]time.Time
 	lastSeen   map[string]time.Time
-	// idleAt: the time of the last Stop hook of a session of the role inbox, when nothing came after it (no prompt,
+	// idleAt: the time of the last Stop hook of a session of the user, when nothing came after it (no prompt,
 	// no tool call, no start). The dispatcher sends new questions only to such a session.
 	idleAt map[string]time.Time
 	// limitWait: the provider refused a model request of the session (the usage limit), and no request or call of
@@ -291,6 +292,11 @@ func (s *Service) NoteSession(si SessionInfo) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if si.Role == RoleInbox { // the proxy does not know start_updates
+		if st, err := s.open(si.Project); err == nil && st.roles[si.ID] == RoleUpdates {
+			si.Role = RoleUpdates
+		}
+	}
 	s.info[si.ID] = si
 	s.bump()
 }

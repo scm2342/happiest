@@ -19,7 +19,8 @@ import (
 //   - A session of the dispatcher has the role of a ticket. The dispatcher (a trusted local client) gets a ticket
 //     for a role and a project, and starts the session with HAPPIEST_FUNNEL_TICKET. happiest-proxy gives the ticket
 //     to the service when the session registers.
-//   - A session that the user starts in the workspace of a project, without a ticket, has the role inbox.
+//   - A session that the user starts in the workspace of a project, without a ticket, has the role inbox. It can take the
+//     role updates once (updates.go).
 //   - A session outside a project, a probe (no session ID), or a session with a ticket that is not valid has no role.
 //
 // The role is bound to the Happier session ID and kept in the state repository of the project (sessions/roles.json),

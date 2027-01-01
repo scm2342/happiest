@@ -145,14 +145,14 @@ func (s *Server) sweepLoop(ctx context.Context) {
 }
 
 // caller reads the caller that happiest-proxy set. A request without a session or with a role that is not a role
-// of a session is refused.
-func caller(r *http.Request) (funnel.Caller, error) {
+// of a session is refused. The service can know a newer role (start_updates).
+func (s *Server) caller(r *http.Request) (funnel.Caller, error) {
 	c := funnel.Caller{User: r.Header.Get(funnel.HeaderUser), Session: r.Header.Get(funnel.HeaderSession),
 		Role: r.Header.Get(funnel.HeaderRole), Project: r.Header.Get(funnel.HeaderProject)}
 	if c.Session == "" || c.Project == "" || !slices.Contains(funnel.SessionRoles, c.Role) {
 		return c, fmt.Errorf("no session caller (session %q, role %q, project %q)", c.Session, c.Role, c.Project)
 	}
-	return c, nil
+	return s.Svc.Current(c), nil
 }
 
 // SessionHandler is the handler of the session socket.
@@ -251,7 +251,7 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c, err := caller(r)
+	c, err := s.caller(r)
 	if err != nil {
 		writeJSON(w, map[string]any{})
 		return

@@ -8,7 +8,7 @@ import (
 )
 
 // The progress of the work (question 115): the tool progress gives a short view of what occurs now. The dispatcher
-// asks the idle session of the user to call it at regular times (progress_report).
+// asks the idle updates session (updates.go) to call it at regular times (progress_report).
 
 // ProgressMinutes is the time that progress looks back without the argument minutes.
 const ProgressMinutes = 60

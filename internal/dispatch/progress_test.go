@@ -8,6 +8,18 @@ import (
 	"github.com/scm2342/happiest/internal/funnel"
 )
 
+// updatesIdle is a session of the user that became the updates session, as the server sees it.
+func (e *env) updatesIdle(id string) funnel.Caller {
+	e.t.Helper()
+	e.bound(id, funnel.RoleInbox)
+	in := e.session(id, funnel.RoleInbox)
+	e.op(in, funnel.OpStartUpdates, nil)
+	up := e.svc.Current(in)
+	e.stopTurn(up)
+	e.tick() // the title
+	return up
+}
+
 func (e *env) stopTurn(c funnel.Caller) {
 	e.t.Helper()
 	if block, _, err := e.svc.HookStop(c, funnel.StopInput{}); err != nil || block {
@@ -15,13 +27,13 @@ func (e *env) stopTurn(c funnel.Caller) {
 	}
 }
 
-// Question 115: while work runs, the idle session of the user gets a progress report each 5 minutes (the default), when
+// Questions 115 and 119: while work runs, the idle updates session gets a progress report each 5 minutes (the default), when
 // something changed.
 func TestProgressReport(t *testing.T) {
 	e := setup(t)
 	e.ok(e.svc.ConfigSet(e.human, "progress_report", ""))
 	c := e.session("S", funnel.RoleImplementer)
-	in := e.inboxIdle("IN")
+	up := e.updatesIdle("UP")
 	task := e.ready("one", funnel.RoleImplementer)
 	e.claim(c)
 	note := func(s string) { e.op(c, funnel.OpHeartbeat, map[string]any{"task": task, "note": s}) }
@@ -31,7 +43,7 @@ func TestProgressReport(t *testing.T) {
 	want(t, e.tick())
 	e.clk.advance(time.Minute)
 	got := e.tick()
-	want(t, got, "send IN [happiest] The regular progress report of the project p is due. Call the tool progress with minutes 5.")
+	want(t, got, "send UP [happiest] The regular progress report of the project p is due. Call the tool progress with minutes 5.")
 	if strings.Contains(got[0], "secret") {
 		t.Fatalf("the text of an agent is in the message: %s", got[0])
 	}
@@ -40,33 +52,31 @@ func TestProgressReport(t *testing.T) {
 	e.clk.advance(30 * time.Second)
 	want(t, e.tick())
 	// The user works with the session: the time starts again at the end of the turn.
-	e.svc.HookPrompt(in)
+	e.svc.HookPrompt(up)
 	e.clk.advance(6 * time.Minute)
 	want(t, e.tick())
-	e.stopTurn(in)
+	e.stopTurn(up)
 	e.clk.advance(4 * time.Minute)
 	want(t, e.tick())
 	e.clk.advance(time.Minute)
-	want(t, e.tick(), "send IN [happiest] The regular progress report")
-	e.svc.HookPrompt(in)
-	e.stopTurn(in)
+	want(t, e.tick(), "send UP [happiest] The regular progress report")
+	e.svc.HookPrompt(up)
+	e.stopTurn(up)
 	// Nothing changed: no report.
 	e.clk.advance(20 * time.Minute)
 	want(t, e.tick())
 	note("c")
-	want(t, e.tick(), "send IN [happiest] The regular progress report")
-	e.svc.HookPrompt(in)
-	e.stopTurn(in)
+	want(t, e.tick(), "send UP [happiest] The regular progress report")
+	e.svc.HookPrompt(up)
+	e.stopTurn(up)
 	// Another time, and off.
-	e.op(in, funnel.OpSettings, map[string]any{"key": "progress_report", "value": "15m"})
-	e.stopTurn(in)
+	e.op(e.human, funnel.OpConfigSet, map[string]any{"key": "progress_report", "value": "15m"})
 	note("d")
 	e.clk.advance(14 * time.Minute)
 	want(t, e.tick())
 	e.clk.advance(time.Minute)
-	want(t, e.tick(), "send IN [happiest] The regular progress report")
-	e.op(in, funnel.OpSettings, map[string]any{"key": "progress_report", "value": "off"})
-	e.stopTurn(in)
+	want(t, e.tick(), "send UP [happiest] The regular progress report")
+	e.op(e.human, funnel.OpConfigSet, map[string]any{"key": "progress_report", "value": "off"})
 	note("e")
 	e.clk.advance(time.Hour)
 	want(t, e.tick())
@@ -77,7 +87,7 @@ func TestNoProgressReportAtALimit(t *testing.T) {
 	e := setup(t)
 	e.ok(e.svc.ConfigSet(e.human, "progress_report", "5m"))
 	c := e.session("S", funnel.RoleImplementer)
-	e.inboxIdle("IN")
+	e.updatesIdle("UP")
 	task := e.ready("one", funnel.RoleImplementer)
 	e.claim(c)
 	want(t, e.tick())
@@ -85,8 +95,64 @@ func TestNoProgressReportAtALimit(t *testing.T) {
 	e.svc.SetModelLimit("limit_day", "", e.clk.t.Add(time.Hour))
 	e.clk.advance(10 * time.Minute)
 	for _, call := range e.tick() {
-		if strings.HasPrefix(call, "send IN") {
+		if strings.HasPrefix(call, "send UP") {
 			t.Fatalf("a report at the limit: %s", call)
+		}
+	}
+}
+
+// Question 119: without an updates session nobody gets a report; the inbox stays quiet. A new updates session hears only
+// what changed after its start, and one last report after the end of the work.
+func TestReportsOnlyToTheUpdatesSession(t *testing.T) {
+	e := setup(t)
+	e.ok(e.svc.ConfigSet(e.human, "progress_report", ""))
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": funnel.PushOff})
+	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushTaskDone, "mode": funnel.PushSession})
+	c := e.session("S", funnel.RoleImplementer)
+	e.inboxIdle("IN")
+	t1 := e.ready("one", funnel.RoleImplementer)
+	t2 := e.ready("two", funnel.RoleImplementer)
+	e.claim(c)
+	want(t, e.tick())
+	e.op(c, funnel.OpHeartbeat, map[string]any{"task": t1, "note": "a"})
+	e.clk.advance(10 * time.Minute)
+	want(t, e.tick())
+	e.done(c, t1, "V1")
+	want(t, e.tick(), "stop V1") // task_done has the mode session: the inbox does not get it
+	e.bound("UP", funnel.RoleInbox)
+	in := e.session("UP", funnel.RoleInbox)
+	e.op(in, funnel.OpStartUpdates, nil)
+	up := e.svc.Current(in)
+	e.stopTurn(up)
+	want(t, e.tick())
+	if got := e.h.titles["UP"]; got != "updates: p" {
+		t.Fatalf("the title: %q", got)
+	}
+	e.clk.advance(6 * time.Minute)
+	want(t, e.tick())                                                    // nothing changed after its start
+	e.op(c, funnel.OpHeartbeat, map[string]any{"task": t2, "note": "b"}) // the answer of submit gave it
+	want(t, e.tick(), "send UP [happiest] The regular progress report")
+	e.svc.HookPrompt(up)
+	e.stopTurn(up)
+	e.done(c, t2, "V2")
+	e.clk.advance(PushSettle)
+	want(t, e.tick(), "send UP [happiest] Done in the work funnel: "+t2, "stop V2")
+	e.svc.HookPrompt(up)
+	e.stopTurn(up)
+	// No work runs: one last report.
+	e.clk.advance(5 * time.Minute)
+	want(t, e.tick(), "send UP [happiest] The regular progress report")
+	e.svc.HookPrompt(up)
+	e.stopTurn(up)
+	e.ready("three", funnel.RoleSpec)
+	e.h.take()
+	// The user stops the session: no message to it or to the inbox.
+	e.svc.SessionGone("UP")
+	e.tick()
+	e.clk.advance(20 * time.Minute)
+	for _, call := range e.tick() {
+		if strings.HasPrefix(call, "send ") {
+			t.Fatalf("a message without an updates session: %s", call)
 		}
 	}
 }

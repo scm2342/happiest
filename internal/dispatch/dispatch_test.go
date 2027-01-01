@@ -719,6 +719,7 @@ func TestTaskDoneAndQuestionModes(t *testing.T) {
 	e.op(e.human, funnel.OpSetPush, map[string]any{"event": funnel.PushIdle, "mode": funnel.PushOff})
 	c := e.session("S", funnel.RoleImplementer)
 	e.inboxIdle("IN")
+	e.updatesIdle("UP")
 	t1 := e.ready("first", funnel.RoleImplementer)
 	e.tick()
 	e.claim(c)
@@ -731,7 +732,7 @@ func TestTaskDoneAndQuestionModes(t *testing.T) {
 	e.tick()
 	e.claim(c)
 	e.done(c, t2, "V2")
-	want(t, e.tick(), "notify happiest: "+t2+" is done (p)", "send IN [happiest] Done in the work funnel: "+t2+" \"second\".",
+	want(t, e.tick(), "notify happiest: "+t2+" is done (p)", "send UP [happiest] Done in the work funnel: "+t2+" \"second\".",
 		"stop V2")
 	// A new dispatcher knows the done tasks of its first view.
 	e.newDispatcher()

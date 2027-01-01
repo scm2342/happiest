@@ -147,8 +147,8 @@ func (r *Registry) toolsFor(e *Entry) map[string]bool {
 			m[t] = true
 		}
 	}
-	// The dispatcher sets the title of a session of an agent (the role, the task); the session cannot replace it.
-	if slices.Contains(funnel.WorkerRoles, e.Role) {
+	// The dispatcher sets the title of a session of an agent (the role, the task) and of the updates session; the session cannot replace it.
+	if slices.Contains(funnel.WorkerRoles, e.Role) || e.Role == funnel.RoleUpdates {
 		delete(m, titleTool)
 	}
 	return m

@@ -130,8 +130,7 @@ const (
 	// msgProgress asks for the regular report. The text of the agents comes with the tool, not with this message.
 	msgProgress = "[happiest] The regular progress report of the project %s is due. Call the tool progress with " +
 		"minutes %d. Then tell the user in at most five lines what is done since the last report, what runs now, and " +
-		"what waits for the user. Do not change anything. When an earlier question of yours to the user has no " +
-		"answer yet, end your message with its options block again."
+		"what waits for the user. Do not change anything."
 	// msgBudget says that the agents stopped at the budget; the last part is the button that lets them continue.
 	msgBudget = "[happiest] The agents of the project %s stopped at the budget. This is not a fault. %s %sTell the user " +
 		"in at most three lines why they stopped, which tasks wait, and when they continue. Say also that the app shows " +
@@ -159,11 +158,13 @@ type activity struct {
 	toSend []funnel.DoneTask
 	// startNotified are the started releases that the user got a notification for.
 	startNotified map[string]bool
-	// sentAt is the time of the last message to a session of the user. reportAt and reportMark are the time and the
-	// state (DispatchView.ProgressMark) of the last progress report, or of the first view after a start.
+	// sentAt is the time of the last message to a session of the role inbox. reportAt and reportMark are the time and
+	// the state (DispatchView.ProgressMark) of the last progress report, or of the last view without an updates
+	// session. watch: work ran since the last report, so that one more report comes after the end of the work.
 	sentAt     time.Time
 	reportAt   time.Time
 	reportMark string
+	watch      bool
 	// budgetTold is the window of the budget stop that the session of the user knows ("": none).
 	budgetTold string
 }
@@ -407,9 +408,13 @@ func (d *Dispatcher) send(ctx context.Context, id string, s *sess, registered bo
 // ended, and nothing came after it for PushSettle. Of some such sessions, the one that the user used last. "" when
 // there is none.
 func idleInbox(v funnel.DispatchView, now time.Time) string {
+	return idleSession(v, funnel.RoleInbox, now)
+}
+
+func idleSession(v funnel.DispatchView, role string, now time.Time) string {
 	var to *funnel.SessionView
 	for i, sv := range v.Sessions {
-		if sv.Role != funnel.RoleInbox || !sv.Registered || sv.IdleSince.IsZero() || now.Sub(sv.IdleSince) < PushSettle {
+		if sv.Role != role || !sv.Registered || sv.IdleSince.IsZero() || now.Sub(sv.IdleSince) < PushSettle {
 			continue
 		}
 		if to == nil || sv.IdleSince.After(to.IdleSince) {
@@ -535,6 +540,9 @@ func short(ids []string) string {
 //
 // task_done: a task that is done now and was not done in the last view. The tasks that are done in the first view
 // after a start are known, not new.
+//
+// The message of task_done and the progress report go to the updates session (question 119). Without one nobody gets
+// them, also not later.
 func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.Time) error {
 	a := d.activityOf(v.Project)
 	var errs []error
@@ -571,27 +579,38 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 		}
 	}
 	a.known = true
-	if !sessionMode(mode) {
+	watched := slices.ContainsFunc(v.Sessions, func(sv funnel.SessionView) bool {
+		return sv.Role == funnel.RoleUpdates && sv.Registered
+	})
+	if !sessionMode(mode) || !watched {
 		a.toSend = nil
 	}
-	if len(a.toSend) > 0 && to != "" {
+	updates := idleSession(v, funnel.RoleUpdates, now)
+	if len(a.toSend) > 0 && updates != "" {
 		var list []string
 		for _, t := range a.toSend {
 			list = append(list, fmt.Sprintf("%s %q", t.ID, shorten(t.Title, 80)))
 		}
-		if err := d.toUser(ctx, v.Project, to, fmt.Sprintf(msgDone, strings.Join(list, ", "))); err != nil {
-			errs = append(errs, fmt.Errorf("message about done tasks to %s: %w", to, err))
+		if err := d.Happier.Send(ctx, updates, fmt.Sprintf(msgDone, strings.Join(list, ", "))); err != nil {
+			errs = append(errs, fmt.Errorf("message about done tasks to %s: %w", updates, err))
 		} else {
-			a.toSend, to = nil, "" // one message to the session in one run
+			a.toSend, updates = nil, "" // one message to the session in one run
+		}
+	}
+
+	// the progress report
+	a.watch = a.watch || v.Activity.Busy()
+	if !watched {
+		a.reportAt, a.reportMark = now, v.ProgressMark
+	} else if a.watch {
+		if err := d.report(ctx, v, a, updates, now); err != nil {
+			errs = append(errs, err)
 		}
 	}
 
 	// idle
 	if v.Activity.Busy() {
 		a.busy, a.idleSince, a.notified, a.sent = true, time.Time{}, false, false
-		if err := d.report(ctx, v, a, to, now); err != nil {
-			errs = append(errs, err)
-		}
 		return errors.Join(errs...)
 	}
 	if !a.busy {
@@ -632,7 +651,6 @@ func (d *Dispatcher) tell(ctx context.Context, v funnel.DispatchView, now time.T
 		d.Log.Info("dispatch: no work runs: message to the session of the user", "session", to)
 	}
 	a.busy, a.sent = false, true
-	a.reportAt, a.reportMark = now, v.ProgressMark // the message told the user what is done
 	return errors.Join(errs...)
 }
 
@@ -721,16 +739,16 @@ func (d *Dispatcher) started(ctx context.Context, v funnel.DispatchView, a *acti
 	return err
 }
 
-// report asks the session of the user for a progress report while work runs (question 115): the session is idle for
-// the time of progress_report, no message of the dispatcher went to it in this time, and something changed since the last
-// report. A stop because of a limit or the budget gives no report: a report costs tokens too.
+// report asks the updates session for a progress report while work runs (questions 115 and 119): the session is idle
+// for the time of progress_report, and something changed since the last report. A stop because of a limit or the budget
+// gives no report: a report costs tokens too.
 func (d *Dispatcher) report(ctx context.Context, v funnel.DispatchView, a *activity, to string, now time.Time) error {
 	if a.reportAt.IsZero() || v.ProgressEvery <= 0 {
 		a.reportAt, a.reportMark = now, v.ProgressMark
 		return nil
 	}
-	if to == "" || v.Roles[funnel.RoleInbox].Paused || v.ProgressMark == a.reportMark || v.Budget != nil ||
-		now.Before(v.ModelLimitUntil) || now.Sub(a.reportAt) < v.ProgressEvery || now.Sub(a.sentAt) < v.ProgressEvery {
+	if to == "" || v.ProgressMark == a.reportMark || v.Budget != nil || now.Before(v.ModelLimitUntil) ||
+		now.Sub(a.reportAt) < v.ProgressEvery {
 		return nil
 	}
 	for _, sv := range v.Sessions {
@@ -739,10 +757,10 @@ func (d *Dispatcher) report(ctx context.Context, v funnel.DispatchView, a *activ
 		}
 	}
 	minutes := int((now.Sub(a.reportAt) + time.Minute - 1) / time.Minute)
-	if err := d.toUser(ctx, v.Project, to, fmt.Sprintf(msgProgress, v.Project, minutes)); err != nil {
+	if err := d.Happier.Send(ctx, to, fmt.Sprintf(msgProgress, v.Project, minutes)); err != nil {
 		return fmt.Errorf("progress report to %s: %w", to, err)
 	}
-	a.reportAt, a.reportMark = now, v.ProgressMark
+	a.reportAt, a.reportMark, a.watch = now, v.ProgressMark, v.Activity.Busy()
 	d.Log.Info("dispatch: progress report", "session", to)
 	return nil
 }

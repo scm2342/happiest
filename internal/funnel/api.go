@@ -121,15 +121,15 @@ var Tools = []Tool{
 		"cuts the list of questions (use 1: show one question in a message); open is the number of all open " +
 		"questions. ids gives only these questions; blocking true gives only the blocking questions.",
 		obj(nil, map[string]any{"limit": integer, "ids": strList, "blocking": boolean})},
-	{OpSetModel, "Show or set the model of the sessions of a role. role is implementer, verifier, spec, inbox, or all; " +
+	{OpSetModel, "Show or set the model of the sessions of a role. role is implementer, verifier, spec, inbox, updates, or all; " +
 		"model is an alias of Claude Code (opus, sonnet, haiku) or a model ID; default removes the setting. Without " +
 		"role the tool only shows the models. A session uses the model from its next start. Call it only when the " +
 		"user asks for it.", obj(nil, map[string]any{"role": str, "model": str})},
 	{OpSetPush, "Show or set what happiest tells the user by itself. event is idle (no work runs any more), " +
 		"questions (a new question), blocking (a new blocking question), task_done (a task is done), " +
 		"release_started (auto mode started a release) or budget (the agents stopped at the budget). mode is off, " +
-		"notify (a notification of Happier), session (a message to this session when it is idle), both, or default. " +
-		"questions has only off and session; blocking and budget have only off and notify. Without event the tool only shows " +
+		"notify (a notification of Happier), session (a message to this session when it is idle; task_done: to the updates session), both, or default. " +
+		"questions has only off and session; blocking has only off and notify. Without event the tool only shows " +
 		"the modes. Call it only when the user asks for it.", obj(nil, map[string]any{"event": str, "mode": str})},
 	{OpPause, "Show, stop or start the work of the agents. mode on: the roles get no new task and no new session, " +
 		"and a running session finishes its task. mode now: the running sessions also stop at once; each task stays " +
@@ -152,6 +152,9 @@ var Tools = []Tool{
 	{OpProgress, "Show in short what occurs: the tasks done in the last minutes (default 60), the running tasks with the " +
 		"last note of the agent, what comes next, the releases, and what waits for the user. Use it for \"what is " +
 		"happening?\" and for the progress report.", obj(nil, map[string]any{"minutes": integer})},
+	{OpStartUpdates, "Make this session the updates session: it gets the regular progress reports, and it can only read. " +
+		"There is no way back. Call it only when the user wrote \"updates\" as the first message of this session, or asked " +
+		"you to make this session the updates session; before every other tool.", obj(nil, map[string]any{})},
 	{OpSessions, "List the sessions of the project with their roles and the tasks that each one held (task: only " +
 		"the sessions of that task). Use it to find the session that did a task, then read that session with the " +
 		"tools of Happier (session_transcript_get, session_history_get; sessionId is the id of the list), for " +
@@ -425,6 +428,8 @@ func (s *Service) Dispatch(c Caller, tool string, raw json.RawMessage) (any, err
 		return s.Settings(c, a.Key, string(a.Value))
 	case OpProgress:
 		return s.Progress(c, a.Minutes)
+	case OpStartUpdates:
+		return s.StartUpdates(c)
 	case OpStartTold:
 		return Done{true}, s.MarkStartTold(c, a.IDs)
 	case OpInbox:

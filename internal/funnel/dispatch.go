@@ -59,7 +59,7 @@ type SessionView struct {
 	// Held counts the tasks that the session held (for tasks_per_session); Holds are the tasks it holds now.
 	Held  int      `json:"held"`
 	Holds []string `json:"holds,omitempty"`
-	// IdleSince: the last turn of a session of the role inbox ended then, and nothing came after it. Zero: a turn
+	// IdleSince: the last turn of a session of the user ended then, and nothing came after it. Zero: a turn
 	// runs, or the service does not know (after its restart, until the next turn ends).
 	IdleSince time.Time `json:"idle_since,omitzero"`
 	// LimitWait: the provider refused a model request of the session, and nothing of the session passed after it.
@@ -413,6 +413,9 @@ func (s *Service) DispatchView(c Caller) (DispatchView, error) {
 				held = append(held, st.tasks[tid])
 			}
 			sv.Title = sessionTitle(sv.Role, held)
+		}
+		if sv.Role == RoleUpdates {
+			sv.Title = RoleUpdates + ": " + c.Project
 		}
 		v.Sessions = append(v.Sessions, *sv)
 	}

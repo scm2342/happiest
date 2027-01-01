@@ -229,4 +229,23 @@ func TestInboxThroughMCP(t *testing.T) {
 	if !strings.Contains(worker, `"isError":true`) {
 		t.Fatalf("inbox of an implementer: %s", worker)
 	}
+
+	// Question 119: the proxy says inbox for the whole life of the session; after start_updates the service uses the
+	// role updates for its tools, its calls and its hooks.
+	call := func(tool string) string {
+		return rpc("U2", funnel.RoleInbox, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"`+tool+`","arguments":{}}}`)
+	}
+	if out := call("start_updates"); strings.Contains(out, `"isError":true`) || !strings.Contains(out, "updates session") {
+		t.Fatalf("start_updates: %s", out)
+	}
+	if out := call("progress"); strings.Contains(out, `"isError":true`) {
+		t.Fatalf("progress of the updates session: %s", out)
+	}
+	if out := call("settings"); !strings.Contains(out, `"isError":true`) {
+		t.Fatalf("settings of the updates session: %s", out)
+	}
+	list = rpc("U2", funnel.RoleInbox, `{"jsonrpc":"2.0","id":6,"method":"tools/list"}`)
+	if strings.Contains(list, `"name":"answer"`) || !strings.Contains(list, `"name":"progress"`) {
+		t.Fatalf("tools/list of the updates session: %s", list)
+	}
 }

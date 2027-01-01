@@ -67,7 +67,7 @@ func openSettings() []setting {
 		setting{key: "release_templates", help: "the tasks that the service makes for each release: a JSON list of " +
 			`{"title", "role", "when": "active"|"released", "last", "acceptance"}; the new list replaces the old one`},
 		setting{key: "progress_report", shown: ProgressDefault, check: durationFrom(time.Minute, true),
-			help: "time between the progress reports to this session while work runs, or off"},
+			help: "time between the progress reports to the updates session while work runs, or off"},
 		setting{key: "archive_sessions", shown: ArchiveDefault, check: durationFrom(time.Minute, true),
 			help: "time after which an ended session of an agent goes to the archive of the app, or off"},
 		setting{key: "finding_severity_first", shown: "off",

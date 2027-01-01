@@ -80,8 +80,8 @@ type Config struct {
 	// ArchiveSessions is the time after the end of a session of an agent after which the dispatcher archives it in
 	// Happier, when no task can come back to it (plan 06, "The third run"). "" is ArchiveDefault; "off": never.
 	ArchiveSessions string `json:"archive_sessions,omitempty"`
-	// ProgressReport is the time between two progress reports to the idle session of the user while work runs
-	// (question 115). "" is ProgressDefault; "off": never.
+	// ProgressReport is the time between two progress reports to the updates session while work runs
+	// (questions 115 and 119). "" is ProgressDefault; "off": never.
 	ProgressReport string           `json:"progress_report,omitempty"`
 	Prices         map[string]Price `json:"prices,omitempty"`
 }
@@ -145,7 +145,7 @@ var PushEvents = []PushEvent{
 		"no work runs any more: all is done, or the rest waits for the user"},
 	{PushQuestions, PushSession, []string{PushOff, PushSession}, "a new question, blocking or not"},
 	{PushBlocking, PushNotify, []string{PushOff, PushNotify}, "a new blocking question"},
-	{PushTaskDone, PushOff, []string{PushOff, PushNotify, PushSession, PushBoth}, "a task is done"},
+	{PushTaskDone, PushOff, []string{PushOff, PushNotify, PushSession, PushBoth}, "a task is done (session: the updates session)"},
 	{PushRelease, PushSession, []string{PushOff, PushNotify, PushSession, PushBoth},
 		"auto mode started a release"},
 	{PushBudget, PushBoth, []string{PushOff, PushNotify, PushSession, PushBoth},

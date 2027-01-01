@@ -348,6 +348,10 @@ func TestMCPListsLimitTheTable(t *testing.T) {
 	if text := r.call("change_title", `{"title":"x"}`); text == "" {
 		t.Error("a session of an agent: change_title permitted; the dispatcher sets its title")
 	}
+	u := newMCPEnv(t, nil, "updates")
+	if text := u.call("change_title", `{"title":"x"}`); text == "" {
+		t.Error("the updates session: change_title permitted; the dispatcher sets its title")
+	}
 }
 
 // The title of each session of the work funnel says its type (question 117): the proxy puts "inbox: " before the

@@ -18,6 +18,7 @@ const (
 	RoleImplementer = "implementer"
 	RoleVerifier    = "verifier"
 	RoleInbox       = "inbox"
+	RoleUpdates     = "updates"
 	RoleHuman       = "human"
 )
 
@@ -32,7 +33,7 @@ const (
 )
 
 // SessionRoles are the roles that a session can have (the role human is the user, never a session).
-var SessionRoles = []string{RoleSpec, RoleImplementer, RoleVerifier, RoleInbox}
+var SessionRoles = []string{RoleSpec, RoleImplementer, RoleVerifier, RoleInbox, RoleUpdates}
 
 // WorkerRoles are the roles that take tasks with next_item.
 var WorkerRoles = []string{RoleSpec, RoleImplementer, RoleVerifier}

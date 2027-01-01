@@ -219,6 +219,7 @@ worktree for each task, and the integration of approved work onto the target bra
 | Role | What it does | Who starts it |
 |------|--------------|---------------|
 | `inbox` | The session that you talk to: it turns what you want into a plan, releases and tasks, shows the open questions and your own tasks, and records your answers | You: each session that you start in a project has this role |
+| `updates` | Optional: reports the progress while you watch, and can only read the work funnel | You: start a session in the project and write only `updates` |
 | `spec` | Does planning tasks of the queue (a plan to write, a spike to document) | The dispatcher |
 | `implementer` | Takes the next ready task, writes the code and the tests, hands the task to review | The dispatcher |
 | `verifier` | Checks the work of an implementer against the acceptance criteria; approves or rejects it | The dispatcher |
@@ -226,7 +227,8 @@ worktree for each task, and the integration of approved work onto the target bra
 
 All sessions use the one backend **happiest**. The work funnel gives each session its role: the dispatcher gives its
 sessions a one-time ticket for their role, and a session that you start in the workspace of a project, without a
-ticket, is your `inbox` session. A session outside a project has no role.
+ticket, is your `inbox` session, or your `updates` session when its first message is `updates`. A session outside a
+project has no role.
 
 A question of an agent always has options and a recommendation. A question that blocks parks its task, and the agent
 takes the next one. A question that does not block lets the agent continue with its recommendation until you answer.
@@ -507,7 +509,8 @@ a changelog, a status list in the README. In one day of use, 17 of 19 conflicts 
 happiest cleans the list by itself.
 
 - Each title starts with the type of the session: `implementer T-0012: add the loader`, `verifier T-0012: …`,
-  `spec T-0013: …`, `inbox: …`. A new session of an agent has the title `implementer: starting` until it has a task.
+  `spec T-0013: …`, `inbox: …`, `updates: <project>`. A new session of an agent has the title
+  `implementer: starting` until it has a task.
   An agent cannot change its title. You can rename each session in the app.
 - In the session, the agent says in short sentences what it works on: the task at the start, each new step, a failed
   check, and the result. Sessions that started before this change do not do that.
@@ -545,7 +548,7 @@ happiest tells you by itself, you do not have to ask "status?":
 | `idle` | `both` | No work runs any more: all tasks are done, or the rest waits (for your answer, for one of your tasks, for a paused role) |
 | `questions` | `session` | A new question |
 | `blocking` | `notify` | A new question that blocks a task |
-| `task_done` | `off` | A task is done |
+| `task_done` | `off` | A task is done (`session`: a message to your `updates` session) |
 | `release_started` | `session` | Auto mode started the next release |
 | `budget` | `both` | The agents stopped because the budget is reached; the `inbox` session also hears when they continue |
 
@@ -561,10 +564,25 @@ happiest-funnel push idle off
 
 Or tell your `inbox` session: "also tell me when a task is done".
 
-**The progress report.** While the agents work, your `inbox` session tells you each 5 minutes in some lines what is
-done, what runs and what waits for you. It comes only when the session is open and idle for this time, and only when
-something changed. Each report is a turn of the model and uses a small part of your subscription. Tell your `inbox`
-session "a report each 30 minutes" or "no progress reports", or use the terminal:
+### "I want to watch the progress, but only sometimes"
+
+Start a second session with the backend **happiest** in the project, and write only `updates`. It becomes your `updates`
+session. While the agents work, it tells you each 5 minutes in some lines what is done, what runs and what waits for
+you.
+
+- **To stop the reports, stop that session.** Without an `updates` session nobody gets reports, and they use no tokens.
+  Your `inbox` session stays quiet. Ask it "what is happening?" at any time.
+- To watch again, resume the session, or start a new one.
+- A report comes only when the session is idle for this time, and only when something changed. After the work ended you
+  get one last report. Each report is a turn of the model and uses a small part of your subscription.
+- The session cannot answer questions, make tasks or change settings: use your `inbox` session. Questions, a stop at the
+  budget, a started release and "no work runs" also stay there.
+- Write `updates` as the first message. A session that already worked as your `inbox` keeps its role. An `updates`
+  session cannot become an `inbox` session again.
+- Happier has no switch for the notifications of one session: a report can give a "ready" notification on your phone.
+  You can switch off these notifications for all sessions in the settings of the app.
+
+Tell your `inbox` session "a report each 30 minutes" or "no progress reports", or use the terminal:
 
 ```sh
 happiest-funnel config set progress_report 30m   # or off
